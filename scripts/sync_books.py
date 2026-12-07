@@ -1,23 +1,23 @@
-"""Build books_catalog.json (used by index.html and browse.html) from the library Excel file.
+"""Publish the library Excel file as books.json in the public Supabase Storage bucket `catalog`.
 
 Usage:
-    python build_books_catalog.py                    # uses EXCEL_PATH below
-    python build_books_catalog.py some_file.xlsx     # or pass the file name
+    uv run --with pandas --with openpyxl python scripts/sync_books.py [file.xlsx]
+
+Needs SUPABASE_SECRET_KEY (a sb_secret_ key). Without it, prints what it would write.
+The bucket is created (public, read-only to visitors) on first run.
 """
 import json
+import os
+import urllib.error
+import urllib.request
 import re
 import sys
 from pathlib import Path
 
 import pandas as pd
 
-EXCEL_PATH = Path("tblbooks2026.xlsx")  # Update to your Excel filename
+EXCEL_PATH = Path("data/tblbooks2026.xlsx")
 SHEET_NAME = "tblbooks"                 # Falls back to the first sheet if this name doesn't exist
-OUTPUT_JSON = Path("books_catalog.json")
-
-# Keep every non-empty Excel column under "raw" (for future use).
-# Set to False to make the file about half the size; no page reads "raw" today.
-INCLUDE_RAW = False
 
 # Dewey code: 3 digits (100-999), optionally followed by decimals.
 DEWEY_RE = re.compile(r"^([1-9]\d{2})(?:\.(\d{1,3}))?")
@@ -154,7 +154,6 @@ def main():
 
         optional = {
             "contributors": "מחבר נוסף",     # additional author, shown as "מחבר נוסף: ..."
-            "donors": "תורמים",              # kept in the data, not shown on the site
             "in_book": "בתוך ספר",
             "publisher": "המוציא לאור",
             "city": "עיר ההוצאה לאור",
@@ -173,20 +172,47 @@ def main():
         if copies and copies > 1:
             entry["copies"] = copies
 
-        if INCLUDE_RAW:
-            entry["raw"] = {str(c): clean_str(row.get(c)) for c in df.columns if clean_str(row.get(c))}
-
         books.append(entry)
 
     link_bound_books(books)
     for b in books:
         b.pop("_vols", None)
         b.pop("_ibc", None)
+    print(f"Read {len(books)} books (skipped {skipped} rows without a Dewey code).")
 
-    # Keep the Excel's order within a code, so a host book comes before what's bound in it
-    books.sort(key=lambda b: (b["code"], int(b["id"]) if str(b.get("id", "")).isdigit() else 0))
-    OUTPUT_JSON.write_text(json.dumps(books, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    print(f"Saved {len(books)} books to '{OUTPUT_JSON}' (skipped {skipped} rows without a Dewey code).")
+    key = os.environ.get("SUPABASE_SECRET_KEY")
+    if not key:
+        print("SUPABASE_SECRET_KEY is not set: nothing written.")
+        return
+    body = json.dumps(books, ensure_ascii=False, separators=(",", ":")).encode()
+    upload(os.environ.get("SUPABASE_URL", SUPABASE_URL), key, body)
+    print(f"Uploaded {BUCKET}/{OBJECT} ({len(body) // 1024} KB).")
+
+
+SUPABASE_URL = "https://mucdqrhtmyzhwxrtushp.supabase.co"
+BUCKET, OBJECT = "catalog", "books.json"
+
+
+def request(url: str, key: str, method: str, body: bytes, headers: dict[str, str]) -> int:
+    req = urllib.request.Request(url, data=body, method=method,
+                                 headers={"apikey": key, "Authorization": f"Bearer {key}", **headers})
+    try:
+        with urllib.request.urlopen(req) as res:
+            return res.status
+    except urllib.error.HTTPError as e:
+        if e.code == 409 or (e.code == 400 and b"already exists" in e.read()):
+            return 409
+        raise
+
+
+def upload(base: str, key: str, body: bytes) -> None:
+    bucket = json.dumps({"id": BUCKET, "name": BUCKET, "public": True}).encode()
+    request(f"{base}/storage/v1/bucket", key, "POST", bucket, {"Content-Type": "application/json"})
+    request(f"{base}/storage/v1/object/{BUCKET}/{OBJECT}", key, "POST", body, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Cache-Control": "max-age=60",
+        "x-upsert": "true",
+    })
 
 
 if __name__ == "__main__":

@@ -1,167 +1,84 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="he" dir="rtl">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>קטלוג הספרייה — חיפוש ספרים</title>
-  <link rel="icon" type="image/x-icon" href="favicon.ico">
-  <link rel="stylesheet" href="css/catalog.css">
-  <script src="config.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <style>
-    :root { --bg:#f3f4f6; --card:#ffffff; --border:#e5e7eb; --text:#111827; --muted:#6b7280; --blue:#2563eb; }
-    * { box-sizing:border-box; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
-    body { margin:0; background:var(--bg); color:var(--text); min-height:100dvh; display:flex; flex-direction:column; }
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0e1014" />
+    <meta name="description" content="חיפוש ספרים בקטלוג הספרייה ואיתור המדף המדויק במפה תלת-ממדית." />
+    <title>קטלוג הספרייה</title>
+    <link rel="icon" href="favicon.ico" />
+    <link rel="preconnect" href="https://mucdqrhtmyzhwxrtushp.supabase.co" crossorigin />
+    <link rel="stylesheet" href="./src/styles/base.css" />
+    <link rel="stylesheet" href="./src/styles/app.css" />
+  </head>
+  <body>
+    <div id="scene" class="scene" aria-hidden="true"></div>
+    <div id="sceneNote" class="scene-note" hidden></div>
+    <div id="colTip" class="col-tip" role="status" hidden></div>
 
-    header {
-      position:sticky; top:0; z-index:20;
-      background:var(--card); border-bottom:1px solid var(--border);
-      padding:14px 16px; box-shadow:0 2px 8px rgba(0,0,0,.04);
-    }
-    .header-inner { max-width:900px; margin:0 auto; display:flex; flex-direction:column; gap:10px; }
-    .top-row { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; }
-    .top-row h1 { margin:0; font-size:18px; }
-    .nav-links { display:flex; gap:12px; font-size:13px; }
-    .nav-links a { color:var(--blue); text-decoration:none; font-weight:600; }
-
-    .search-bar { display:flex; gap:8px; flex-wrap:wrap; }
-    #searchInput {
-      flex:1; min-width:220px; padding:12px 14px; font-size:16px;
-      border:2px solid #d1d5db; border-radius:10px; outline:none;
-    }
-    #searchInput:focus { border-color:var(--blue); }
-    .clear-btn {
-      padding:10px 14px; font-size:14px; border:1px solid #d1d5db;
-      border-radius:10px; background:white; cursor:pointer; font-weight:600;
-    }
-    .modes { display:flex; gap:6px; flex-wrap:wrap; }
-    .mode {
-      padding:6px 12px; font-size:13px; font-weight:600; border-radius:999px;
-      border:1px solid #d1d5db; background:#fff; color:#374151; cursor:pointer;
-    }
-    .mode.active { background:#1f2937; border-color:#1f2937; color:#fff; }
-
-    .meta-bar {
-      max-width:900px; width:100%; margin:10px auto 0; padding:0 16px;
-      font-size:13px; color:var(--muted); display:flex; justify-content:space-between;
-    }
-    main {
-      max-width:900px; width:100%; margin:10px auto 24px; padding:0 16px;
-      display:flex; flex-direction:column; gap:10px;
-    }
-    #resultsList { display:flex; flex-direction:column; gap:10px; }
-    #loadMoreBtn {
-      align-self:center; padding:10px 20px; font-size:14px; font-weight:600;
-      background:white; border:1px solid #d1d5db; border-radius:10px; cursor:pointer;
-      display:none;
-    }
-  </style>
-</head>
-<body>
-
-  <header>
-    <div class="header-inner">
-      <div class="top-row">
-        <h1>קטלוג הספרייה</h1>
-        <div class="nav-links">
-          <a href="browse.html">מדורים</a>
-          <a href="search.html">איתור במפה</a>
-          <a href="mapping.html">מיפוי מדפים</a>
+    <aside id="panel" class="panel" data-sheet="half" aria-label="חיפוש בקטלוג">
+      <div class="grabber" id="grabber" aria-hidden="true"><span></span></div>
+      <header class="panel-head">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <rect x="5" y="6" width="5" height="20" rx="1.2" />
+            <rect x="11.5" y="9" width="4.5" height="17" rx="1.2" />
+            <rect x="17.5" y="5.5" width="4" height="20.5" rx="1.2" transform="rotate(-12 19.5 16)" />
+            <path d="M4 27.5h24" />
+          </svg>
+          <div>
+            <h1>קטלוג הספרייה</h1>
+            <p id="status" class="status">טוען את הקטלוג…</p>
+          </div>
         </div>
+        <a class="ghost-link" href="mapping.html">מיפוי מדפים</a>
+      </header>
+
+      <div class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="11" cy="11" r="6.5" />
+          <path d="m16 16 4.5 4.5" />
+        </svg>
+        <input
+          id="q"
+          type="search"
+          autocomplete="off"
+          spellcheck="false"
+          enterkeyhint="search"
+          aria-label="חיפוש ספר, מחבר או מספר מיון"
+        />
+        <kbd aria-hidden="true">/</kbd>
+      </div>
+      <div class="modes" id="modes" role="radiogroup" aria-label="חיפוש לפי">
+        <button type="button" role="radio" data-mode="all" aria-checked="true">הכל</button>
+        <button type="button" role="radio" data-mode="title" aria-checked="false">שם ספר</button>
+        <button type="button" role="radio" data-mode="author" aria-checked="false">מחבר</button>
+        <button type="button" role="radio" data-mode="code" aria-checked="false">מספר מיון</button>
       </div>
 
-      <div class="search-bar">
-        <input type="search" id="searchInput" autocomplete="off" />
-        <button type="button" id="clearBtn" class="clear-btn">נקה</button>
+      <div class="views">
+        <section id="listView" class="view" aria-live="polite">
+          <div id="listHead" class="list-head"></div>
+          <div id="results" class="results"></div>
+          <div id="sentinel" class="sentinel"></div>
+        </section>
+        <section id="detailView" class="view detail" hidden></section>
       </div>
-      <div class="modes" id="modes">
-        <button type="button" class="mode active" data-mode="all">הכל</button>
-        <button type="button" class="mode" data-mode="title">שם ספר</button>
-        <button type="button" class="mode" data-mode="author">מחבר</button>
-        <button type="button" class="mode" data-mode="code">מספר מיון</button>
+    </aside>
+
+    <div id="toast" class="toast" role="status" hidden></div>
+    <div class="boot" aria-hidden="true">
+      <div class="boot-inner">
+        <svg class="brand-mark" viewBox="0 0 32 32">
+          <rect x="5" y="6" width="5" height="20" rx="1.2" />
+          <rect x="11.5" y="9" width="4.5" height="17" rx="1.2" />
+          <rect x="17.5" y="5.5" width="4" height="20.5" rx="1.2" transform="rotate(-12 19.5 16)" />
+          <path d="M4 27.5h24" />
+        </svg>
+        <div class="boot-bar"><span></span></div>
       </div>
     </div>
-  </header>
 
-  <div class="meta-bar">
-    <span id="resultCount">טוען קטלוג...</span>
-    <span>לחצו על ספר לפרטים ולמיקום במפה</span>
-  </div>
-
-  <main>
-    <div id="resultsList"></div>
-    <button type="button" id="loadMoreBtn">הצג תוצאות נוספות</button>
-  </main>
-
-  <script type="module">
-    import { loadCatalog } from "./js/catalog.js";
-    import { searchGroups } from "./js/search.js";
-    import { renderGroupCard } from "./js/bookui.js";
-    import { loadLocations } from "./js/location.js";
-
-    const PAGE_SIZE = 60;
-    const PLACEHOLDERS = {
-      all: "חיפוש חופשי: מספר מיון (700.13), מחבר (ר' סעדיה גאון) או שם ספר (האמונות והדעות)...",
-      title: "שם הספר, למשל: האמונות והדעות",
-      author: "שם המחבר או כינויו, למשל: רש\"י",
-      code: "מספר מיון, למשל: 230.02",
-    };
-
-    let groups = [];
-    let results = [];
-    let rendered = 0;
-    let mode = "all";
-
-    const searchInput = document.getElementById("searchInput");
-    const resultCount = document.getElementById("resultCount");
-    const resultsList = document.getElementById("resultsList");
-    const loadMoreBtn = document.getElementById("loadMoreBtn");
-    const modeBtns = document.querySelectorAll("#modes .mode");
-
-    function setMode(m) {
-      mode = m;
-      modeBtns.forEach((b) => b.classList.toggle("active", b.dataset.mode === m));
-      searchInput.placeholder = PLACEHOLDERS[m];
-      searchInput.inputMode = m === "code" ? "decimal" : "text";
-    }
-
-    function runSearch() {
-      results = searchGroups(groups, searchInput.value, mode);
-      resultsList.innerHTML = "";
-      rendered = 0;
-      resultCount.textContent = results.length === 1 ? "נמצא ספר אחד" : `נמצאו ${results.length.toLocaleString()} ספרים`;
-      renderNextBatch();
-    }
-
-    function renderNextBatch() {
-      const frag = document.createDocumentFragment();
-      for (const r of results.slice(rendered, rendered + PAGE_SIZE)) {
-        frag.appendChild(renderGroupCard(r.group, r.matched));
-      }
-      resultsList.appendChild(frag);
-      rendered = Math.min(rendered + PAGE_SIZE, results.length);
-      loadMoreBtn.style.display = rendered < results.length ? "block" : "none";
-    }
-
-    let timer;
-    searchInput.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(runSearch, 120); });
-    document.getElementById("clearBtn").addEventListener("click", () => {
-      searchInput.value = "";
-      runSearch();
-      searchInput.focus();
-    });
-    modeBtns.forEach((b) => b.addEventListener("click", () => { setMode(b.dataset.mode); runSearch(); searchInput.focus(); }));
-    loadMoreBtn.addEventListener("click", renderNextBatch);
-
-    setMode("all");
-    try {
-      ({ groups } = await loadCatalog());
-      runSearch();
-      searchInput.focus();
-      loadLocations().catch(() => {}); // start loading shelf locations in the background
-    } catch (err) {
-      resultCount.textContent = `שגיאה בטעינת הקטלוג (${err.message})`;
-    }
-  </script>
-</body>
+    <script type="module" src="./src/app/main.ts"></script>
+  </body>
 </html>
