@@ -4,6 +4,8 @@ import { escapeHtml, authorLine } from "./common.js";
 import { loadLocations, findLocations } from "./location.js";
 import { renderLocation } from "./mapview.js";
 
+const SUBS_SHOWN = 3; // works bound inside a book shown before "ועוד N..." (cards and book window)
+
 function tagsHtml(b) {
   const tags = [];
   if (b.publisher || b.year) tags.push(`<span class="tag">${escapeHtml([b.publisher, b.year].filter(Boolean).join(", "))}</span>`);
@@ -18,16 +20,57 @@ function subLineHtml(sub) {
   return `${escapeHtml(sub.title || "ללא כותר")}${a ? ` <span class="sub-author">· ${escapeHtml(a)}</span>` : ""}`;
 }
 
+// The list of works bound inside a book, used on cards and in the book window.
+// One list that never shows more than SUBS_SHOWN works until the reader opens it.
+// Works the search matched always come first (in their original order), also when the list is
+// opened; the other works follow in their original order. Nothing is shown twice.
+function subbooksHtml(subs, matched) {
+  if (!subs.length) return "";
+  const indexed = subs.map((s, i) => [s, i]);
+  const ordered = [
+    ...indexed.filter(([s]) => matched.has(s)),
+    ...indexed.filter(([s]) => !matched.has(s)),
+  ];
+
+  const hidden = ordered.slice(SUBS_SHOWN);
+  const hiddenHits = hidden.filter(([s]) => matched.has(s)).length;
+  const count = hidden.length === 1 ? "ועוד ספר כרוך אחד" : `ועוד ${hidden.length} ספרים כרוכים`;
+  const more = `${count}${hiddenHits ? ` (מתוכם ${hiddenHits} תואמים)` : ""} ▾`;
+
+  return `<div class="subbooks${hidden.length ? " is-collapsed" : ""}">
+    <div class="subbooks-label">כרוכים בו:</div>
+    <ul>${ordered.map(([s, i], pos) =>
+      `<li data-i="${i}" class="${matched.has(s) ? "is-match" : ""}${pos >= SUBS_SHOWN ? " is-extra" : ""}">${subLineHtml(s)}</li>`).join("")}</ul>
+    ${hidden.length ? `<button type="button" class="subbooks-toggle" data-more="${more}" data-less="הצג פחות ▴">${more}</button>` : ""}
+  </div>`;
+}
+
+// Open/close button and clicks on single works. stopPropagation keeps a card from opening its book window.
+function wireSubbooks(container, subs, matched) {
+  const toggle = container.querySelector(".subbooks-toggle");
+  if (toggle) {
+    toggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const box = toggle.closest(".subbooks");
+      const collapsed = box.classList.toggle("is-collapsed");
+      toggle.textContent = collapsed ? toggle.dataset.more : toggle.dataset.less;
+    });
+  }
+  container.querySelectorAll(".subbooks li").forEach((item) => {
+    item.addEventListener("click", (e) => {
+      e.stopPropagation();
+      openBookModal(subs[Number(item.dataset.i)]);
+    });
+  });
+}
+
 // matched: Set of sub-books that matched the search (marked in the list)
 export function renderGroupCard(group, matched = new Set()) {
   const b = group;
   const card = document.createElement("article");
   card.className = "book-card";
 
-  const subs = b.subs.length
-    ? `<div class="subbooks"><div class="subbooks-label">כרוכים בו:</div><ul>${b.subs.map((s, i) =>
-        `<li data-i="${i}" class="${matched.has(s) ? "is-match" : ""}">${subLineHtml(s)}</li>`).join("")}</ul></div>`
-    : "";
+  const subs = subbooksHtml(b.subs, matched);
 
   card.innerHTML = `
     <div class="book-info">
@@ -41,13 +84,8 @@ export function renderGroupCard(group, matched = new Set()) {
     <span class="code-badge">${escapeHtml(b.code)}</span>
   `;
 
-  card.addEventListener("click", () => openBookModal(b));
-  card.querySelectorAll(".subbooks li").forEach((li) => {
-    li.addEventListener("click", (e) => {
-      e.stopPropagation();
-      openBookModal(b.subs[Number(li.dataset.i)]);
-    });
-  });
+  card.addEventListener("click", () => openBookModal(b, matched));
+  wireSubbooks(card, b.subs, matched);
   return card;
 }
 
@@ -136,7 +174,8 @@ function ensureModal() {
 
 let openToken = 0;
 
-export function openBookModal(b) {
+// matched: works inside this book that matched the search (from the card), shown first
+export function openBookModal(b, matched = new Set()) {
   const m = ensureModal();
   const host = b.host || b;
   const token = ++openToken;
@@ -157,19 +196,15 @@ export function openBookModal(b) {
   parts.push(b.notes
     ? `<p class="desc-text">${escapeHtml(b.notes)}</p>`
     : `<p class="no-desc">אין תיאור זמין עבור ספר זה.</p>`);
-  if (b.subs && b.subs.length) {
-    parts.push(`<div class="subbooks"><div class="subbooks-label">כרוכים בו:</div><ul>${b.subs.map((s, i) =>
-      `<li data-i="${i}">${subLineHtml(s)}</li>`).join("")}</ul></div>`);
-  }
+  if (b.subs && b.subs.length) parts.push(subbooksHtml(b.subs, matched));
+
   parts.push(`<section class="location"><h3>מיקום בספרייה</h3><div class="loc-content"><p class="loc-note">טוען מיקום...</p></div></section>`);
   m.body.innerHTML = parts.join("");
   m.body.scrollTop = 0;
 
   const hostLink = m.body.querySelector(".host-link");
   if (hostLink) hostLink.addEventListener("click", (e) => { e.preventDefault(); openBookModal(b.host); });
-  m.body.querySelectorAll(".subbooks li").forEach((li) => {
-    li.addEventListener("click", () => openBookModal(b.subs[Number(li.dataset.i)]));
-  });
+  if (b.subs && b.subs.length) wireSubbooks(m.body, b.subs, matched);
 
   // The map pane is shown while loading and hidden if the book has no known location
   m.card.classList.remove("no-map");

@@ -27,6 +27,12 @@
 .subbooks li { font-size:14px; padding:3px 8px; border-radius:6px; cursor:pointer; border-inline-start:3px solid #e5e7eb; }
 .subbooks li:hover { background:#f3f4f6; }
 .subbooks li.is-match { background:#fef9c3; border-inline-start-color:#eab308; font-weight:600; }
+.subbooks.is-collapsed li.is-extra { display:none; }
+.subbooks-toggle {
+  margin-top:4px; padding:3px 10px; font-size:13px; font-weight:600; color:var(--blue);
+  background:#eff6ff; border:1px solid #bfdbfe; border-radius:999px; cursor:pointer;
+}
+.subbooks-toggle:hover { background:#dbeafe; }
 .sub-author { color:var(--muted); font-weight:400; font-size:13px; }
 
 /* Book window: details on the right, the whole map on the left (stacked on phones) */

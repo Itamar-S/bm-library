@@ -38,6 +38,15 @@ export function isCodeQuery(raw) {
   return /^\d{1,3}(\.\d*)?$/.test(raw.trim());
 }
 
+// A work bound inside a book matches only on its own title, author or other names
+// (not on its notes or the "בתוך ספר" text, which usually just repeat the book's name).
+function scoreSub(e, q, tokens, mode) {
+  if (mode === "author") return fieldScore(e._author, q, tokens);
+  const title = Math.max(fieldScore(e._title, q, tokens), 0.9 * fieldScore(e._aliases, q, tokens));
+  if (mode === "title") return title;
+  return Math.max(title, 0.95 * fieldScore(e._author, q, tokens));
+}
+
 // Score one entry (a host or a sub-book). 0 = no match.
 function scoreEntry(e, raw, q, tokens, mode) {
   if (mode === "code" || (mode === "all" && isCodeQuery(raw))) return codeScore(e.code, raw.trim());
@@ -66,12 +75,15 @@ export function searchGroups(groups, rawQuery, mode = "all") {
   if (!q && !(mode === "code" && raw)) return groups.map((group) => ({ group, score: 0, matched: new Set() }));
   const tokens = q.split(" ").filter(Boolean);
 
+  // Bound works share their book's code, so a code search matches the book itself, not each work in it
+  const byCode = mode === "code" || (mode === "all" && isCodeQuery(raw));
+
   const results = [];
   for (const group of groups) {
     let best = scoreEntry(group, raw, q, tokens, mode);
     const matched = new Set();
-    for (const sub of group.subs) {
-      const s = scoreEntry(sub, raw, q, tokens, mode);
+    for (const sub of byCode ? [] : group.subs) {
+      const s = scoreSub(sub, q, tokens, mode);
       if (s > 0) {
         matched.add(sub);
         best = Math.max(best, s);
