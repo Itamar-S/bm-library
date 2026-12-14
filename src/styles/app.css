@@ -14,6 +14,8 @@ body {
 .scene {
   position: fixed;
   inset: 0;
+  overflow: clip; /* the canvas is stretched past the edges while the camera moves */
+  touch-action: none;
   isolation: isolate; /* keep CSS2D label z-indexes under the panels */
   opacity: 0;
   transition: opacity 1.2s var(--ease);
@@ -25,7 +27,8 @@ body {
 
 .scene canvas {
   display: block;
-  touch-action: none;
+  pointer-events: none; /* gestures are read on .scene, whose box never changes */
+  transform-origin: 0 100%;
 }
 
 .scene-labels {
@@ -1297,6 +1300,13 @@ button.link {
 
 .scene-labels[data-mode="overview"] .scene-label-row {
   opacity: 1;
+}
+
+/* The labels are taken out of the page while exploring: fade in from nothing when they return */
+@starting-style {
+  .scene-labels[data-mode="overview"] .scene-label-row {
+    opacity: 0;
+  }
 }
 
 .scene-label-entry {

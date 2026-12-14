@@ -509,7 +509,7 @@ async function startScene() {
     note.hidden = false;
     return;
   }
-  scene = new mod.LibraryScene(host, shelvesFor);
+  scene = await mod.LibraryScene.create(host, shelvesFor);
   scene.onColumnClick = showColumnTip;
   scene.onMode = showMode;
   scene.onWhere = showWhere;

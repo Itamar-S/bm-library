@@ -10,7 +10,7 @@ import {
 import { BINDINGS, rng, spineTexture } from "../textures";
 import { carrels, BOARD, DEPTH, type Column } from "./room";
 
-export function buildBooks(scene: Scene, columns: Column[], aniso: number) {
+export async function buildBooks(scene: Scene, columns: Column[], aniso: number, pause: () => Promise<void>) {
   const rand = rng(42);
   const matrices: Matrix4[] = [];
   const bindings: number[] = [];
@@ -64,6 +64,7 @@ export function buildBooks(scene: Scene, columns: Column[], aniso: number) {
         }
       }
     }
+    await pause();
   }
   // Reference books on the shelf over the computer bench share the atlas, but have no catalogue IDs.
   for (const { x, z, pc } of carrels) {
@@ -135,5 +136,6 @@ export function buildBooks(scene: Scene, columns: Column[], aniso: number) {
     mesh.receiveShadow = true;
     mesh.computeBoundingSphere();
     scene.add(mesh);
+    await pause();
   }
 }

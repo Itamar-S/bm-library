@@ -146,7 +146,27 @@ function finishPanel(g: BufferGeometry, col?: Column) {
   g.setAttribute("color", new Float32BufferAttribute(shade, 3));
 }
 
-export function buildRoom(
+/**
+ * Building the room takes a while on a phone. Awaited between pieces, this hands the thread back whenever
+ * a slice has run for `budget` ms, so a key typed into the search box is not left waiting.
+ */
+export function slices(budget = 12) {
+  let since = performance.now();
+  return async () => {
+    if (performance.now() - since < budget) return;
+    const { scheduler } = globalThis as { scheduler?: { yield?: () => Promise<void> } };
+    if (scheduler?.yield) await scheduler.yield();
+    else
+      await new Promise((resume) => {
+        const { port1, port2 } = new MessageChannel(); // not setTimeout: nested timers wait 4 ms each
+        port1.onmessage = resume;
+        port2.postMessage(0);
+      });
+    since = performance.now();
+  };
+}
+
+export async function buildRoom(
   scene: Scene,
   columns: Column[],
   aniso: number,
@@ -168,6 +188,7 @@ export function buildRoom(
     fabric: BufferGeometry[] = [],
     lights: BufferGeometry[] = [];
   const obstacles: { c: Vector3; hx: number; hz: number }[] = [];
+  const pause = slices();
   function block(x: number, z: number, w: number, d: number) {
     obstacles.push({ c: new Vector3(x, 0, z), hx: w / 2, hz: d / 2 });
   }
@@ -228,6 +249,7 @@ export function buildRoom(
       if (col.steel) board(steel, inner, 0.009, 0.012, 0, y - BOARD / 2, d / 2 - 0.014);
       board(labels, 0.16, 0.019, 0.005, 0, y, d / 2 - 0.005);
     }
+    await pause();
   }
   // One solid post between the two squared-off ends of each angled run.
   const byId = new Map(columns.map((c) => [c.id, c]));
@@ -420,7 +442,10 @@ export function buildRoom(
       for (let j = -3; j <= 3; j++) face(dark, w - 0.27, 0.011, divider + 0.177, y + 0.021 * j, z, Math.PI / 2);
     }
   }
-  for (const { x, z, yaw, rolling } of chairs) chair(x, z, yaw, rolling);
+  for (const { x, z, yaw, rolling } of chairs) {
+    chair(x, z, yaw, rolling);
+    await pause();
+  }
   function chair(x: number, z: number, yaw: number, rolling: boolean) {
     contacts.push(new Vector3(x, 0, z));
     const part = (g: BufferGeometry, list = dark) => list.push(g.rotateY(yaw).translate(x, 0, z));
@@ -555,7 +580,9 @@ export function buildRoom(
           ? "all"
           : Math.floor(c.x / (WIDTH / 2 + 0.1)) + "," + Math.floor(c.z / 10);
       const batch = cells.get(key) ?? [];
-      batch.push(g.index ? g.toNonIndexed() : g);
+      // Keep corners shared: unrolling every box into loose triangles costs half as many vertices again.
+      if (!g.index) g.setIndex(Array.from({ length: g.getAttribute("position").count }, (_, i) => i));
+      batch.push(g);
       cells.set(key, batch);
     }
     for (const batch of cells.values()) {
@@ -563,8 +590,9 @@ export function buildRoom(
       mesh.castShadow = parts === wood || parts === steel || parts === dark || parts === tables || parts === cushions;
       mesh.receiveShadow = true;
       scene.add(mesh);
+      await pause();
     }
   }
-  buildBooks(scene, columns, aniso);
+  await buildBooks(scene, columns, aniso, pause);
   return obstacles;
 }

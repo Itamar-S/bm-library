@@ -42,20 +42,23 @@ export function roomTextures(aniso: number, redraw: () => void) {
   };
 }
 
-/** Each binding occupies one atlas column. The bottom two swatches are cover and page edges. */
+/**
+ * Each binding occupies one atlas column. The bottom two swatches are cover and page edges.
+ * Spines carry gilt bands and an empty title panel, no words: made-up titles would mislead readers.
+ */
 const bindings = [
-  ["#271f1f", "תלמוד", "בבלי"],
-  ["#551623", "משנה", "תורה"],
-  ["#152443", "שולחן", "ערוך"],
-  ["#20191a", "משנה", "ברורה"],
-  ["#16362d", "ספר", "תהלים"],
-  ["#dfd5bf", "מקראות", "גדולות"],
-  ["#412923", "מדרש", "רבה"],
-  ["#191a22", "תלמוד", "ירושלמי"],
-  ["#69282b", "חידושי", "הרמב״ן"],
-  ["#31211b", "אוצר", "החכמה"],
-  ["#24202a", "ילקוט", "שמעוני"],
-  ["#26354b", "כתבי", "הרב"],
+  "#271f1f",
+  "#551623",
+  "#152443",
+  "#20191a",
+  "#16362d",
+  "#dfd5bf",
+  "#412923",
+  "#191a22",
+  "#69282b",
+  "#31211b",
+  "#24202a",
+  "#26354b",
 ] as const;
 export const BINDINGS = bindings.length;
 
@@ -64,7 +67,7 @@ export function spineTexture(anisotropy: number): Texture {
   const rand = rng(3);
   ctx.textAlign = "center";
   ctx.font = "bold 21px serif";
-  bindings.forEach(([cover, title, subtitle], i) => {
+  bindings.forEach((cover, i) => {
     ctx.fillStyle = cover;
     ctx.fillRect(0, 0, 80, 512);
     const leather = ctx.createLinearGradient(0, 0, 80, 0);
@@ -81,9 +84,7 @@ export function spineTexture(anisotropy: number): Texture {
     const y = 58 + (i % 4) * 24;
     ctx.fillStyle = ctx.strokeStyle = i === 5 ? "#603434" : "#d5ac63";
     for (const line of [16, 22, y, y + 70, 340, 346, 424]) ctx.fillRect(3, line, 74, 2);
-    ctx.fillText(title, 40, y + 29, 66);
-    ctx.fillText(subtitle, 40, y + 53, 66);
-    if (i % 2) ctx.strokeRect(7, y + 5, 66, 60);
+    ctx.strokeRect(7, y + 5, 66, 60);
     ctx.fillText("✦", 40, 285, 44);
     const pages = ctx.createLinearGradient(8, 0, 72, 0);
     pages.addColorStop(0, "#726552");
