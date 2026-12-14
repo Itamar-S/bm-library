@@ -5,7 +5,7 @@ import type { BookCard, BookDetail, Section } from "../lib/types";
 import { SECTION_NAMES } from "../lib/sections";
 import { compressNumbers, escapeHtml as e } from "../lib/text";
 
-/** Numbers like "1–17" stay left-to-right inside Hebrew text. */
+/** Numbers like "1-17" stay left-to-right inside Hebrew text. */
 const ltr = (s: string | number) => `<bdi dir="ltr">${e(s)}</bdi>`;
 export const colName = (col: string) => col.toUpperCase();
 
@@ -49,7 +49,7 @@ export function cardHtml(b: BookCard, i: number): string {
   </button>`;
 }
 
-const range = (key: string) => (key.length === 3 ? `${key}–${Number(key) + 99}` : `${key}0–${key}9`);
+const range = (key: string) => (key.length === 3 ? `${key}-${Number(key) + 99}` : `${key}0-${key}9`);
 
 function sectionRow(s: Section, i: number, attr: string): string {
   return `<button type="button" class="sec" ${attr}="${e(s.key)}" style="--i:${Math.min(i, 12)}">

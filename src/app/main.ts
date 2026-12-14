@@ -45,8 +45,13 @@ const navWhere = $("navWhere");
 const guide = $("guide");
 
 const params = new URLSearchParams(location.search);
+function readMode(url: URLSearchParams): SearchMode {
+  const mode = url.get("mode");
+  return mode === "title" || mode === "author" || mode === "code" ? mode : "all";
+}
+
 const state = {
-  mode: (params.get("mode") as SearchMode) || "all",
+  mode: readMode(params),
   sections: [] as Section[],
   openTop: null as string | null,
   total: 0,
@@ -58,6 +63,7 @@ const state = {
 let shelfConfig: ShelfConfig = FALLBACK_SHELF_CONFIG;
 let latest = new Map<string, Submission>();
 let ranges: ShelfRange[] | null = null;
+let shelfLoadFailed = false;
 let scene: LibraryScene | null = null;
 const shelvesFor = (col: string) => shelfCount(col, shelfConfig);
 
@@ -71,10 +77,16 @@ const catalog = new CatalogClient(
     statusEl.textContent = `${total.toLocaleString()} ספרים בקטלוג`;
     document.body.classList.add("is-ready");
     if (first || fresh) void runSearch(false);
-    if (first && params.get("book")) void openBook(params.get("book")!, false);
+    if (first && pendingBook) void openBook(pendingBook, false);
+    else if (fresh && state.detail && !pendingBook) void openBook(state.detail.id, false);
   },
-  (message) => {
+  (message, fatal) => {
     console.error("catalog:", message);
+    if (fatal) {
+      state.ready = false;
+      searchSeq++;
+      bookSeq++;
+    }
     if (state.ready) statusEl.textContent += " · מוצג מהזיכרון המקומי";
     else {
       statusEl.textContent = "לא ניתן לטעון את הקטלוג כרגע";
@@ -92,12 +104,13 @@ async function runSearch(resetScroll = true) {
   const q = input.value.trim();
   syncUrl();
   if (!state.ready) {
+    if (document.body.classList.contains("is-ready")) return;
     results.innerHTML = skeletonHtml();
     return;
   }
   const seq = ++searchSeq;
+  state.total = state.shown = 0;
   if (!q) {
-    state.total = state.shown = 0;
     listHead.textContent = state.openTop ? "" : "עיון לפי מדורים";
     results.innerHTML = sectionsHtml(state.sections, state.openTop);
     results.dataset.kind = "browse";
@@ -119,8 +132,9 @@ async function runSearch(resetScroll = true) {
 async function loadMore() {
   if (!state.ready || state.shown >= state.total || !input.value.trim()) return;
   const seq = searchSeq;
-  const { items } = await catalog.search(input.value.trim(), state.mode, state.shown, PAGE);
-  if (seq !== searchSeq) return;
+  const offset = state.shown;
+  const { items } = await catalog.search(input.value.trim(), state.mode, offset, PAGE);
+  if (seq !== searchSeq || offset !== state.shown) return;
   results.insertAdjacentHTML("beforeend", items.map((b, i) => cardHtml(b, i)).join(""));
   state.shown += items.length;
 }
@@ -141,6 +155,9 @@ function setMode(mode: SearchMode) {
 
 let debounce = 0;
 input.addEventListener("input", () => {
+  searchSeq++;
+  state.total = 0;
+  if (pendingBook) closeDetail(false);
   clearTimeout(debounce);
   debounce = window.setTimeout(() => void runSearch(), 70);
   if (state.detail) closeDetail(false);
@@ -165,6 +182,7 @@ results.addEventListener("click", (ev) => {
   }
   const sub = t.closest<HTMLElement>("[data-code]");
   if (sub) {
+    setMode("code");
     input.value = sub.dataset.code!;
     void runSearch();
   }
@@ -182,28 +200,43 @@ async function openBook(id: string, push = true) {
   const book = await catalog.book(id);
   if (seq !== bookSeq) return;
   pendingBook = null;
-  if (!book) return toast("הספר לא נמצא בקטלוג");
+  const refreshing = !push && state.detail?.id === id;
+  if (!book) {
+    if (refreshing) closeDetail(false);
+    return toast("הספר לא נמצא בקטלוג");
+  }
+  if (refreshing && JSON.stringify(book) === JSON.stringify(state.detail)) return;
+  const scroll = refreshing ? detailView.querySelector(".detail-scroll")!.scrollTop : 0;
   state.detail = book;
+  // The keyboard's place is on the card or link that opened the book: both are about to go
+  const keyboard = !!document.querySelector("#listView :focus-visible, #detailView :focus-visible");
   detailView.innerHTML = detailHtml(book);
   detailView.hidden = false;
   listView.hidden = true;
-  detailView.querySelector<HTMLElement>(".detail-scroll")!.scrollTop = 0;
-  if (push) history.pushState({ book: id }, "", urlFor(id));
-  else history.replaceState({ book: id }, "", urlFor(id));
+  if (keyboard) detailView.querySelector<HTMLElement>("[data-action=back]")!.focus();
+  detailView.querySelector<HTMLElement>(".detail-scroll")!.scrollTop = scroll;
+  // inApp: the entry before this one is ours, so closing the book may go back to it
+  if (push) history.pushState({ book: id, inApp: true }, "", urlFor(id));
+  else history.replaceState({ ...history.state, book: id }, "", urlFor(id));
   document.title = `${book.title} · קטלוג הספרייה`;
-  sheet.half();
+  if (!refreshing) sheet.half();
   renderLocation(true);
 }
 
 function closeDetail(viaHistory = true) {
+  bookSeq++;
+  pendingBook = null;
   if (!state.detail) return;
+  const card = detailView.querySelector(":focus-visible") && `.card[data-id="${CSS.escape(state.detail.id)}"]`;
   state.detail = null;
   detailView.hidden = true;
   listView.hidden = false;
+  if (card) results.querySelector<HTMLElement>(card)?.focus(); // back to the keyboard's place in the list
   document.title = "קטלוג הספרייה";
   scene?.clearFocus();
   scene?.overview();
-  if (viaHistory && history.state?.book) history.back();
+  // A book opened from a link has no page of ours behind it: going back would leave the catalog
+  if (viaHistory && history.state?.inApp) history.back();
   else syncUrl();
 }
 
@@ -213,7 +246,12 @@ let currentHits: ShelfHit[] = [];
 function renderLocation(fly: boolean) {
   const b = state.detail;
   const body = detailView.querySelector(".loc-body");
-  if (!b || !body || !ranges) return;
+  if (!b || !body) return;
+  if (shelfLoadFailed) {
+    body.innerHTML = `<p class="muted">לא ניתן לטעון את מפת המדפים כרגע.</p>`;
+    return;
+  }
+  if (!ranges) return;
   const { hits, missingVols } = findLocations(ranges, b.shelfCode, b.shelfVols);
   currentHits = hits;
   body.innerHTML = locHtml(hits, missingVols, shelvesFor, b.shelfCode);
@@ -241,8 +279,8 @@ detailView.addEventListener("click", (ev) => {
   if (hit) {
     const h = currentHits[Number(hit.dataset.hit)];
     if (h) {
-      focusHits([h]);
       sheet.half();
+      focusHits([h]);
     }
   }
 });
@@ -256,8 +294,9 @@ async function share() {
       await navigator.clipboard.writeText(url);
       toast("הקישור הועתק");
     }
-  } catch {
-    /* share sheet dismissed */
+  } catch (err) {
+    // A dismissed share sheet is no failure; a refused clipboard is
+    if ((err as Error).name !== "AbortError") toast("לא ניתן להעתיק את הקישור");
   }
 }
 
@@ -274,13 +313,24 @@ function urlFor(book?: string) {
 }
 
 function syncUrl() {
-  history.replaceState(history.state, "", urlFor(state.detail?.id ?? pendingBook ?? undefined));
+  const book = state.detail?.id ?? pendingBook;
+  history.replaceState(book ? history.state : null, "", urlFor(book ?? undefined));
 }
 
 window.addEventListener("popstate", () => {
-  const id = new URLSearchParams(location.search).get("book");
+  const url = new URLSearchParams(location.search);
+  const id = url.get("book");
+  const q = url.get("q") || "";
+  const mode = readMode(url);
+  // The entry gone back to may hold an older search than the one in the box
+  const searched = q !== input.value.trim() || mode !== state.mode;
+  if (searched) {
+    input.value = q;
+    setMode(mode);
+  }
   if (id) void openBook(id, false);
   else closeDetail(false);
+  if (searched) void runSearch();
 });
 
 document.addEventListener("keydown", (ev) => {
@@ -316,7 +366,7 @@ function toast(text: string) {
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
     toastEl.classList.add("out");
-    setTimeout(() => (toastEl.hidden = true), 250);
+    toastTimer = window.setTimeout(() => (toastEl.hidden = true), 250);
   }, 2200);
 }
 
@@ -346,10 +396,10 @@ $("scene").addEventListener("mapinput", (ev) => {
   updateHints(scene!.mode);
 });
 
-/** Map keys work while nothing else has the keyboard: the page itself or the map's own buttons. */
+/** Map keys work while nothing else has the keyboard: the page itself, the map's own buttons, a book's bar. */
 const mapHasKeys = () => {
   const a = document.activeElement;
-  return !a || a === document.body || nav.contains(a);
+  return !a || a === document.body || nav.contains(a) || !!a.closest(".detail-bar");
 };
 
 /** What the mode button does next: its words and its tooltip. */
@@ -441,7 +491,10 @@ function guideSeen(set?: true): boolean {
 }
 
 function showGuide() {
-  if (!guideSeen() && !state.detail) guide.hidden = false;
+  if (guideSeen() || state.detail) return;
+  guide.hidden = false;
+  // A dialog takes the keyboard, unless a search is already being typed
+  if (document.activeElement === document.body) $("guideOk").focus({ preventScroll: true });
 }
 
 function closeGuide() {
@@ -474,7 +527,7 @@ function showColumnTip(col: { id: string } | null, at: { x: number; y: number })
     const text = !r
       ? `<span class="muted">לא מופה</span>`
       : r.status === "indexed"
-        ? `<bdi dir="ltr">${escapeHtml(padCode(r.start_code))} – ${escapeHtml(padCode(r.end_code))}</bdi>`
+        ? `<bdi dir="ltr">${escapeHtml(padCode(r.start_code))} - ${escapeHtml(padCode(r.end_code))}</bdi>`
         : `<span class="muted">${r.status === "empty" ? "ריק" : "לא מקוטלג"}</span>`;
     return `<li><span>מדף ${i + 1}</span>${text}</li>`;
   }).join("");
@@ -507,6 +560,7 @@ async function startScene() {
   if (!mod.webglAvailable()) {
     note.textContent = "הדפדפן אינו תומך בתצוגה תלת-ממדית. המיקום מופיע בפרטי הספר.";
     note.hidden = false;
+    document.body.classList.add("no-map");
     return;
   }
   scene = await mod.LibraryScene.create(host, shelvesFor);
@@ -526,6 +580,7 @@ startScene().catch((err: unknown) => {
   const note = $("sceneNote");
   note.textContent = "לא ניתן להציג את המפה התלת-ממדית כרגע.";
   note.hidden = false;
+  document.body.classList.add("no-map");
 });
 
 syncShelves((rows) => {
@@ -536,9 +591,8 @@ syncShelves((rows) => {
 }).catch((err: unknown) => {
   console.error("shelves:", err);
   if (!ranges) {
-    ranges = [];
-    const body = detailView.querySelector(".loc-body");
-    if (body) body.innerHTML = `<p class="muted">לא ניתן לטעון את מפת המדפים כרגע.</p>`;
+    shelfLoadFailed = true;
+    renderLocation(false);
   }
 });
 

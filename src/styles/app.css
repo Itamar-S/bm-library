@@ -16,6 +16,8 @@ body {
   inset: 0;
   overflow: clip; /* the canvas is stretched past the edges while the camera moves */
   touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   isolation: isolate; /* keep CSS2D label z-indexes under the panels */
   opacity: 0;
   transition: opacity 1.2s var(--ease);
@@ -402,6 +404,7 @@ button.link {
 }
 .ghost-link {
   display: inline-flex;
+  flex: none;
   align-items: center;
 }
 
@@ -590,6 +593,14 @@ button.link {
   border-top: 1px solid var(--line);
 }
 
+.panel[data-compact] .panel-head {
+  display: none;
+}
+
+.panel:has(.search input:focus) .views {
+  margin-bottom: var(--keyboard, 0px);
+}
+
 .view {
   position: absolute;
   inset: 0;
@@ -667,6 +678,11 @@ button.link {
     opacity: 0;
     transform: translateY(6px);
   }
+}
+
+.card-main,
+.detail-scroll {
+  overflow-wrap: anywhere;
 }
 
 .card-main {
@@ -1177,6 +1193,9 @@ button.link {
   .modes {
     padding-block: 6px;
   }
+  .panel[data-compact] :is(.modes, .grabber) {
+    display: none;
+  }
   body:has(.guide:not([hidden])) .nav {
     visibility: hidden;
   }
@@ -1198,7 +1217,12 @@ button.link {
     transform: translateY(var(--sheet-y, 50dvh));
     transition: transform 0.45s var(--ease);
     animation: none;
-    padding-bottom: env(safe-area-inset-bottom);
+    padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  /* The transformed part below the screen must stay outside the scrollport. */
+  .view {
+    bottom: min(100%, var(--sheet-y, 0px));
   }
 
   .grabber {
@@ -1207,6 +1231,7 @@ button.link {
     height: 44px;
     touch-action: none;
     cursor: grab;
+    user-select: none;
   }
 
   .grabber span {
@@ -1218,6 +1243,7 @@ button.link {
 
   .panel-head {
     padding: 2px 18px 10px;
+    user-select: none;
     touch-action: none;
   }
 
@@ -1286,6 +1312,28 @@ button.link {
   }
 }
 
+@media (max-width: 760px) and (max-height: 520px) {
+  .guide {
+    --top: env(safe-area-inset-top);
+  }
+  .panel[data-sheet="full"] .panel-head {
+    display: none;
+  }
+  .panel[data-compact][data-sheet="full"] {
+    height: calc(100dvh - max(8px, env(safe-area-inset-top)));
+  }
+}
+
+@media (max-width: 316px) {
+  .nav[data-mode="explore"] .nav-switch {
+    position: absolute;
+    left: 4px;
+    bottom: calc(100% + 6px);
+    background: var(--surface-solid);
+    border: 1px solid var(--line);
+  }
+}
+
 /* Row letters: only on the map, where they tell the rows apart */
 .scene-label-row {
   font-size: 12px;
@@ -1322,4 +1370,95 @@ button.link {
   font-size: 11px;
   padding: 4px 7px;
   color: #ffe2a3;
+}
+
+/* ---------------------------------------------------------------- other media */
+
+/* No 3D view (no WebGL): nothing to show on a map */
+.no-map .loc-go {
+  display: none;
+}
+
+/* High contrast drops backgrounds: what is chosen and which shelf is meant keep a system colour */
+@media (forced-colors: active) {
+  .modes button[aria-checked="true"],
+  .loc-shelves i.on {
+    forced-color-adjust: none;
+    background: Highlight;
+    border-color: Highlight;
+    color: HighlightText;
+  }
+}
+
+/* Paper: the list or the book that is open, dark ink on white, no map */
+@media print {
+  :root {
+    color-scheme: light;
+    --bg: #fff;
+    --surface: #fff;
+    --surface-solid: #fff;
+    --raise: transparent;
+    --line: #ccc;
+    --line-strong: #999;
+    --text: #111;
+    --muted: #444;
+    --faint: #666;
+    --gold: #7a5200;
+    --gold-soft: transparent;
+  }
+
+  html,
+  body {
+    height: auto;
+    overflow: visible;
+  }
+
+  .scene,
+  .scene-note,
+  .nav,
+  .col-tip,
+  .guide,
+  .toast,
+  .boot,
+  .grabber,
+  .ghost-link,
+  .search kbd,
+  .detail-bar,
+  .loc-go {
+    display: none !important;
+  }
+
+  .panel {
+    position: static;
+    width: auto;
+    border: 0;
+    box-shadow: none;
+    backdrop-filter: none;
+    overflow: visible;
+    animation: none;
+    transform: none;
+  }
+
+  .views,
+  .view,
+  .detail-scroll {
+    position: static;
+    overflow: visible;
+  }
+
+  .search input,
+  .loc-shelves {
+    background: none;
+    border: 1px solid var(--line-strong);
+  }
+
+  .loc-shelves i {
+    background: var(--line);
+  }
+
+  .loc-shelves i.on {
+    background: #111;
+    box-shadow: none;
+    print-color-adjust: exact;
+  }
 }

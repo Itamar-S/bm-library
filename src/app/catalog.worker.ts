@@ -62,7 +62,7 @@ function sections(list: Book[]): Section[] {
     t.count++;
     let s = sub.get(k);
     if (!s) {
-      sub.set(k, (s = { key: k, label: SECTION_NAMES[k] ?? `${k}0–${k}9`, count: 0 }));
+      sub.set(k, (s = { key: k, label: SECTION_NAMES[k] ?? `${k}0-${k}9`, count: 0 }));
       t.children.push(s);
     }
     s.count++;
@@ -71,13 +71,13 @@ function sections(list: Book[]): Section[] {
   return [...top.values()].sort((a, b) => Number(a.key) - Number(b.key));
 }
 
-syncBooks((rows, fresh) => {
+const synced = syncBooks((rows, fresh) => {
   ({ groups, byId } = linkCatalog(rows));
   last = { key: "", hits: [] };
   post({ type: "ready", total: groups.length, sections: sections(groups), fresh });
 }).catch((err: unknown) => post({ type: "error", message: err instanceof Error ? err.message : String(err) }));
 
-onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
+onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
   if (data.type === "search") {
     const key = `${data.mode}\u0000${data.q}`;
     if (key !== last.key) last = { key, hits: searchGroups(groups, data.q, data.mode) };
@@ -88,6 +88,8 @@ onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
       items: last.hits.slice(data.offset, data.offset + data.limit).map((h) => toCard(h.group, h.matched)),
     });
   } else {
+    // A shared link can point to a book added since the cached catalog.
+    if (!byId.has(data.id)) await synced;
     const b = byId.get(data.id);
     post({ type: "book", seq: data.seq, book: b ? toDetail(b) : null });
   }

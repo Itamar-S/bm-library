@@ -1,8 +1,8 @@
 // Links books bound together in one volume and prepares search fields.
 //
 // Each returned "group" is a book that stands on the shelf by itself (the host), with:
-//   subs    – works printed inside it ("בתוך ספר"), in catalog order
-//   aliases – other names that point to it ("... - ראה: ..."), used only for searching
+//   subs    - works printed inside it ("בתוך ספר"), in catalog order
+//   aliases - other names that point to it ("... - ראה: ..."), used only for searching
 
 import type { Book, RawBook } from "./types";
 import { authorLine, normalizeText } from "./text";

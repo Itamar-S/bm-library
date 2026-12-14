@@ -36,7 +36,9 @@ export async function fetchAll<T>(table: string, select: string, order: string, 
       (r) => r.json() as Promise<T[]>,
     ),
   );
-  return (await Promise.all(pages)).flat();
+  const rows = (await Promise.all(pages)).flat();
+  if (rows.length < n) throw new Error("Incomplete table response");
+  return rows;
 }
 
 export async function fetchJson<T>(path: string): Promise<T> {

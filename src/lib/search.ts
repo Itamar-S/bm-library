@@ -10,7 +10,7 @@
 //    25 every query word appears somewhere in the field
 
 import type { Book, SearchMode } from "./types";
-import { normalizeText } from "./text";
+import { normalizeText, stripFormatting } from "./text";
 
 const PREFIX_LETTER = /^[והבלמשכ]/;
 
@@ -28,16 +28,13 @@ function fieldScore(field: string, q: string, tokens: string[]): number {
   return 0;
 }
 
-const isCodeQuery = (raw: string) => /^\d{1,3}(\.\d*)?$/.test(raw.trim());
-
 function codeScore(code: string, raw: string): number {
   if (!raw) return 0;
   if (code === raw) return 100;
   return code.startsWith(raw) ? 80 : 0;
 }
 
-function scoreEntry(e: Book, raw: string, q: string, tokens: string[], mode: SearchMode): number {
-  if (mode === "code" || (mode === "all" && isCodeQuery(raw))) return codeScore(e.code, raw);
+function scoreEntry(e: Book, q: string, tokens: string[], mode: SearchMode): number {
   if (mode === "title") return Math.max(fieldScore(e.nTitle, q, tokens), 0.9 * fieldScore(e.nAliases, q, tokens));
   if (mode === "author") return fieldScore(e.nAuthor, q, tokens);
 
@@ -60,17 +57,42 @@ export interface SearchHit {
 
 /** A group matches if its host or any work bound in it matches; matched works are reported for marking. */
 export function searchGroups(groups: Book[], rawQuery: string, mode: SearchMode = "all"): SearchHit[] {
-  const raw = rawQuery.trim();
+  const raw = stripFormatting(rawQuery).trim();
+  if (!raw) return [];
+  if (mode === "code" || mode === "all") {
+    const range = /^(\d{3}(?:\.\d+)?)\s*[-\u2013\u2014־]\s*(\d{3}(?:\.\d+)?)$/.exec(raw);
+    const code = raw.replace(/^(\d{3})(\d{1,2})$/, "$1.$2");
+    if (range || mode === "code" || /^\d{1,3}(?:\.\d*)?$/.test(code)) {
+      const start = Number(range?.[1]);
+      const end = Number(range?.[2]);
+      const score = (b: Book) => {
+        if (!range) return codeScore(b.code, code);
+        const n = Number(b.code);
+        return n >= start && (range[2]!.includes(".") ? n <= end : n < end + 1) ? 80 : 0;
+      };
+      return collectHits(groups, score);
+    }
+  }
   const q = normalizeText(raw);
-  if (!q && !(mode === "code" && raw)) return [];
-  const tokens = q.split(" ").filter(Boolean);
+  if (!q) return [];
+  const tokens = [...new Set(q.split(" "))];
+  const hits = collectHits(groups, (b) => scoreEntry(b, q, tokens, mode));
+  if (!hits.length && /^[a-z]{3,}$/i.test(raw)) {
+    const keys = "abcdefghijklmnopqrstuvwxyz";
+    const letters = "שנבגקכעיןחלךצמםפ/רדאוה'סטז";
+    const hebrew = raw.toLowerCase().replace(/[a-z]/g, (c) => letters[keys.indexOf(c)]!);
+    return searchGroups(groups, hebrew, mode);
+  }
+  return hits;
+}
 
+function collectHits(groups: Book[], score: (book: Book) => number): SearchHit[] {
   const hits: SearchHit[] = [];
   for (const group of groups) {
-    let best = scoreEntry(group, raw, q, tokens, mode);
+    let best = score(group);
     const matched = new Set<Book>();
     for (const sub of group.subs) {
-      const s = scoreEntry(sub, raw, q, tokens, mode);
+      const s = score(sub);
       if (s > 0) {
         matched.add(sub);
         best = Math.max(best, s);

@@ -108,3 +108,10 @@ export function findLocations(ranges: ShelfRange[], code: string, vols: number) 
   );
   return { hits: sorted, missingVols };
 }
+
+/** Staff can omit decimal places, but an unfinished auto-filled "310." is not a code. */
+export function validShelfRange(start: string, end: string, startVol: number, endVol: number): boolean {
+  const code = /^\d{3}(?:\.\d+)?$/;
+  if (!code.test(start) || !code.test(end)) return false;
+  return Number(start) < Number(end) || (Number(start) === Number(end) && (!endVol || startVol <= endVol));
+}

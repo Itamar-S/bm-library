@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { compressNumbers, normalizeText, padCode } from "./text";
 import { linkCatalog, shelfIndex } from "./catalog";
 import { searchGroups } from "./search";
-import { findLocations, latestByShelf, shelfCount, toRanges, type Submission } from "./shelves";
+import { findLocations, latestByShelf, shelfCount, toRanges, validShelfRange, type Submission } from "./shelves";
 import type { RawBook } from "./types";
 
 describe("text", () => {
@@ -16,7 +16,7 @@ describe("text", () => {
     expect(padCode("100")).toBe("100.00");
     expect(padCode("104.115")).toBe("104.115");
   });
-  it("compresses volume lists", () => expect(compressNumbers([8, 1, 2, 3, 5, 7])).toBe("1–3, 5, 7–8"));
+  it("compresses volume lists", () => expect(compressNumbers([8, 1, 2, 3, 5, 7])).toBe("1-3, 5, 7-8"));
 });
 
 const raw: RawBook[] = [
@@ -94,4 +94,36 @@ describe("shelves", () => {
       5, 3, 4, 4,
     ]);
   });
+});
+
+describe("pasted and numeric queries", () => {
+  const { groups } = linkCatalog([
+    { id: "a", title: "שלום בית", author: "רמב״ם", code: "100.01" },
+    { id: "b", title: "שלום", code: "199.99" },
+    { id: "c", title: "בית", code: "200.00" },
+  ]);
+  it("preserves word boundaries and strips formatting controls", () => {
+    expect(searchGroups(groups, "שָׁלוֹם־בַּיִת")[0]?.group.id).toBe("a");
+    expect(searchGroups(groups, "של\u200bומ")[0]?.group.id).toBe("b");
+    expect(searchGroups(groups, "רמב”ם", "author")[0]?.group.id).toBe("a");
+    expect(searchGroups(groups, "\u2066100.01\u2069", "code")[0]?.group.id).toBe("a");
+  });
+  it("matches inclusive classification ranges, including the last subdivision", () => {
+    expect(searchGroups(groups, "100 - 199", "code").map((h) => h.group.id)).toEqual(["a", "b"]);
+    expect(searchGroups(groups, "100.01-199.98").map((h) => h.group.id)).toEqual(["a"]);
+    expect(searchGroups(groups, "199-100")).toEqual([]);
+  });
+  it("matches undotted codes and Hebrew typed on an English keyboard", () => {
+    expect(searchGroups(groups, "10001")[0]?.group.id).toBe("a");
+    expect(searchGroups(groups, "akuo")[0]?.group.id).toBe("b");
+  });
+});
+
+it("rejects incomplete, nonnumeric and reversed shelf boundaries", () => {
+  expect(validShelfRange("310.12", "310.", 0, 0)).toBe(false);
+  expect(validShelfRange("abc", "400", 0, 0)).toBe(false);
+  expect(validShelfRange("370.88", "370.43", 0, 0)).toBe(false);
+  expect(validShelfRange("310.2", "310.20", 3, 2)).toBe(false);
+  expect(validShelfRange("310.2", "310.20", 3, 0)).toBe(true);
+  expect(validShelfRange("310", "311", 3, 1)).toBe(true);
 });

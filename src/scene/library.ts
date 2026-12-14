@@ -147,12 +147,11 @@ export class LibraryScene {
   }
 
   private constructor(private container: HTMLElement) {
-    const { coarse } = this;
     this.renderer = new WebGLRenderer({
       antialias: true,
       powerPreference: "high-performance",
     });
-    this.resolution = new MotionResolution(Math.min(devicePixelRatio, coarse ? 1.75 : 2));
+    this.resolution = new MotionResolution(this.fullRatio());
     this.renderer.setPixelRatio(this.resolution.full);
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
@@ -169,11 +168,23 @@ export class LibraryScene {
     const bg = new Color("#0e1014");
     this.scene.background = backdropTexture();
     this.scene.fog = new Fog(bg, 90, 165);
+    this.scene.environmentIntensity = 0.51;
+    this.buildEnvironment();
+    this.renderer.domElement.addEventListener("webglcontextrestored", this.restoreContext);
+  }
+
+  private buildEnvironment() {
     const pmrem = new PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environmentIntensity = 0.51;
     pmrem.dispose();
   }
+
+  // Three restores its renderer, but the generated lighting and cached shadows were GPU-only.
+  private restoreContext = () => {
+    this.buildEnvironment();
+    this.renderer.shadowMap.needsUpdate = true;
+    this.needsRender = true;
+  };
 
   private async init(shelvesFor: (col: string) => number) {
     await this.build(shelvesFor);
@@ -196,6 +207,17 @@ export class LibraryScene {
     this.showMapLabels(this.nav.mode);
 
     new ResizeObserver(() => this.resize()).observe(this.container);
+    // A window dragged to a screen of another density keeps its size: nothing else reports it
+    const watchDensity = () =>
+      matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+        "change",
+        () => {
+          this.resize();
+          watchDensity();
+        },
+        { once: true },
+      );
+    watchDensity();
     this.resize();
     this.overview(false);
     await this.compile();
@@ -757,9 +779,20 @@ export class LibraryScene {
 
   // ---------------------------------------------------------------- loop
 
+  /** The pixel ratio of a frame at rest. */
+  private fullRatio() {
+    return Math.min(devicePixelRatio, this.coarse ? 1.75 : 2);
+  }
+
   private resize() {
     const { clientWidth: w, clientHeight: h } = this.container;
     if (!w || !h) return;
+    // Browser zoom and a move to another screen change the pixel ratio under a running page
+    const full = this.fullRatio();
+    if (full !== this.resolution.full) {
+      this.resolution = new MotionResolution(full);
+      this.renderer.setPixelRatio(full);
+    }
     this.setScale(1);
     this.renderer.setSize(w, h);
     this.labels.setSize(w, h);
@@ -857,6 +890,7 @@ export class LibraryScene {
 
   dispose() {
     this.disposed = true;
+    this.renderer.domElement.removeEventListener("webglcontextrestored", this.restoreContext);
     this.renderer.setAnimationLoop(null);
     this.nav.dispose();
     this.renderer.dispose();

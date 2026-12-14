@@ -162,6 +162,17 @@ body {
   pointer-events: none !important;
 }
 
+/* An outline on a part of the drawing is scaled up with it: the keyboard's column takes a dark edge instead */
+.col-node:focus-visible {
+  outline: none;
+}
+
+.col-node:focus-visible,
+.col-node:focus-visible * {
+  stroke: #14161b !important;
+  stroke-width: 0.16 !important;
+}
+
 .col-selected,
 .col-selected * {
   stroke: var(--gold) !important;
@@ -287,7 +298,7 @@ body {
   min-width: 0;
   height: 44px;
   padding: 0 6px;
-  font: 600 15px var(--font);
+  font: 600 16px var(--font);
   text-align: center;
   direction: ltr;
   background: rgba(0, 0, 0, 0.3);
@@ -440,6 +451,7 @@ body {
     inset: auto 0 0 0;
     width: auto;
     height: 78dvh;
+    padding-inline: env(safe-area-inset-right) env(safe-area-inset-left);
     border-radius: 22px 22px 0 0;
     border: 1px solid var(--line);
     box-shadow: var(--shadow);
@@ -451,5 +463,15 @@ body {
       transform: translateY(40px);
       opacity: 0;
     }
+  }
+}
+
+@media (max-width: 359px) {
+  .inputs {
+    display: grid;
+    grid-template-columns: 1fr 58px;
+  }
+  .dash {
+    display: none;
   }
 }

@@ -13,8 +13,14 @@ export class CatalogClient {
 
   constructor(
     onReady: (total: number, sections: Section[], fresh: boolean) => void,
-    onError: (message: string) => void,
+    onError: (message: string, fatal?: boolean) => void,
   ) {
+    this.worker.onerror = (event) => {
+      const message = event.message || "Catalog worker failed";
+      onError(message, true);
+      for (const resolve of this.pending.values()) resolve({ type: "error", message });
+      this.pending.clear();
+    };
     this.worker.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
       if (data.type === "ready") onReady(data.total, data.sections, data.fresh);
       else if (data.type === "error") onError(data.message);

@@ -124,8 +124,8 @@ export class Navigation<C extends NavCase> {
   private far = 100;
   private flyToken = 0;
   private flying = false;
-  /** The overview as fitted, untouched: it is fitted again when the canvas or the panel changes. */
-  private pristine = false;
+  /** Keep a fitted view framed across rotation and sheet changes until the reader takes control. */
+  private refit: (() => void) | null = null;
   private started = false;
   private divedAt = 0;
   /** Height the camera is held above, where it stands inside a case's footprint. */
@@ -199,7 +199,7 @@ export class Navigation<C extends NavCase> {
     const dist = fitDistance(corners, tanX * 0.94, tanY * 0.94);
     this.far = dist * 1.05;
     this.fly(target.clone().addScaledVector(back, dist), target, false, animate);
-    this.pristine = true;
+    this.refit = () => this.overview(this.started);
   }
 
   /** From the map down among the shelves, around the middle of what is in view. */
@@ -220,7 +220,7 @@ export class Navigation<C extends NavCase> {
    * see all of it if the floor is free that far, else along the aisle to one side, as far as it is free.
    * With no room to stand at all, back off and rise until the view passes over what is in the way.
    */
-  frameCase(col: C, target: Vector3) {
+  frameCase(col: C, target: Vector3, swoop = true) {
     this.setMode("explore");
     const { x: tanX, y: tanY } = this.viewTan();
     const want = Math.min(9, Math.max((col.width * 0.85) / tanX, 0.6 / tanY));
@@ -237,11 +237,12 @@ export class Navigation<C extends NavCase> {
     const { back, free } = open.free >= 1.4 ? open : ways[0]!;
     const dist = free >= 1.4 && free < want ? free - 0.3 : want;
     const y = Math.max(target.y + 0.35, 1, sight(back, dist).height); // low shelves are looked down on, not crawled to
-    this.fly(target.clone().addScaledVector(back, dist).setY(y), target, true);
+    this.fly(target.clone().addScaledVector(back, dist).setY(y), target, swoop);
+    this.refit = () => this.frameCase(col, target, false);
   }
 
   /** Several cases at once, from the side their books face. */
-  frameGroup(cols: C[]) {
+  frameGroup(cols: C[], swoop = true) {
     this.setMode("explore");
     const box = new Box3();
     for (const col of cols) {
@@ -256,7 +257,8 @@ export class Navigation<C extends NavCase> {
     // Fit the group into the free canvas, in whichever direction is narrower (portrait phones)
     const { x: tanX, y: tanY } = this.viewTan();
     const dist = (r / Math.sin(Math.atan(Math.min(tanX, tanY)))) * 0.9;
-    this.fly(c.clone().addScaledVector(dir, dist), c.setY(Math.max(c.y * 0.5, FLOOR_Y)), true);
+    this.fly(c.clone().addScaledVector(dir, dist), c.setY(Math.max(c.y * 0.5, FLOOR_Y)), swoop);
+    this.refit = () => this.frameGroup(cols, false);
   }
 
   /** One step in (k below 1) or out, on the middle of the free canvas. */
@@ -269,7 +271,7 @@ export class Navigation<C extends NavCase> {
     const { ROTATE, TOUCH_ROTATE, NONE } = CameraControls.ACTION;
     this.controls.mouseButtons.left = mode === "explore" ? ROTATE : NONE;
     this.controls.touches.one = mode === "explore" ? TOUCH_ROTATE : NONE;
-    this.pristine = false;
+    this.refit = null;
     if (mode === this.mode) return;
     this.mode = mode;
     this.onMode?.(mode);
@@ -327,7 +329,9 @@ export class Navigation<C extends NavCase> {
    * dead, anything else lets a flight coast to a halt.
    */
   private interrupt(dead = false) {
+    this.refit = null;
     this.flyToken++;
+    this.onTap?.(null, { x: 0, y: 0 }); // what a tap showed is about a view that is going away
     if (this.flying || dead) {
       const c = this.controls;
       const p = c.getPosition(this.v1, false);
@@ -365,7 +369,7 @@ export class Navigation<C extends NavCase> {
     if (right || bottom) this.camera.setViewOffset(fw, fh, right, bottom, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
-    if (this.pristine) this.overview(this.started); // before the first frame there is nothing to glide from
+    this.refit?.();
   }
 
   /** Half-view tangents of the free part of the canvas. */
@@ -491,7 +495,7 @@ export class Navigation<C extends NavCase> {
     c.smoothTime = smoothTime;
     void c.setLookAt(pos.x, pos.y, pos.z, held.x, held.y, held.z, true);
     c.normalizeRotations();
-    this.pristine = false;
+    this.refit = null;
   }
 
   /** Put the orbit point on what the middle of the view shows, without moving the picture. */
@@ -571,19 +575,27 @@ export class Navigation<C extends NavCase> {
       if (performance.now() - this.divedAt < 400) return;
       el.setPointerCapture(e.pointerId);
       this.interrupt(true);
-      this.onTap?.(null, { x: 0, y: 0 });
       pts.set(e.pointerId, {
         x: e.clientX,
         y: e.clientY,
         button: e.pointerType === "mouse" ? (e.shiftKey || e.altKey ? 2 : e.button) : 0,
       });
-      tap = pts.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+      // Only the main button taps: a right or middle click is a pan that went nowhere
+      tap = pts.size === 1 && e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
       if (pts.size === 1 && !pans()) this.repivot();
       regrab();
     });
+    const lift = (e: PointerEvent) => {
+      if (!pts.delete(e.pointerId)) return;
+      regrab();
+      if (tap && !pts.size && e.type === "pointerup" && performance.now() - tap.t < 500) tapAt(e.clientX, e.clientY);
+      tap = null;
+    };
     el.addEventListener("pointermove", (e) => {
       const p = pts.get(e.pointerId);
       if (!p) return;
+      // The button came up where the page could not see it (another window took the focus mid-drag)
+      if (e.pointerType === "mouse" && !e.buttons) return lift(e);
       p.x = e.clientX;
       p.y = e.clientY;
       if (tap && Math.hypot(p.x - tap.x, p.y - tap.y) > TAP_SLOP) tap = null;
@@ -596,12 +608,6 @@ export class Navigation<C extends NavCase> {
       }
       this.glide(grab.point, h.x, h.y, k, DRAG_SMOOTH, h.d ? grab.col : null);
     });
-    const lift = (e: PointerEvent) => {
-      if (!pts.delete(e.pointerId)) return;
-      regrab();
-      if (tap && !pts.size && e.type === "pointerup" && performance.now() - tap.t < 500) tapAt(e.clientX, e.clientY);
-      tap = null;
-    };
     el.addEventListener("pointerup", lift);
     el.addEventListener("pointercancel", lift);
     // Right drag pans and a long press is a hold: neither opens the browser's menu
@@ -611,7 +617,9 @@ export class Navigation<C extends NavCase> {
       "wheel",
       (e) => {
         e.preventDefault();
-        const input = wheelInput(e.deltaX, e.deltaY, e.deltaMode, e.ctrlKey, e.timeStamp - lastPan < 140);
+        // Read first: Firefox reports a wheel's lines as pixels to a page that reads the deltas before the mode
+        const { deltaMode } = e;
+        const input = wheelInput(e.deltaX, e.deltaY, deltaMode, e.ctrlKey, e.timeStamp - lastPan < 140);
         el.dispatchEvent(new CustomEvent("mapinput", { bubbles: true, detail: input }));
         if (input === "pan") {
           lastPan = e.timeStamp;
@@ -621,7 +629,7 @@ export class Navigation<C extends NavCase> {
           return;
         }
         lastPan = -Infinity;
-        this.zoomAt(e.clientX, e.clientY, wheelFactor(e.deltaY, e.deltaMode, e.ctrlKey, this.size.h));
+        this.zoomAt(e.clientX, e.clientY, wheelFactor(e.deltaY, deltaMode, e.ctrlKey, this.size.h));
       },
       { passive: false },
     );
@@ -677,7 +685,7 @@ export class Navigation<C extends NavCase> {
     const fwd = this.v3.subVectors(target, pos).setY(0).normalize();
     target.addScaledVector(fwd, dz * step).addScaledVector(this.v4.crossVectors(fwd, UP), dx * step);
     void c.moveTo(target.x, target.y, target.z, true);
-    this.pristine = false;
+    this.refit = null;
   }
 
   /** Held keys move the camera every frame: even motion, not the keyboard's repeat rate. */

@@ -11,6 +11,7 @@ import {
   COLUMN_ID,
   FALLBACK_SHELF_CONFIG,
   latestByShelf,
+  validShelfRange,
   shelfCount,
   type ShelfConfig,
   type Submission,
@@ -54,6 +55,24 @@ let shelfConfig: ShelfConfig = FALLBACK_SHELF_CONFIG;
 let configLoaded = false;
 let active: string | null = null;
 let editing = false;
+let dirty = false;
+let saving = false;
+let revision = "";
+let reloadSeq = 0;
+
+const columnRevision = (id: string) => JSON.stringify(columnShelves(id).map((s) => s?.created_at));
+
+function canLeave() {
+  return !saving && (!dirty || confirm("לצאת בלי לשמור את השינויים?"));
+}
+
+window.addEventListener("beforeunload", (event) => {
+  if (dirty || saving) {
+    event.preventDefault();
+    event.returnValue = true;
+  }
+});
+shelfList.addEventListener("input", () => (dirty = true));
 
 /** Typing "50342" gives "503.42". */
 const formatDewey = (v: string) =>
@@ -142,15 +161,18 @@ function refreshMap() {
 }
 
 async function reload() {
+  const seq = ++reloadSeq;
   const rows = await fetchAll<Submission>(TABLE, "*", "created_at.asc,id.asc");
+  if (seq !== reloadSeq) return;
   latest = latestByShelf(rows);
   refreshMap();
-  if (active) renderDrawer();
+  if (active && !dirty && !saving) renderDrawer();
 }
 
 // ------------------------------------------------------------------ drawer
 
 function openDrawer(id: string) {
+  if (mapEl.inert || active === id || !canLeave()) return;
   if (active) columns.get(active)?.el.classList.remove("col-selected");
   active = id;
   editing = false;
@@ -163,8 +185,14 @@ function openDrawer(id: string) {
 }
 
 function closeDrawer() {
+  if (!canLeave()) return;
+  dirty = false;
   drawer.hidden = true;
-  if (active) columns.get(active)?.el.classList.remove("col-selected");
+  const el = active && columns.get(active)?.el;
+  if (el) {
+    el.classList.remove("col-selected");
+    (el as SVGElement).focus(); // back where the keyboard left the map
+  }
   active = null;
   editing = false;
 }
@@ -176,6 +204,8 @@ const field = (c: HTMLElement, cls: string) => c.querySelector<HTMLInputElement>
 
 function renderDrawer() {
   const col = columns.get(active!)!;
+  dirty = false;
+  revision = columnRevision(col.id);
   const shelves = columnShelves(col.id);
   const complete = shelves.every(Boolean);
   const locked = complete && !editing;
@@ -233,6 +263,8 @@ function renderDrawer() {
     } else {
       modes.forEach((b) =>
         b.addEventListener("click", () => {
+          if (el.dataset.mode === b.dataset.m) return;
+          dirty = true;
           el.dataset.mode = b.dataset.m!;
           setActive(b.dataset.m!);
           const off = b.dataset.m !== "indexed";
@@ -309,6 +341,8 @@ function syncNext(num: number): boolean {
   const nStart = field(next, "start"),
     nVol = field(next, "start-vol"),
     nEnd = field(next, "end");
+  if ((nStart.value || nVol.value) && next.dataset.suggestion !== JSON.stringify([nStart.value, nVol.value]))
+    return false;
   const cat = lookup(eCode, eVol);
   let code: string | null = null,
     vol = "";
@@ -320,6 +354,7 @@ function syncNext(num: number): boolean {
     vol = String(eVol + 1);
   }
   if (!code) return false;
+  next.dataset.suggestion = JSON.stringify([code, vol]);
   nStart.value = code;
   nVol.value = vol;
   if (!nEnd.value && code.includes(".")) nEnd.value = `${code.split(".")[0]}.`;
@@ -336,8 +371,11 @@ function advance(num: number) {
 }
 
 async function save(btn: HTMLButtonElement) {
+  if (!active || saving) return;
+  const id = active;
   const rows = [];
   for (const c of shelfList.querySelectorAll<HTMLElement>(".shelf")) {
+    c.classList.remove("is-error");
     const num = Number(c.dataset.num);
     const status = c.dataset.mode!;
     if (status === "indexed") {
@@ -348,19 +386,33 @@ async function save(btn: HTMLButtonElement) {
         field(c, start ? "end" : "start").focus();
         return toast(`חסר טווח במדף ${num}`);
       }
+      const startVol = field(c, "start-vol");
+      const endVol = field(c, "end-vol");
+      for (const volume of [startVol, endVol]) {
+        if (!volume.validity.valid || (volume.value && !Number.isSafeInteger(volume.valueAsNumber))) {
+          c.classList.add("is-error");
+          volume.focus();
+          return toast(`יש להזין מספר כרך שלם וחיובי במדף ${num}`);
+        }
+      }
+      if (!validShelfRange(start, end, Number(startVol.value), Number(endVol.value))) {
+        c.classList.add("is-error");
+        field(c, "end").focus();
+        return toast(`טווח לא תקין במדף ${num}. בדקו את המספרים ואת סדר הכרכים`);
+      }
       rows.push({
-        column_id: active,
+        column_id: id,
         shelf_num: num,
         status,
         session_id: sessionId,
         start_code: start,
-        start_vol: parseInt(field(c, "start-vol").value, 10) || null,
+        start_vol: startVol.valueAsNumber || null,
         end_code: end,
-        end_vol: parseInt(field(c, "end-vol").value, 10) || null,
+        end_vol: endVol.valueAsNumber || null,
       });
     } else {
       rows.push({
-        column_id: active,
+        column_id: id,
         shelf_num: num,
         status,
         session_id: sessionId,
@@ -371,15 +423,28 @@ async function save(btn: HTMLButtonElement) {
       });
     }
   }
+  saving = true;
+  shelfList.inert = true;
   btn.disabled = true;
   btn.classList.add("is-busy");
-  const { error } = await db.from(TABLE).insert(rows);
-  btn.disabled = false;
-  btn.classList.remove("is-busy");
-  if (error) return toast(`שגיאה בשמירה: ${error.message}`);
-  editing = false;
-  toast(`עמודה ${active!.toUpperCase()} נשמרה`);
-  await reload();
+  try {
+    await reload();
+    if (columnRevision(id) !== revision) return toast("העמודה השתנתה מאז הפתיחה. סגרו ופתחו אותה מחדש לפני השמירה.");
+    const { error, data } = await db.from(TABLE).insert(rows).select();
+    if (error) return toast(`שגיאה בשמירה: ${error.message}`);
+    for (const [key, row] of latestByShelf(data)) latest.set(key, row);
+    editing = false;
+    refreshMap();
+    renderDrawer();
+    toast(`עמודה ${id.toUpperCase()} נשמרה`);
+  } catch {
+    toast("לא ניתן לשמור כרגע. בדקו את החיבור ונסו שוב.");
+  } finally {
+    saving = false;
+    shelfList.inert = false;
+    btn.disabled = false;
+    btn.classList.remove("is-busy");
+  }
 }
 
 let toastTimer = 0;
@@ -405,6 +470,7 @@ async function init() {
     w.textContent = "⚠ shelf_config.json לא נטען, לכן נקבעו 3 מדפים לעמודות D-G ו-5 לשאר.";
     w.hidden = false;
   }
+  mapEl.inert = true;
   mapEl.innerHTML = floorPlan((id) => shelfCount(id, shelfConfig));
   for (const el of mapEl.querySelectorAll("svg [id]")) {
     const id = el.id.trim();
@@ -412,14 +478,28 @@ async function init() {
     const disabled = isDisabled(id);
     columns.set(id, { id, letter: id[0]!, shelves: shelfCount(id, shelfConfig), el, disabled });
     el.classList.add(disabled ? "col-disabled" : "col-node");
-    if (!disabled) el.addEventListener("click", (e) => (e.stopPropagation(), openDrawer(id)));
+    if (disabled) continue;
+    el.addEventListener("click", (e) => (e.stopPropagation(), openDrawer(id)));
+    // A drawing has no buttons of its own: make each column one, for the keyboard and screen readers
+    el.setAttribute("tabindex", "0");
+    el.setAttribute("role", "button");
+    el.setAttribute("aria-label", `עמודה ${id.toUpperCase()}`);
+    el.addEventListener("keydown", (e) => {
+      const { key } = e as KeyboardEvent;
+      if (key !== "Enter" && key !== " ") return;
+      e.preventDefault();
+      openDrawer(id);
+    });
   }
 
   // Catalog for "next on the shelf" suggestions; cached, so usually instant.
   void syncBooks((rows) => (catalog = shelfIndex(rows))).catch((e: unknown) => console.warn("catalog:", e));
   await reload();
+  mapEl.inert = false;
   db.channel("live")
-    .on("postgres_changes", { event: "INSERT", schema: "public", table: TABLE }, () => void reload())
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: TABLE }, () => {
+      if (!saving) void reload().catch(() => toast("עדכון המפה נכשל"));
+    })
     .subscribe();
 }
 
