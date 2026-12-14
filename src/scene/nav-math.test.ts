@@ -1,0 +1,179 @@
+import { describe, expect, it } from "vitest";
+import {
+  FLOOR_Y,
+  MIN_RADIUS,
+  PIVOT_Y,
+  exitDistance,
+  fitDistance,
+  liftOver,
+  pivotDistance,
+  sightline,
+  tiltBand,
+  tiltStep,
+  wheelFactor,
+  yawStep,
+  zoomDistance,
+} from "./nav-math";
+
+describe("wheelFactor", () => {
+  it("gives a mouse notch the same travel in pixel and line mode", () => {
+    expect(wheelFactor(100, 0, false)).toBeCloseTo(wheelFactor(3, 1, false), 2);
+  });
+  it("zooms in for negative deltas and out for positive, symmetrically", () => {
+    expect(wheelFactor(-100, 0, false)).toBeLessThan(1);
+    expect(wheelFactor(-100, 0, false) * wheelFactor(100, 0, false)).toBeCloseTo(1);
+  });
+  it("amplifies the tiny deltas of a trackpad pinch", () => {
+    expect(wheelFactor(-5, 0, true)).toBeLessThan(wheelFactor(-5, 0, false));
+  });
+  it("caps one event, whatever the device reports", () => {
+    expect(wheelFactor(1e6, 0, false)).toBe(wheelFactor(240, 0, false));
+    expect(wheelFactor(-50, 2, true)).toBe(wheelFactor(-240, 0, false));
+  });
+  it("leaves the view alone for a zero delta", () => {
+    expect(wheelFactor(0, 0, true)).toBe(1);
+  });
+});
+
+describe("zoomDistance", () => {
+  it("lands on the limit instead of dropping the step", () => {
+    expect(zoomDistance(1, 0.1, 0.5, 60)).toBe(0.5);
+    expect(zoomDistance(50, 4, 0.5, 60)).toBe(60);
+  });
+  it("never pushes a camera that is already past a limit, but lets it come back", () => {
+    expect(zoomDistance(0.3, 0.5, 0.5, 60)).toBe(0.3);
+    expect(zoomDistance(0.3, 2, 0.5, 60)).toBeCloseTo(0.6);
+    expect(zoomDistance(90, 2, 0.5, 60)).toBe(90);
+    expect(zoomDistance(90, 0.5, 0.5, 60)).toBe(45);
+  });
+});
+
+describe("tilt", () => {
+  it("faces the books up close and looks down from afar", () => {
+    const [nearLo, nearHi] = tiltBand(1);
+    const [farLo, farHi] = tiltBand(60);
+    expect(nearLo).toBeGreaterThan(1.2);
+    expect(farHi).toBeLessThan(1.1);
+    expect(nearLo).toBeLessThan(nearHi);
+    expect(farLo).toBeLessThan(farHi);
+  });
+  it("leaves a view inside the band alone", () => {
+    expect(tiltStep(1.0, 8, 0.8)).toBe(0);
+  });
+  it("shares the correction out over the zoom", () => {
+    const step = tiltStep(0.2, 1, 0.85);
+    expect(step).toBeGreaterThan(0);
+    expect(step).toBeLessThan(0.25);
+    expect(tiltStep(1.5, 60, 1.17)).toBeLessThan(0);
+    expect(tiltStep(0.2, 1, 1)).toBe(0);
+  });
+});
+
+describe("yawStep", () => {
+  it("turns towards the shelves while zooming in close, the short way round", () => {
+    expect(yawStep(0, 0.5, 1.5, 0.85)).toBeGreaterThan(0);
+    expect(yawStep(3, -3, 1.5, 0.85)).toBeGreaterThan(0);
+    expect(yawStep(0.5, 0, 1.5, 0.85)).toBeLessThan(0);
+  });
+  it("never overshoots", () => {
+    expect(yawStep(0, 0.01, 1, 0.2)).toBeCloseTo(0.01);
+  });
+  it("leaves the heading alone when zooming out or still far away", () => {
+    expect(yawStep(0, 0.5, 1.5, 1.2)).toBe(0);
+    expect(yawStep(0, 0.5, 20, 0.85)).toBe(0);
+  });
+});
+
+describe("pivotDistance", () => {
+  it("reaches the shelf-height plane when looking down from above it", () => {
+    const r = pivotDistance(11.1, -0.5, 3, 100);
+    expect(11.1 - 0.5 * r).toBeCloseTo(PIVOT_Y);
+  });
+  it("keeps the orbit point above the floor when the camera is below shelf height", () => {
+    const r = pivotDistance(0.6, -0.5, 5, 100);
+    expect(0.6 - 0.5 * r).toBeGreaterThanOrEqual(FLOOR_Y - 1e-9);
+  });
+  it("keeps the old radius when looking level or up, inside its limits", () => {
+    expect(pivotDistance(1.5, 0, 4, 100)).toBe(4);
+    expect(pivotDistance(1.5, 0.3, 400, 100)).toBe(100);
+    expect(pivotDistance(1.5, 0.3, 0, 100)).toBe(MIN_RADIUS);
+  });
+});
+
+describe("exitDistance", () => {
+  const box = { min: { x: -10, z: -20 }, max: { x: 10, z: 20 } };
+  it("measures to the wall the ray reaches first", () => {
+    expect(exitDistance(0, 0, 1, 0, box)).toBe(10);
+    expect(exitDistance(8, 0, Math.SQRT1_2, Math.SQRT1_2, box)).toBeCloseTo(2 * Math.SQRT2);
+    expect(exitDistance(0, 5, 0, -1, box)).toBe(25);
+  });
+  it("measures through the room from outside it", () => {
+    expect(exitDistance(15, 0, -1, 0, box)).toBe(25);
+  });
+  it("is endless for a ray that misses the room or goes nowhere", () => {
+    expect(exitDistance(15, 0, 1, 0, box)).toBe(Infinity);
+    expect(exitDistance(15, 0, 0, 1, box)).toBe(Infinity);
+    expect(exitDistance(0, 0, 0, 0, box)).toBe(Infinity);
+  });
+});
+
+describe("fitDistance", () => {
+  it("backs off until the widest point touches the edge of the view", () => {
+    const d = fitDistance(
+      [
+        { x: -10, y: 0, z: 0 },
+        { x: 10, y: 0, z: 0 },
+      ],
+      0.5,
+      1,
+    );
+    expect(d).toBeCloseTo(20);
+  });
+  it("gives points nearer the camera more room", () => {
+    expect(fitDistance([{ x: 0, y: 2, z: 5 }], 1, 1)).toBeCloseTo(7);
+  });
+});
+
+describe("liftOver", () => {
+  const solid = { x: 0, z: 0, cos: 1, sin: 0, hw: 1, hd: 0.2, top: 2.5 };
+  it("clears the top of a case the camera is inside", () => {
+    expect(liftOver(0.5, 0, [solid])).toBe(2.5);
+    expect(liftOver(1.1, 0.25, [solid])).toBe(2.5);
+  });
+  it("is zero in the aisle and rises smoothly towards the case", () => {
+    expect(liftOver(0, 0.7, [solid])).toBe(0);
+    const a = liftOver(0, 0.5, [solid]);
+    const b = liftOver(0, 0.4, [solid]);
+    expect(a).toBeGreaterThan(0);
+    expect(b).toBeGreaterThan(a);
+    expect(b).toBeLessThan(2.5);
+  });
+  it("follows a turned case", () => {
+    const turned = { ...solid, cos: Math.cos(Math.PI / 2), sin: Math.sin(Math.PI / 2) };
+    expect(liftOver(0, 0.9, [turned])).toBe(2.5);
+    expect(liftOver(0.9, 0, [turned])).toBe(0);
+  });
+});
+
+describe("sightline", () => {
+  // a table 2 m in front of the shelf, 1 m deep, to be cleared at 1.3 m
+  const table = { x: 0, z: 2.5, cos: 1, sin: 0, hw: 1, hd: 0.5, top: 1.3 };
+  it("is clear when nothing stands in the way", () => {
+    expect(sightline(0, 1, 0, 0, 1, 1.5, [table])).toEqual({ free: 1.5, height: 1 });
+    expect(sightline(0, 1, 0, 1, 0, 6, [table])).toEqual({ free: 6, height: 1 });
+  });
+  it("tells how far the floor is free and how high to look over what is not", () => {
+    const { free, height } = sightline(0, 0.3, 0, 0, 1, 4, [table]);
+    expect(free).toBeGreaterThan(1.8);
+    expect(free).toBeLessThan(2.1);
+    // over the near edge of the table: (1.3 - 0.3) * 4 / 2
+    expect(height).toBeGreaterThan(2.2);
+    expect(height).toBeLessThan(2.5);
+  });
+  it("lifts a camera that would stand inside something", () => {
+    expect(sightline(0, 0.3, 0, 0, 1, 2.5, [table]).height).toBeGreaterThanOrEqual(1.3);
+  });
+  it("ignores what is lower than the point looked at", () => {
+    expect(sightline(0, 1.6, 0, 0, 1, 4, [table])).toEqual({ free: 4, height: 1.6 });
+  });
+});

@@ -1,6 +1,4 @@
-// Procedural textures drawn on canvases: no image downloads, crisp at any size.
-
-import { CanvasTexture, RepeatWrapping, SRGBColorSpace, type Texture } from "three";
+import { CanvasTexture, ImageLoader, RepeatWrapping, SRGBColorSpace, type Texture } from "three";
 
 function rng(seed: number) {
   return () => {
@@ -26,96 +24,111 @@ function finish(c: HTMLCanvasElement, anisotropy: number, srgb = true): Texture 
   return t;
 }
 
-/** Wavy grain lines over a base tone. */
-function grain(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  rand: () => number,
-  lines: number,
-) {
-  for (let i = 0; i < lines; i++) {
-    const gy = y + rand() * h;
-    const amp = 0.6 + rand() * 2.2;
-    const freq = 0.004 + rand() * 0.02;
-    const phase = rand() * 10;
-    ctx.strokeStyle =
-      rand() < 0.5 ? `rgba(40,22,10,${0.05 + rand() * 0.12})` : `rgba(255,220,170,${0.03 + rand() * 0.06})`;
-    ctx.lineWidth = 0.5 + rand() * 1.4;
-    ctx.beginPath();
-    for (let gx = x; gx <= x + w; gx += 6) {
-      const yy = gy + Math.sin(gx * freq + phase) * amp + Math.sin(gx * freq * 3.1) * amp * 0.3;
-      if (gx === x) ctx.moveTo(gx, yy);
-      else ctx.lineTo(gx, yy);
-    }
-    ctx.stroke();
-  }
+/** Keep the shader and sampler stable while each local WebP replaces its one-pixel swatch. */
+export function roomTextures(aniso: number, redraw: () => void) {
+  const loader = new ImageLoader();
+  return (name: string, fallback: string, srgb = true) => {
+    const [c, ctx] = canvas(1, 1);
+    ctx.fillStyle = fallback;
+    ctx.fillRect(0, 0, 1, 1);
+    const map = finish(c, aniso, srgb);
+    loader.load(`${import.meta.env.BASE_URL}textures/${name}.webp`, (image) => {
+      map.dispose(); // WebGL immutable storage must be reallocated at the decoded size.
+      map.image = image;
+      map.needsUpdate = true;
+      redraw();
+    });
+    return map;
+  };
 }
 
-/** Light maple veneer, like the library's bookcases: pale, warm, fine straight grain. */
-export function woodTexture(anisotropy: number): Texture {
-  const S = 1024;
-  const [c, ctx] = canvas(S, S);
-  const rand = rng(7);
-  const g = ctx.createLinearGradient(0, 0, 0, S);
-  for (let i = 0; i <= 8; i++)
-    g.addColorStop(i / 8, `hsl(${32 + rand() * 5}, ${50 + rand() * 10}%, ${62 + rand() * 5}%)`);
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, S, S);
-  for (let i = 0; i < 24; i++) {
-    ctx.fillStyle =
-      rand() < 0.5 ? `rgba(150,105,55,${0.03 + rand() * 0.05})` : `rgba(255,240,215,${0.04 + rand() * 0.06})`;
-    ctx.fillRect(0, rand() * S, S, 4 + rand() * 30);
-  }
-  grain(ctx, 0, 0, S, S, rand, 220);
-  return finish(c, anisotropy);
-}
+/** Each binding occupies one atlas column. The bottom two swatches are cover and page edges. */
+const bindings = [
+  ["#271f1f", "תלמוד", "בבלי"],
+  ["#551623", "משנה", "תורה"],
+  ["#152443", "שולחן", "ערוך"],
+  ["#20191a", "משנה", "ברורה"],
+  ["#16362d", "ספר", "תהלים"],
+  ["#dfd5bf", "מקראות", "גדולות"],
+  ["#412923", "מדרש", "רבה"],
+  ["#191a22", "תלמוד", "ירושלמי"],
+  ["#69282b", "חידושי", "הרמב״ן"],
+  ["#31211b", "אוצר", "החכמה"],
+  ["#24202a", "ילקוט", "שמעוני"],
+  ["#26354b", "כתבי", "הרב"],
+] as const;
+export const BINDINGS = bindings.length;
 
-/** Oak-look plank floor: 20 cm x 1.2 m boards in staggered rows, each a slightly different tone. */
-export function plankTexture(anisotropy: number): Texture {
-  const S = 1024;
-  const [c, ctx] = canvas(S, S);
-  const rand = rng(13);
-  const rows = 12; // tile = 2.4 m, so 20 cm rows
-  const rh = S / rows;
-  const len = S / 2; // 1.2 m boards
-  for (let r = 0; r < rows; r++) {
-    const offset = rand() * len;
-    for (let x = -offset; x < S; x += len) {
-      ctx.fillStyle = `hsl(${27 + rand() * 6}, ${38 + rand() * 12}%, ${56 + rand() * 9}%)`;
-      ctx.fillRect(x, r * rh, len, rh);
-      grain(ctx, x, r * rh, len, rh, rand, 14);
-      ctx.fillStyle = "rgba(70,45,25,.35)";
-      ctx.fillRect(x, r * rh, 2, rh); // butt joint
-    }
-    ctx.fillStyle = "rgba(70,45,25,.3)";
-    ctx.fillRect(0, r * rh, S, 2);
-  }
-  return finish(c, anisotropy);
-}
-
-/** Sefer spine (tinted per book): leather grain, gilt bands and a title panel. */
 export function spineTexture(anisotropy: number): Texture {
-  const [c, ctx] = canvas(64, 256);
+  const [c, ctx] = canvas(80 * BINDINGS, 512);
   const rand = rng(3);
-  ctx.fillStyle = "#e6e6e6";
-  ctx.fillRect(0, 0, 64, 256);
-  for (let i = 0; i < 1200; i++) {
-    ctx.fillStyle = `rgba(${rand() < 0.5 ? "0,0,0" : "255,255,255"},${rand() * 0.07})`;
-    ctx.fillRect(rand() * 64, rand() * 256, 1 + rand() * 2, 1);
-  }
-  ctx.fillStyle = "#ffe9a8";
-  for (const y of [16, 22, 232, 238]) ctx.fillRect(0, y, 64, 2.5);
-  ctx.fillRect(10, 70, 44, 2); // title panel
-  ctx.fillRect(10, 112, 44, 2);
-  ctx.fillStyle = "rgba(255,233,168,.75)";
-  for (let y = 80; y < 106; y += 7) ctx.fillRect(16 + rand() * 6, y, 26 + rand() * 6, 2.5);
-  ctx.fillStyle = "rgba(0,0,0,.22)";
-  ctx.fillRect(0, 0, 64, 8);
-  ctx.fillRect(0, 248, 64, 8);
+  ctx.textAlign = "center";
+  ctx.font = "bold 21px serif";
+  bindings.forEach(([cover, title, subtitle], i) => {
+    ctx.fillStyle = cover;
+    ctx.fillRect(0, 0, 80, 512);
+    const leather = ctx.createLinearGradient(0, 0, 80, 0);
+    leather.addColorStop(0, "#000b");
+    leather.addColorStop(0.2, "#ffffff20");
+    leather.addColorStop(0.65, "#ffffff00");
+    leather.addColorStop(1, "#000a");
+    ctx.fillStyle = leather;
+    ctx.fillRect(0, 0, 80, 448);
+    for (let j = 0; j < 1500; j++) {
+      ctx.fillStyle = rand() < 0.5 ? "#ffffff10" : "#00000017";
+      ctx.fillRect(rand() * 80, rand() * 448, 2, 2);
+    }
+    const y = 58 + (i % 4) * 24;
+    ctx.fillStyle = ctx.strokeStyle = i === 5 ? "#603434" : "#d5ac63";
+    for (const line of [16, 22, y, y + 70, 340, 346, 424]) ctx.fillRect(3, line, 74, 2);
+    ctx.fillText(title, 40, y + 29, 66);
+    ctx.fillText(subtitle, 40, y + 53, 66);
+    if (i % 2) ctx.strokeRect(7, y + 5, 66, 60);
+    ctx.fillText("✦", 40, 285, 44);
+    const pages = ctx.createLinearGradient(8, 0, 72, 0);
+    pages.addColorStop(0, "#726552");
+    pages.addColorStop(0.8, "#bcad93");
+    pages.addColorStop(1, "#88775f");
+    ctx.fillStyle = pages;
+    ctx.fillRect(8, 480, 64, 32);
+    ctx.translate(80, 0);
+  });
   return finish(c, anisotropy);
+}
+
+export function exitTexture() {
+  const [c, ctx] = canvas(256, 96);
+  ctx.fillStyle = "#0289c2";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.fillStyle = "#f2ffff";
+  ctx.font = "bold 74px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("יציאה", 128, 71);
+  return finish(c, 1);
+}
+
+/** Repeated slots in a powder-coated upright. */
+export function uprightTexture(anisotropy: number): Texture {
+  const [c, ctx] = canvas(64, 64);
+  ctx.fillStyle = "#cbbc9e";
+  ctx.fillRect(0, 0, 64, 64);
+  ctx.fillStyle = "#fff2d5";
+  ctx.fillRect(18, 30, 28, 9);
+  ctx.fillStyle = "#473d32";
+  ctx.fillRect(18, 28, 28, 8);
+  const t = finish(c, anisotropy);
+  t.repeat.y = 48;
+  return t;
+}
+
+export function chairMeshTexture(): Texture {
+  const [c, ctx] = canvas(16, 16);
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, 16, 16);
+  ctx.clearRect(4, 4, 8, 8);
+  const mesh = finish(c, 1);
+  mesh.repeat.set(40, 48);
+  return mesh;
 }
 
 /** Scene background: a soft vertical fade instead of a flat void. */

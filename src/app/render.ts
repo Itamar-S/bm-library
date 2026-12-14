@@ -2,11 +2,26 @@
 
 import type { ShelfHit } from "../lib/shelves";
 import type { BookCard, BookDetail, Section } from "../lib/types";
+import { SECTION_NAMES } from "../lib/sections";
 import { compressNumbers, escapeHtml as e } from "../lib/text";
 
 /** Numbers like "1–17" stay left-to-right inside Hebrew text. */
 const ltr = (s: string | number) => `<bdi dir="ltr">${e(s)}</bdi>`;
 export const colName = (col: string) => col.toUpperCase();
+
+/** "f10" in plain words: row F, column 10. Bold marks the parts to look for on the signs. */
+export function placeHtml(col: string): string {
+  const m = /^([a-z]+)(\d+)$/i.exec(col);
+  return m
+    ? `שורה <b>${ltr(m[1]!.toUpperCase())}</b>, עמודה <b>${ltr(m[2]!)}</b>`
+    : `עמודה <b>${ltr(colName(col))}</b>`;
+}
+
+/** The same, as plain text for labels in the 3D view. */
+export const placeText = (col: string, sep = ", ") => {
+  const m = /^([a-z]+)(\d+)$/i.exec(col);
+  return m ? `שורה ${m[1]!.toUpperCase()}${sep}עמודה ${m[2]}` : `עמודה ${colName(col)}`;
+};
 
 function chips(b: BookCard): string {
   const out: string[] = [];
@@ -87,10 +102,10 @@ export function detailHtml(b: BookDetail): string {
     : "";
 
   return `<div class="detail-bar">
-      <button type="button" class="icon-btn" data-action="back" aria-label="חזרה לתוצאות">
+      <button type="button" class="icon-btn" data-action="back" aria-label="חזרה לתוצאות" title="חזרה לתוצאות">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
       </button>
-      <button type="button" class="icon-btn" data-action="share" aria-label="שיתוף קישור לספר">
+      <button type="button" class="icon-btn" data-action="share" aria-label="שיתוף קישור לספר" title="שיתוף קישור לספר">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 13v6h14v-6" /></svg>
       </button>
     </div>
@@ -109,25 +124,32 @@ export function detailHtml(b: BookDetail): string {
 
 const locLoadingHtml = () => `<div class="loc-card skeleton"><span></span><span></span></div>`;
 
-export function locHtml(hits: ShelfHit[], missingVols: number[], shelvesFor: (col: string) => number): string {
+export function locHtml(
+  hits: ShelfHit[],
+  missingVols: number[],
+  shelvesFor: (col: string) => number,
+  code: string,
+): string {
   if (!hits.length) return `<p class="muted">המיקום של ספר זה עדיין לא מופה.</p>`;
+  const name = SECTION_NAMES[String(Math.floor(parseInt(code, 10) / 100) * 100)];
+  const section = name ? `<p class="loc-section">במדור <b>${e(name)}</b></p>` : "";
   const cards = hits
     .map((h, i) => {
       const n = Math.max(shelvesFor(h.col), h.shelf);
       const bars = Array.from({ length: n }, (_, k) => `<i class="${k + 1 === h.shelf ? "on" : ""}"></i>`).join("");
-      return `<button type="button" class="loc-card" data-hit="${i}" aria-label="הצג בתלת-ממד: עמודה ${e(colName(h.col))}, מדף ${h.shelf}">
+      return `<button type="button" class="loc-card" data-hit="${i}" aria-label="הצגה במפה: ${e(placeText(h.col))}, מדף ${h.shelf} מלמעלה">
         <span class="loc-shelves" aria-hidden="true">${bars}</span>
         <span class="loc-text">
-          <span class="loc-col">עמודה <b>${ltr(colName(h.col))}</b></span>
-          <span class="loc-shelf">מדף ${ltr(h.shelf)} <span class="muted">מלמעלה</span></span>
+          <span class="loc-col">${placeHtml(h.col)}</span>
+          <span class="loc-shelf">מדף ${ltr(h.shelf)} <span class="muted">מלמעלה, מתוך ${ltr(n)}</span></span>
           ${h.vols.length ? `<span class="muted">כרכים ${ltr(compressNumbers(h.vols))}</span>` : ""}
         </span>
-        <svg class="loc-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z" /><circle cx="12" cy="10" r="2.3" /></svg>
+        <span class="loc-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z" /><circle cx="12" cy="10" r="2.3" /></svg>הצגה במפה</span>
       </button>`;
     })
     .join("");
   const missing = missingVols.length
     ? `<p class="muted">כרכים ${ltr(compressNumbers(missingVols))}: מיקום לא ידוע</p>`
     : "";
-  return `<div class="loc-cards">${cards}</div>${missing}`;
+  return `${section}<div class="loc-cards">${cards}</div>${missing}`;
 }

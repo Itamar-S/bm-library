@@ -1,0 +1,670 @@
+// Getting around the library.
+//
+// Two modes, one switch (the button on the canvas, O, Esc):
+//
+//   Overview  The whole floor as a tilted map with north fixed, fitted to the part of the canvas the
+//             search panel leaves free. Drag pans, wheel or pinch zooms, a tap on a bookcase walks in
+//             to it. Zooming in far enough walks in too.
+//   Explore   Among the shelves. Drag orbits about what is in the middle of the view, right drag or
+//             two fingers pan, wheel or pinch zooms. Searching for a book lands here, facing its shelf.
+//
+// Rules both modes keep:
+//   - Zoom and pan hold on to the point under the pointer (or between two fingers): it stays there
+//     while the camera moves. A double tap zooms in on a point.
+//   - The orbit point is put back on what the view centre hits at the start of every orbit, and rests
+//     at shelf height otherwise. It never goes under the floor or out of the building, so neither
+//     does the camera.
+//   - Zooming steers the view: level with the books and square to their case up close (tiltBand,
+//     yawStep), looking down on the room from afar.
+//   - A camera that would pass through a bookcase, a table or a partition glides over it instead
+//     (liftOver). Flights land where nothing stands between the camera and the shelf (sightline).
+//   - Limits clamp: the last step always lands on the limit, then further input does nothing.
+//   - A gesture takes over from a flight in progress from where the picture is, without a jump:
+//     a grab stops it dead, a zoom or a key lets it coast to a halt.
+//
+// Keys (when not typing): arrows or WASD pan, + and - zoom, Q and E turn, O overview, Esc back.
+
+import CameraControls from "camera-controls";
+import { Box3, type InstancedMesh, type PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from "three";
+import {
+  FACING,
+  FLOOR_Y,
+  MIN_RADIUS,
+  PIVOT_Y,
+  clamp,
+  exitDistance,
+  fitDistance,
+  liftOver,
+  pivotDistance,
+  sightline,
+  smoothstep,
+  tiltStep,
+  wheelFactor,
+  yawStep,
+  zoomDistance,
+  type Solid,
+} from "./nav-math";
+
+export type NavMode = "overview" | "explore";
+
+/** What navigation needs to know about a bookcase. */
+export interface NavCase {
+  center: Vector3;
+  width: number;
+  depth: number;
+  angle: number;
+  height: number;
+  front: Vector3;
+}
+
+interface World<C> {
+  floor: Box3;
+  /** one box per case, in the order of `cases` */
+  hitMesh: InstancedMesh;
+  cases: C[];
+  /** tables, counters, partitions: what else the camera keeps clear of */
+  furniture: Solid[];
+}
+
+const BASE_FOV = 42;
+const UP = new Vector3(0, 1, 0);
+const SHELF_PLANE = new Plane(UP, -PIVOT_Y);
+const NEAR = 0.55; // closest the camera comes to what it zooms on
+const OVERVIEW_NEAR = 7; // zooming closer than this in the overview walks in among the shelves
+const MAX_POLAR = (88 * Math.PI) / 180;
+const ZOOM_SMOOTH = 0.18;
+const DRAG_SMOOTH = 0.06;
+const KEY_SMOOTH = 0.14;
+const TAP_SLOP = 6;
+const DOUBLE_TAP_MS = 320;
+const PINCH_MIN = 24; // fingers closer than this (crossing) do not zoom: the ratio explodes
+
+/** Held keys: [right, forward, zoom in, turn]. Physical keys, so they work in any keyboard layout. */
+const KEYS: Record<string, readonly [number, number, number, number]> = {
+  ArrowLeft: [-1, 0, 0, 0],
+  KeyA: [-1, 0, 0, 0],
+  ArrowRight: [1, 0, 0, 0],
+  KeyD: [1, 0, 0, 0],
+  ArrowUp: [0, 1, 0, 0],
+  KeyW: [0, 1, 0, 0],
+  ArrowDown: [0, -1, 0, 0],
+  KeyS: [0, -1, 0, 0],
+  Equal: [0, 0, 1, 0],
+  NumpadAdd: [0, 0, 1, 0],
+  Minus: [0, 0, -1, 0],
+  NumpadSubtract: [0, 0, -1, 0],
+  KeyQ: [0, 0, 0, -1],
+  KeyE: [0, 0, 0, 1],
+};
+
+const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+export class Navigation<C extends NavCase> {
+  mode: NavMode = "overview";
+  onMode: ((mode: NavMode) => void) | null = null;
+  /** The case the view rests by while exploring (null: on the map, or out in the open). */
+  onWhere: ((col: C | null) => void) | null = null;
+  /** A tap on a case in explore mode (null: on nothing, or a gesture began). Canvas coordinates. */
+  onTap: ((col: C | null, at: { x: number; y: number }) => void) | null = null;
+
+  private controls: CameraControls;
+  private where: C | null = null;
+  private moving = false;
+  private ray = new Raycaster();
+  private bounds: Box3;
+  private solids: Solid[];
+  private size = { w: 1, h: 1 };
+  /** Where the canvas is on the page, read when it is resized: never in the middle of a gesture. */
+  private rect = { left: 0, top: 0, width: 1, height: 1 };
+  private insets = { right: 0, bottom: 0 };
+  /** Furthest the camera backs away from what it zooms on: a little past the overview. */
+  private far = 100;
+  private flyToken = 0;
+  private flying = false;
+  /** The overview as fitted, untouched: it is fitted again when the canvas or the panel changes. */
+  private pristine = false;
+  private started = false;
+  private divedAt = 0;
+  /** Height the camera is held above, where it stands inside a case's footprint. */
+  private lift = 0;
+  private keys = new Set<string>();
+  /** The point a burst of zoom steps holds on to: the picture lags the wheel, the point must not change. */
+  private anchor: { x: number; y: number; t: number; g: Vector3; col: C | null } | null = null;
+  private v1 = new Vector3();
+  private v2 = new Vector3();
+  private v3 = new Vector3();
+  private v4 = new Vector3();
+  private v5 = new Vector3();
+
+  constructor(
+    private camera: PerspectiveCamera,
+    private el: HTMLElement,
+    private world: World<C>,
+    onChange: () => void,
+  ) {
+    const c = (this.controls = new CameraControls(camera, el));
+    // Only orbiting is left to the controls. Zoom and pan are done here (bindPointer), where they can hold
+    // on to the point under the pointer.
+    const { NONE } = CameraControls.ACTION;
+    c.mouseButtons.left = c.mouseButtons.right = c.mouseButtons.middle = c.mouseButtons.wheel = NONE;
+    c.touches.one = c.touches.two = c.touches.three = NONE;
+    c.minDistance = MIN_RADIUS;
+    c.minPolarAngle = 0.05;
+    c.maxPolarAngle = MAX_POLAR;
+    c.addEventListener("update", onChange);
+    c.addEventListener("rest", () => (this.flying = false));
+
+    this.bounds = world.floor.clone().expandByScalar(1.5);
+    this.bounds.min.y = FLOOR_Y;
+    this.bounds.max.y = 3;
+    c.setBoundary(this.bounds);
+    this.solids = world.cases.map((col) => ({
+      x: col.center.x,
+      z: col.center.z,
+      cos: Math.cos(col.angle),
+      sin: Math.sin(col.angle),
+      hw: col.width / 2,
+      hd: col.depth / 2,
+      top: col.height + 0.3,
+    }));
+    this.solids.push(...world.furniture);
+    this.bindPointer();
+  }
+
+  // ---------------------------------------------------------------- modes and flights
+
+  /** The whole library, long side along the long side of the free canvas. */
+  overview(animate = true) {
+    this.setMode("overview");
+    const { floor } = this.world;
+    const size = floor.getSize(this.v1);
+    const { x: tanX, y: tanY } = this.viewTan();
+    // Seen from the side when the free canvas is wide, along its length when it is tall
+    const fromX = size.z > size.x === tanX > tanY;
+    const back = (fromX ? new Vector3(1, 1.25, 0.25) : new Vector3(0.3, 1.3, 1)).normalize();
+    const right = new Vector3().crossVectors(UP, back).normalize();
+    const up = new Vector3().crossVectors(back, right);
+    const target = floor.getCenter(new Vector3()).setY(PIVOT_Y);
+    const corners = [0, 2.4].flatMap((y) =>
+      [floor.min.x, floor.max.x].flatMap((x) =>
+        [floor.min.z, floor.max.z].map((z) => {
+          const p = this.v2.set(x, y, z).sub(target);
+          return { x: p.dot(right), y: p.dot(up), z: p.dot(back) };
+        }),
+      ),
+    );
+    const dist = fitDistance(corners, tanX * 0.94, tanY * 0.94);
+    this.far = dist * 1.05;
+    this.fly(target.clone().addScaledVector(back, dist), target, false, animate);
+    this.pristine = true;
+  }
+
+  /** From the map down among the shelves, around the middle of what is in view. */
+  explore() {
+    if (this.mode === "explore") return;
+    this.setMode("explore");
+    const c = this.controls;
+    const target = c.getTarget(new Vector3(), true);
+    const r = Math.min(c.getPosition(this.v1, true).distanceTo(target), 16);
+    const polar = 1.05;
+    const azimuth = c.azimuthAngle + 0.45; // turned a little: the shelves read as 3D
+    const pos = new Vector3(Math.sin(azimuth) * Math.sin(polar), Math.cos(polar), Math.cos(azimuth) * Math.sin(polar));
+    this.fly(pos.multiplyScalar(r).add(target), target, false);
+  }
+
+  /**
+   * Stand where a reader would, looking at `target` on a case: straight in front and far enough back to
+   * see all of it if the floor is free that far, else along the aisle to one side, as far as it is free.
+   * With no room to stand at all, back off and rise until the view passes over what is in the way.
+   */
+  frameCase(col: C, target: Vector3) {
+    this.setMode("explore");
+    const { x: tanX, y: tanY } = this.viewTan();
+    const want = Math.min(9, Math.max((col.width * 0.85) / tanX, 0.6 / tanY));
+    const others = this.solids.filter((_, i) => this.world.cases[i] !== col);
+    const side = new Vector3(-col.front.z, 0, col.front.x);
+    const sight = (back: Vector3, dist: number) =>
+      sightline(target.x, target.y, target.z, back.x, back.z, dist, others);
+    // A slight angle reads as 3D; steeper ones look along the aisle
+    const ways = [0.12, -0.6, 0.6, -0.95, 0.95, -1.2, 1.2].map((a) => {
+      const back = col.front.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a));
+      return { back, free: sight(back, want).free };
+    });
+    const open = ways.find((w) => w.free >= Math.min(want, 2)) ?? ways.reduce((a, b) => (b.free > a.free ? b : a));
+    const { back, free } = open.free >= 1.4 ? open : ways[0]!;
+    const dist = free >= 1.4 && free < want ? free - 0.3 : want;
+    const y = Math.max(target.y + 0.35, 1, sight(back, dist).height); // low shelves are looked down on, not crawled to
+    this.fly(target.clone().addScaledVector(back, dist).setY(y), target, true);
+  }
+
+  /** Several cases at once, from the side their books face. */
+  frameGroup(cols: C[]) {
+    this.setMode("explore");
+    const box = new Box3();
+    for (const col of cols) {
+      box.expandByPoint(col.center.clone().setY(col.height));
+      box.expandByPoint(col.center.clone().setY(0));
+    }
+    const c = box.getCenter(new Vector3());
+    const r = Math.max(2.5, box.getSize(new Vector3()).length() / 2);
+    const avgFront = cols.reduce((a, col) => a.add(col.front), new Vector3()).normalize();
+    // Low enough to look into the shelves rather than onto the counter tops
+    const dir = avgFront.lengthSq() > 0.1 ? avgFront.setY(0.7).normalize() : new Vector3(0.3, 1, 0.6).normalize();
+    // Fit the group into the free canvas, in whichever direction is narrower (portrait phones)
+    const { x: tanX, y: tanY } = this.viewTan();
+    const dist = (r / Math.sin(Math.atan(Math.min(tanX, tanY)))) * 0.9;
+    this.fly(c.clone().addScaledVector(dir, dist), c.setY(Math.max(c.y * 0.5, FLOOR_Y)), true);
+  }
+
+  /** One step in (k below 1) or out, on the middle of the free canvas. */
+  zoomBy(k: number) {
+    const m = this.middle();
+    this.zoomAt(m.x, m.y, k, 0.3);
+  }
+
+  private setMode(mode: NavMode) {
+    const { ROTATE, TOUCH_ROTATE, NONE } = CameraControls.ACTION;
+    this.controls.mouseButtons.left = mode === "explore" ? ROTATE : NONE;
+    this.controls.touches.one = mode === "explore" ? TOUCH_ROTATE : NONE;
+    this.pristine = false;
+    if (mode === this.mode) return;
+    this.mode = mode;
+    this.onMode?.(mode);
+    if (mode === "overview") this.locate();
+  }
+
+  /** Names the case nearest the point the view turns about, once the camera settles. */
+  private locate() {
+    let near: C | null = null;
+    if (this.mode === "explore") {
+      const t = this.controls.getTarget(new Vector3(), false);
+      let best = 3.5 ** 2;
+      for (const c of this.world.cases) {
+        const d = (c.center.x - t.x) ** 2 + (c.center.z - t.z) ** 2;
+        if (d < best) [best, near] = [d, c];
+      }
+    }
+    if (near === this.where) return;
+    this.where = near;
+    this.onWhere?.(near);
+  }
+
+  /** A programmed move. `swoop` lifts up and over the shelves, then dives in, rather than sliding through them. */
+  private fly(pos: Vector3, target: Vector3, swoop: boolean, animate = true) {
+    const token = ++this.flyToken;
+    const c = this.controls;
+    const set = (p: Vector3, t: Vector3, smooth: boolean) => {
+      void c.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, smooth);
+      c.normalizeRotations(); // turn the short way round
+    };
+    this.flying = animate && !prefersReducedMotion();
+    if (!this.flying) return set(pos, target, false);
+    if (!swoop) {
+      c.smoothTime = 0.5;
+      return set(pos, target, true);
+    }
+    const from = c.getPosition(new Vector3(), false);
+    const lift = Math.min(7, from.distanceTo(pos) * 0.22);
+    const mid = from
+      .clone()
+      .lerp(pos, 0.55)
+      .setY(Math.max(from.y, pos.y) + lift);
+    const midTarget = c.getTarget(new Vector3(), false).lerp(target, 0.7);
+    c.smoothTime = 0.26;
+    set(mid, midTarget, true);
+    setTimeout(() => {
+      if (token !== this.flyToken) return;
+      c.smoothTime = 0.42;
+      set(pos, target, true);
+    }, 240);
+  }
+
+  /**
+   * A gesture takes over: whatever is in motion ends where the picture is now. A grab (`dead`) stops it
+   * dead, anything else lets a flight coast to a halt.
+   */
+  private interrupt(dead = false) {
+    this.flyToken++;
+    if (this.flying || dead) {
+      const c = this.controls;
+      const p = c.getPosition(this.v1, false);
+      const t = c.getTarget(this.v2, false);
+      c.smoothTime = 0.2;
+      void c.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, !dead);
+      c.normalizeRotations();
+    }
+    this.flying = false;
+  }
+
+  // ---------------------------------------------------------------- view
+
+  setViewport(w: number, h: number) {
+    this.size = { w, h };
+    this.rect = this.el.getBoundingClientRect();
+    this.updateProjection();
+  }
+
+  /** Room the panel or bottom sheet takes over the canvas, so the view centres in what is left. */
+  setInsets(right: number, bottom: number) {
+    if (right === this.insets.right && bottom === this.insets.bottom) return;
+    this.insets = { right, bottom };
+    this.updateProjection();
+  }
+
+  private updateProjection() {
+    const { w, h } = this.size;
+    const { right, bottom } = this.insets;
+    // A virtual frame wider/taller than the canvas, cropped so its centre is the free area's centre.
+    const fw = w + right;
+    const fh = h + bottom;
+    this.camera.fov = (2 * Math.atan(Math.tan((BASE_FOV * Math.PI) / 360) * (fh / h)) * 180) / Math.PI;
+    this.camera.aspect = fw / fh;
+    if (right || bottom) this.camera.setViewOffset(fw, fh, right, bottom, w, h);
+    else this.camera.clearViewOffset();
+    this.camera.updateProjectionMatrix();
+    if (this.pristine) this.overview(this.started); // before the first frame there is nothing to glide from
+  }
+
+  /** Half-view tangents of the free part of the canvas. */
+  private viewTan() {
+    const tan = Math.tan((BASE_FOV * Math.PI) / 360) / this.size.h;
+    return {
+      x: tan * Math.max(this.size.w - this.insets.right, 80),
+      y: tan * Math.max(this.size.h - this.insets.bottom, 80),
+    };
+  }
+
+  /** Middle of the free part of the canvas, in client coordinates. */
+  private middle() {
+    const r = this.rect;
+    return { x: r.left + (r.width - this.insets.right) / 2, y: r.top + (r.height - this.insets.bottom) / 2 };
+  }
+
+  private ndc(x: number, y: number) {
+    const r = this.rect;
+    return new Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+  }
+
+  /** What is under a pixel: a point on a case, else at shelf height, else out along the ray. */
+  private pick(x: number, y: number): { point: Vector3; col: C | null } {
+    this.ray.setFromCamera(this.ndc(x, y), this.camera);
+    const hit = this.ray.intersectObject(this.world.hitMesh)[0];
+    if (hit) return { point: hit.point, col: this.world.cases[hit.instanceId!] ?? null };
+    const eye = this.camera.position;
+    const reach = Math.max(12, eye.y * 4);
+    const p = this.ray.ray.intersectPlane(SHELF_PLANE, new Vector3());
+    if (p && p.distanceTo(eye) < reach) return { point: p, col: null };
+    return { point: this.ray.ray.at(Math.min(reach, this.controls.distance), new Vector3()), col: null };
+  }
+
+  // ---------------------------------------------------------------- zoom and pan
+
+  /** Zoom by `k` (below 1: in) on what is under the pixel. */
+  zoomAt(x: number, y: number, k: number, smoothTime = ZOOM_SMOOTH) {
+    this.interrupt();
+    const now = performance.now();
+    const a = this.anchor;
+    if (!a || now - a.t > 220 || Math.abs(x - a.x) + Math.abs(y - a.y) > 3) {
+      const hit = this.aim(this.pick(x, y));
+      this.anchor = { x, y, t: now, g: hit.point, col: hit.col };
+    } else a.t = now;
+    this.glide(this.anchor!.g, x, y, k, smoothTime, this.anchor!.col);
+  }
+
+  /**
+   * Where a zoom at a case should end: in front of books. From afar it aims for shelves at eye height
+   * rather than the top or the back it happened to hit: those of the nearest case there that faces the
+   * view (its back-to-back neighbour, if need be), else round at the front of the case itself. Up close,
+   * where that would tug the picture sideways, the point is taken as it is. `col` is the case to turn to.
+   */
+  private aim(hit: { point: Vector3; col: C | null }) {
+    const { point } = hit;
+    if (!hit.col) return hit;
+    const far = smoothstep(5, 10, this.camera.position.distanceTo(point));
+    const heading = this.camera.getWorldDirection(this.v1).setY(0).normalize();
+    let col: C | null = null;
+    let best = Infinity;
+    for (const c of this.world.cases) {
+      const d = Math.hypot(c.center.x - point.x, c.center.z - point.z);
+      if (d < best && d < c.width / 2 + 1.2 && heading.dot(c.front) < -Math.cos(FACING)) [col, best] = [c, d];
+    }
+    if (!col && far === 1) col = hit.col;
+    if (!col || !far) return { point, col: col === hit.col ? col : null };
+    const off = this.v2.subVectors(point, col.center);
+    const side = this.v3.set(col.front.z, 0, -col.front.x);
+    const along = clamp(off.dot(side), 0.1 - col.width / 2, col.width / 2 - 0.1);
+    const shelves = this.v1
+      .copy(col.center)
+      .addScaledVector(side, along)
+      .addScaledVector(col.front, col.depth / 2)
+      .setY(clamp(off.y, 0.3, Math.min(col.height - 0.3, 1.5)));
+    return { point: point.lerp(shelves, far), col };
+  }
+
+  /**
+   * Move the camera so the world point `g` shows at the pixel, `k` times as far away as it is now.
+   * The view direction stays, so this is a pan, a zoom, or both at once. A zoom in explore mode steers
+   * it: tilted for the distance, and turned to face the shelves of the case `col` it is closing in on.
+   */
+  private glide(g: Vector3, x: number, y: number, k: number, smoothTime: number, col: C | null = null) {
+    const c = this.controls;
+    const pos = c.getPosition(this.v1, true);
+    const dir = c.getTarget(this.v2, true).sub(pos);
+    const radius = dir.length();
+    dir.divideScalar(radius);
+    const d = Math.max(pos.distanceTo(g), 1e-3);
+    let s = zoomDistance(d, k, NEAR, this.far);
+    if (this.mode === "overview" && s < Math.min(d, OVERVIEW_NEAR)) this.setMode("explore");
+    if (this.mode === "explore" && s !== d) {
+      const polar = Math.acos(clamp(-dir.y, -1, 1));
+      const tilted = clamp(polar + tiltStep(polar, s, s / d), c.minPolarAngle, c.maxPolarAngle);
+      let heading = Math.atan2(dir.x, dir.z);
+      if (col) heading += yawStep(heading, Math.atan2(-col.front.x, -col.front.z), s, s / d);
+      dir.set(Math.sin(heading) * Math.sin(tilted), -Math.cos(tilted), Math.cos(heading) * Math.sin(tilted));
+    }
+    // The pixel's ray in the view as it will be
+    const right = this.v3.crossVectors(dir, UP).normalize();
+    const up = this.v4.crossVectors(right, dir);
+    const n = this.ndc(x, y);
+    const px = this.v5.set(n.x, n.y, 0.5).applyMatrix4(this.camera.projectionMatrixInverse);
+    const u = right.multiplyScalar(px.x).addScaledVector(up, px.y).addScaledVector(dir, -px.z).normalize();
+    // A plain pan keeps the camera's height, like sliding a map, where the ray meets the point's level cleanly
+    if (k === 1 && Math.abs(u.y) > 0.05) {
+      const level = (pos.y - g.y) / -u.y;
+      if (level > d / 3 && level < d * 3) s = level;
+    }
+    pos.copy(g).addScaledVector(u, -s);
+    pos.y = Math.max(pos.y, FLOOR_Y + 0.2);
+    // The orbit point stops at the wall the view runs into, so the camera can still come up to that wall
+    const wall = exitDistance(pos.x, pos.z, dir.x, dir.z, this.bounds);
+    const r = Math.max(
+      Math.min(pivotDistance(pos.y, dir.y, (radius * s) / d, Math.max(12, pos.y * 4)), wall),
+      MIN_RADIUS,
+    );
+    // Out of the building: slide the camera back with its orbit point rather than turn it
+    const target = this.v4.copy(pos).addScaledVector(dir, r);
+    const held = this.bounds.clampPoint(target, this.v3);
+    pos.add(held).sub(target);
+    c.smoothTime = smoothTime;
+    void c.setLookAt(pos.x, pos.y, pos.z, held.x, held.y, held.z, true);
+    c.normalizeRotations();
+    this.pristine = false;
+  }
+
+  /** Put the orbit point on what the middle of the view shows, without moving the picture. */
+  private repivot() {
+    const c = this.controls;
+    const pos = c.getPosition(this.v1, false);
+    const target = c.getTarget(this.v2, false);
+    const radius = pos.distanceTo(target);
+    const dir = target.sub(pos).divideScalar(radius);
+    const reach = Math.max(10, pos.y * 3);
+    this.ray.set(pos, dir);
+    const hit = this.ray.intersectObject(this.world.hitMesh)[0];
+    const r =
+      hit && hit.distance < reach ? Math.max(hit.distance, MIN_RADIUS) : pivotDistance(pos.y, dir.y, radius, reach);
+    const pivot = dir.multiplyScalar(r).add(pos);
+    if (this.bounds.containsPoint(pivot)) void c.setLookAt(pos.x, pos.y, pos.z, pivot.x, pivot.y, pivot.z, false);
+  }
+
+  private bindPointer() {
+    const el = this.el;
+    /** Pointers on the canvas; `button` is the mouse button that went down (0 for fingers). */
+    const pts = new Map<number, { x: number; y: number; button: number }>();
+    /** The world point held under the pointer, or between two fingers, and the case a pinch closes in on. */
+    let grab: { point: Vector3; col: C | null } | null = null;
+    let spread = 0;
+    let tap: { x: number; y: number; t: number } | null = null; // a press that may still be a tap
+    let lastTap = { x: 0, y: 0, t: 0 };
+
+    const pans = () => {
+      const [first] = pts.values();
+      return !!first && (pts.size > 1 || this.mode === "overview" || first.button !== 0);
+    };
+    const hold = () => {
+      const [a, b] = [...pts.values()];
+      if (!a) return null;
+      return b
+        ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }
+        : { x: a.x, y: a.y, d: 0 };
+    };
+    /** Take hold of the world again whenever the fingers on it change, so nothing jumps. */
+    const regrab = () => {
+      const h = hold();
+      grab = !h || !pans() ? null : h.d ? this.aim(this.pick(h.x, h.y)) : this.pick(h.x, h.y);
+      spread = h?.d ? Math.max(h.d, PINCH_MIN) : 0;
+    };
+
+    const tapAt = (x: number, y: number) => {
+      const now = performance.now();
+      const hit = this.pick(x, y);
+      if (now - lastTap.t < DOUBLE_TAP_MS && Math.hypot(x - lastTap.x, y - lastTap.y) < 30) {
+        lastTap.t = 0;
+        this.onTap?.(null, { x, y });
+        return this.zoomAt(x, y, 0.4, 0.3);
+      }
+      lastTap = { x, y, t: now };
+      if (this.mode === "overview" && hit.col) {
+        this.divedAt = now;
+        return this.frameCase(hit.col, hit.col.center.clone().setY(Math.min(hit.col.height * 0.55, 1.4)));
+      }
+      this.onTap?.(hit.col, { x: x - this.rect.left, y: y - this.rect.top });
+    };
+
+    el.addEventListener("pointerdown", (e) => {
+      // The second click of a double click on a case in the overview: let the walk-in finish
+      if (performance.now() - this.divedAt < 400) return;
+      el.setPointerCapture(e.pointerId);
+      this.interrupt(true);
+      this.onTap?.(null, { x: 0, y: 0 });
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.pointerType === "mouse" ? e.button : 0 });
+      tap = pts.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+      if (pts.size === 1 && !pans()) this.repivot();
+      regrab();
+    });
+    el.addEventListener("pointermove", (e) => {
+      const p = pts.get(e.pointerId);
+      if (!p) return;
+      p.x = e.clientX;
+      p.y = e.clientY;
+      if (tap && Math.hypot(p.x - tap.x, p.y - tap.y) > TAP_SLOP) tap = null;
+      const h = hold();
+      if (tap || !h || !grab || !pans()) return;
+      let k = 1;
+      if (spread && h.d > PINCH_MIN) {
+        k = clamp(spread / h.d, 0.5, 2);
+        spread = h.d;
+      }
+      this.glide(grab.point, h.x, h.y, k, DRAG_SMOOTH, h.d ? grab.col : null);
+    });
+    const lift = (e: PointerEvent) => {
+      if (!pts.delete(e.pointerId)) return;
+      regrab();
+      if (tap && !pts.size && e.type === "pointerup" && performance.now() - tap.t < 500) tapAt(e.clientX, e.clientY);
+      tap = null;
+    };
+    el.addEventListener("pointerup", lift);
+    el.addEventListener("pointercancel", lift);
+    // Right drag pans and a long press is a hold: neither opens the browser's menu
+    el.addEventListener("contextmenu", (e) => e.preventDefault());
+    el.addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        this.zoomAt(e.clientX, e.clientY, wheelFactor(e.deltaY, e.deltaMode, e.ctrlKey, this.size.h));
+      },
+      { passive: false },
+    );
+  }
+
+  // ---------------------------------------------------------------- keys and the frame loop
+
+  /** A navigation key went down or up. False: not one of ours. */
+  key(code: string, down: boolean) {
+    if (!(code in KEYS)) return false;
+    if (!down) this.keys.delete(code);
+    else if (!this.keys.has(code)) {
+      this.interrupt();
+      this.keys.add(code);
+    }
+    return true;
+  }
+
+  releaseKeys() {
+    this.keys.clear();
+  }
+
+  /** Held keys move the camera every frame: even motion, not the keyboard's repeat rate. */
+  private stepKeys(dt: number) {
+    let dx = 0;
+    let dz = 0;
+    let zoom = 0;
+    let turn = 0;
+    for (const code of this.keys) {
+      const k = KEYS[code]!;
+      dx += k[0];
+      dz += k[1];
+      zoom += k[2];
+      turn += k[3];
+    }
+    const c = this.controls;
+    c.smoothTime = KEY_SMOOTH;
+    if (dx || dz) {
+      const pos = c.getPosition(this.v1, true);
+      const target = c.getTarget(this.v2, true);
+      const step = Math.max(pos.distanceTo(target), 3) * 0.9 * dt;
+      const fwd = this.v3.subVectors(target, pos).setY(0).normalize();
+      target.addScaledVector(fwd, dz * step).addScaledVector(this.v4.crossVectors(fwd, UP), dx * step);
+      void c.moveTo(target.x, target.y, target.z, true);
+      this.pristine = false;
+    }
+    if (turn && this.mode === "explore") void c.rotate(turn * 1.5 * dt, 0, true);
+    if (zoom) {
+      const m = this.middle();
+      this.zoomAt(m.x, m.y, Math.exp(-zoom * 1.5 * dt), KEY_SMOOTH);
+    }
+  }
+
+  /** Once a frame. True when the camera moved. */
+  update(dt: number) {
+    this.started = true;
+    dt = Math.min(dt, 0.1); // after a hitch the motion carries on; it does not leap to its end
+    if (this.keys.size) this.stepKeys(dt);
+    const moved = this.controls.update(dt);
+    // settled (a cut under reduced motion moves for one frame, and fires no rest event)
+    if (this.moving && !moved) this.locate();
+    this.moving = moved;
+    // The controls write the camera every frame, moved or not, so the lift is put back every frame too
+    const eye = this.camera.position;
+    if (moved) this.lift = liftOver(eye.x, eye.z, this.solids);
+    if (eye.y < this.lift) {
+      eye.y = this.lift;
+      this.camera.lookAt(this.controls.getTarget(this.v1, false));
+    }
+    return moved;
+  }
+
+  dispose() {
+    this.controls.dispose();
+  }
+}

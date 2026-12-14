@@ -15,8 +15,9 @@ import {
 import type { BookDetail, SearchMode, Section } from "../lib/types";
 import { escapeHtml, padCode } from "../lib/text";
 import type { LibraryScene } from "../scene/library";
+import type { NavMode } from "../scene/navigation";
 import { CatalogClient } from "./catalog-client";
-import { cardHtml, colName, detailHtml, locHtml, sectionsHtml, skeletonHtml } from "./render";
+import { cardHtml, colName, detailHtml, locHtml, placeHtml, placeText, sectionsHtml, skeletonHtml } from "./render";
 import { initSheet } from "./sheet";
 
 const PAGE = 40;
@@ -37,6 +38,11 @@ const sentinel = $("sentinel");
 const detailView = $("detailView");
 const toastEl = $("toast");
 const colTip = $("colTip");
+const nav = $("nav");
+const navHint = $("navHint");
+const navMode = $("navMode");
+const navWhere = $("navWhere");
+const guide = $("guide");
 
 const params = new URLSearchParams(location.search);
 const state = {
@@ -210,7 +216,7 @@ function renderLocation(fly: boolean) {
   if (!b || !body || !ranges) return;
   const { hits, missingVols } = findLocations(ranges, b.shelfCode, b.shelfVols);
   currentHits = hits;
-  body.innerHTML = locHtml(hits, missingVols, shelvesFor);
+  body.innerHTML = locHtml(hits, missingVols, shelvesFor, b.shelfCode);
   if (fly) focusHits(hits);
 }
 
@@ -220,7 +226,7 @@ function focusHits(hits: ShelfHit[]) {
   const label =
     hits.length > 1 && new Set(hits.map((h) => h.col)).size > 1
       ? `${hits.length} מדפים`
-      : `${colName(first.col)} · מדף ${first.shelf}`;
+      : `${placeText(first.col, " · ")} · מדף ${first.shelf}`;
   scene.focus(hits, label);
 }
 
@@ -283,7 +289,8 @@ document.addEventListener("keydown", (ev) => {
     input.focus();
     input.select();
   } else if (ev.key === "Escape") {
-    if (!colTip.hidden) colTip.hidden = true;
+    if (!guide.hidden) closeGuide();
+    else if (!colTip.hidden) colTip.hidden = true;
     else if (state.detail) closeDetail();
     else if (input.value) {
       input.value = "";
@@ -291,9 +298,15 @@ document.addEventListener("keydown", (ev) => {
     } else if (state.openTop) {
       state.openTop = null;
       void runSearch();
-    }
+    } else if (scene?.mode === "explore") scene.overview();
+  } else if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && mapHasKeys()) {
+    if (ev.code === "KeyO") {
+      if (!ev.repeat) toggleMode();
+    } else if (scene?.key(ev.code, true)) ev.preventDefault();
   }
 });
+document.addEventListener("keyup", (ev) => scene?.key(ev.code, false));
+addEventListener("blur", () => scene?.releaseKeys());
 
 let toastTimer = 0;
 function toast(text: string) {
@@ -307,9 +320,92 @@ function toast(text: string) {
   }, 2200);
 }
 
+// ------------------------------------------------------------------ map controls
+
+const coarse = matchMedia("(pointer: coarse)").matches;
+const HINTS: Record<NavMode, string> = {
+  overview: coarse
+    ? "גררו להזזה, צבטו לזום, הקישו על ארון כדי להיכנס"
+    : "גררו להזזה, גלגלו לזום, לחצו על ארון כדי להיכנס",
+  explore: coarse ? "גררו לסיבוב, שתי אצבעות להזזה, צבטו לזום" : "גררו לסיבוב, לחצן ימני להזזה, גלגלו לזום",
+};
+
+/** Map keys work while nothing else has the keyboard: the page itself or the map's own buttons. */
+const mapHasKeys = () => {
+  const a = document.activeElement;
+  return !a || a === document.body || nav.contains(a);
+};
+
+/** What the mode button does next: its words and its tooltip. */
+const MODE_BUTTON: Record<NavMode, [string, string]> = {
+  overview: ["סיור בין המדפים", "כניסה אל בין המדפים (O)"],
+  explore: ["חזרה למבט על", "חזרה למפת הספרייה כולה (O או Esc)"],
+};
+
+const toggleMode = () => (scene?.mode === "explore" ? scene.overview() : scene?.explore());
+
+let hintTimer = 0;
+function showMode(mode: NavMode) {
+  nav.dataset.mode = mode;
+  const [text, tip] = MODE_BUTTON[mode];
+  $("navModeText").textContent = text;
+  navMode.title = tip;
+  navHint.textContent = HINTS[mode];
+  navHint.classList.add("is-on");
+  clearTimeout(hintTimer);
+  hintTimer = window.setTimeout(() => navHint.classList.remove("is-on"), 4500);
+}
+
+/** "Where am I": the row and column the view rests by. */
+function showWhere(col: { id: string } | null) {
+  navWhere.hidden = !col;
+  if (col) navWhere.innerHTML = `אתם ליד ${placeHtml(col.id)}`;
+}
+
+nav.addEventListener("click", (ev) => {
+  const action = (ev.target as Element).closest<HTMLElement>("[data-nav]")?.dataset.nav;
+  if (action === "mode") toggleMode();
+  else if (action === "in") scene?.zoom(0.6);
+  else if (action === "out") scene?.zoom(1 / 0.6);
+});
+
+// ------------------------------------------------------------------ first-visit guide
+
+const GUIDE_SEEN = "bm.guide.seen";
+
+/** Storage can be blocked (private mode, embedded views): then the guide simply shows again. */
+function guideSeen(set?: true): boolean {
+  try {
+    if (set) localStorage.setItem(GUIDE_SEEN, "1");
+    return localStorage.getItem(GUIDE_SEEN) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function showGuide() {
+  if (!guideSeen()) guide.hidden = false;
+}
+
+function closeGuide() {
+  if (guide.hidden || guide.classList.contains("out")) return;
+  guideSeen(true);
+  guide.classList.add("out");
+  setTimeout(() => (guide.hidden = true), 250);
+}
+
+$("guideOk").addEventListener("click", closeGuide);
+// Reaching for the map is as good as "got it"
+$("scene").addEventListener("pointerdown", closeGuide);
+
 // ------------------------------------------------------------------ 3D + shelves
 
-const sheet = initSheet($("panel"), $("grabber"), (right, bottom) => scene?.setInsets(right, bottom));
+const sheet = initSheet($("panel"), $("grabber"), (right, bottom) => {
+  scene?.setInsets(right, bottom);
+  // the guide centres itself in the canvas left free
+  document.documentElement.style.setProperty("--free-r", `${right}px`);
+  document.documentElement.style.setProperty("--free-b", `${bottom}px`);
+});
 
 function showColumnTip(col: { id: string } | null, at: { x: number; y: number }) {
   if (!col) return void (colTip.hidden = true);
@@ -353,6 +449,11 @@ async function startScene() {
   const { parsePlan } = await import("../scene/plan");
   scene = new mod.LibraryScene(host, parsePlan(svg), shelvesFor);
   scene.onColumnClick = showColumnTip;
+  scene.onMode = showMode;
+  scene.onWhere = showWhere;
+  showMode(scene.mode);
+  nav.hidden = false;
+  showGuide();
   sheet.reportInsets();
   host.classList.add("is-live");
   if (state.detail) renderLocation(true);
