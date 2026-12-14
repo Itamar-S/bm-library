@@ -6,7 +6,7 @@
 //             search panel leaves free. Drag pans, wheel or pinch zooms, a tap on a bookcase walks in
 //             to it. Zooming in far enough walks in too.
 //   Explore   Among the shelves. Drag orbits about what is in the middle of the view, right drag or
-//             two fingers pan, wheel or pinch zooms. Searching for a book lands here, facing its shelf.
+//             two fingers or Shift/Alt drag pan, wheel or pinch zooms. Searching for a book lands here, facing its shelf.
 //
 // Rules both modes keep:
 //   - Zoom and pan hold on to the point under the pointer (or between two fingers): it stays there
@@ -40,6 +40,7 @@ import {
   smoothstep,
   tiltStep,
   wheelFactor,
+  wheelInput,
   yawStep,
   zoomDistance,
   type Solid,
@@ -79,8 +80,8 @@ const TAP_SLOP = 6;
 const DOUBLE_TAP_MS = 320;
 const PINCH_MIN = 24; // fingers closer than this (crossing) do not zoom: the ratio explodes
 
-/** Held keys: [right, forward, zoom in, turn]. Physical keys, so they work in any keyboard layout. */
-const KEYS: Record<string, readonly [number, number, number, number]> = {
+/** Held keys: [right, forward, zoom in, turn, tilt]. Physical keys, so they work in any keyboard layout. */
+const KEYS: Record<string, readonly [number, number, number, number, number?]> = {
   ArrowLeft: [-1, 0, 0, 0],
   KeyA: [-1, 0, 0, 0],
   ArrowRight: [1, 0, 0, 0],
@@ -93,6 +94,8 @@ const KEYS: Record<string, readonly [number, number, number, number]> = {
   NumpadAdd: [0, 0, 1, 0],
   Minus: [0, 0, -1, 0],
   NumpadSubtract: [0, 0, -1, 0],
+  PageUp: [0, 0, 0, 0, 1],
+  PageDown: [0, 0, 0, 0, -1],
   KeyQ: [0, 0, 0, -1],
   KeyE: [0, 0, 0, 1],
 };
@@ -551,13 +554,29 @@ export class Navigation<C extends NavCase> {
       this.onTap?.(hit.col, { x: x - this.rect.left, y: y - this.rect.top });
     };
 
+    // Set the binding before camera-controls reads it, and keep it for the entire drag.
+    el.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (e.pointerType === "mouse")
+          this.controls.mouseButtons.left =
+            this.mode === "explore" && !e.shiftKey && !e.altKey
+              ? CameraControls.ACTION.ROTATE
+              : CameraControls.ACTION.NONE;
+      },
+      true,
+    );
     el.addEventListener("pointerdown", (e) => {
       // The second click of a double click on a case in the overview: let the walk-in finish
       if (performance.now() - this.divedAt < 400) return;
       el.setPointerCapture(e.pointerId);
       this.interrupt(true);
       this.onTap?.(null, { x: 0, y: 0 });
-      pts.set(e.pointerId, { x: e.clientX, y: e.clientY, button: e.pointerType === "mouse" ? e.button : 0 });
+      pts.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+        button: e.pointerType === "mouse" ? (e.shiftKey || e.altKey ? 2 : e.button) : 0,
+      });
       tap = pts.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
       if (pts.size === 1 && !pans()) this.repivot();
       regrab();
@@ -587,14 +606,49 @@ export class Navigation<C extends NavCase> {
     el.addEventListener("pointercancel", lift);
     // Right drag pans and a long press is a hold: neither opens the browser's menu
     el.addEventListener("contextmenu", (e) => e.preventDefault());
+    let lastPan = -Infinity;
     el.addEventListener(
       "wheel",
       (e) => {
         e.preventDefault();
+        const input = wheelInput(e.deltaX, e.deltaY, e.deltaMode, e.ctrlKey, e.timeStamp - lastPan < 140);
+        el.dispatchEvent(new CustomEvent("mapinput", { bubbles: true, detail: input }));
+        if (input === "pan") {
+          lastPan = e.timeStamp;
+          this.interrupt();
+          this.controls.smoothTime = DRAG_SMOOTH;
+          this.pan(e.deltaX / this.size.h, -e.deltaY / this.size.h);
+          return;
+        }
+        lastPan = -Infinity;
         this.zoomAt(e.clientX, e.clientY, wheelFactor(e.deltaY, e.deltaMode, e.ctrlKey, this.size.h));
       },
       { passive: false },
     );
+    // Safari desktop sends cumulative gesture values. Touchscreens already use pointer events.
+    if (matchMedia("(pointer: fine)").matches) {
+      let scale = 1,
+        rotation = 0;
+      for (const name of ["gesturestart", "gesturechange"]) {
+        el.addEventListener(
+          name,
+          (event) => {
+            event.preventDefault();
+            const e = event as MouseEvent & { scale: number; rotation: number };
+            if (name === "gesturechange") {
+              if (e.scale > 0 && scale !== e.scale) this.zoomAt(e.clientX, e.clientY, scale / e.scale);
+              if (this.mode === "explore" && rotation !== e.rotation) {
+                this.interrupt();
+                void this.controls.rotate(((rotation - e.rotation) * Math.PI) / 180, 0, true);
+              }
+            }
+            scale = e.scale;
+            rotation = e.rotation;
+          },
+          { passive: false },
+        );
+      }
+    }
   }
 
   // ---------------------------------------------------------------- keys and the frame loop
@@ -614,31 +668,37 @@ export class Navigation<C extends NavCase> {
     this.keys.clear();
   }
 
+  private pan(dx: number, dz: number) {
+    const c = this.controls;
+    this.anchor = null;
+    const pos = c.getPosition(this.v1, true);
+    const target = c.getTarget(this.v2, true);
+    const step = Math.max(pos.distanceTo(target), 3);
+    const fwd = this.v3.subVectors(target, pos).setY(0).normalize();
+    target.addScaledVector(fwd, dz * step).addScaledVector(this.v4.crossVectors(fwd, UP), dx * step);
+    void c.moveTo(target.x, target.y, target.z, true);
+    this.pristine = false;
+  }
+
   /** Held keys move the camera every frame: even motion, not the keyboard's repeat rate. */
   private stepKeys(dt: number) {
     let dx = 0;
     let dz = 0;
     let zoom = 0;
-    let turn = 0;
+    let turn = 0,
+      tilt = 0;
     for (const code of this.keys) {
       const k = KEYS[code]!;
       dx += k[0];
       dz += k[1];
       zoom += k[2];
       turn += k[3];
+      tilt += k[4] ?? 0;
     }
     const c = this.controls;
     c.smoothTime = KEY_SMOOTH;
-    if (dx || dz) {
-      const pos = c.getPosition(this.v1, true);
-      const target = c.getTarget(this.v2, true);
-      const step = Math.max(pos.distanceTo(target), 3) * 0.9 * dt;
-      const fwd = this.v3.subVectors(target, pos).setY(0).normalize();
-      target.addScaledVector(fwd, dz * step).addScaledVector(this.v4.crossVectors(fwd, UP), dx * step);
-      void c.moveTo(target.x, target.y, target.z, true);
-      this.pristine = false;
-    }
-    if (turn && this.mode === "explore") void c.rotate(turn * 1.5 * dt, 0, true);
+    if (dx || dz) this.pan(dx * 0.9 * dt, dz * 0.9 * dt);
+    if ((turn || tilt) && this.mode === "explore") void c.rotate(turn * 1.5 * dt, tilt * dt, true);
     if (zoom) {
       const m = this.middle();
       this.zoomAt(m.x, m.y, Math.exp(-zoom * 1.5 * dt), KEY_SMOOTH);

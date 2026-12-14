@@ -27,13 +27,67 @@
         </svg>
         <span id="navModeText">סיור בין המדפים</span>
       </button>
+      <button type="button" data-nav="reset" class="nav-reset for-overview" aria-label="איפוס המפה" title="איפוס המפה">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 1 1 3 8M3 4v7h7" /></svg>
+      </button>
       <p id="navWhere" class="nav-where" role="status" hidden></p>
-      <div class="nav-zoom" role="group" aria-label="התקרבות והתרחקות">
-        <button type="button" data-nav="in" aria-label="התקרבות" aria-keyshortcuts="+" title="התקרבות (+)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-        </button>
-        <button type="button" data-nav="out" aria-label="התרחקות" aria-keyshortcuts="-" title="התרחקות (-)">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+      <div class="nav-tools">
+        <div class="nav-zoom" role="group" aria-label="התקרבות והתרחקות">
+          <button type="button" data-key="Equal" aria-label="התקרבות" aria-keyshortcuts="+" title="התקרבות (+)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          </button>
+          <button type="button" data-key="Minus" aria-label="התרחקות" aria-keyshortcuts="-" title="התרחקות (-)">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+          </button>
+        </div>
+        <div class="nav-pan" role="group" aria-label="הזזה">
+          <span>הזזה</span>
+          <button type="button" data-key="ArrowLeft" aria-label="הזזה שמאלה" title="הזזה שמאלה">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12h14M12 5l-7 7 7 7" />
+            </svg>
+          </button>
+          <button type="button" data-key="ArrowUp" aria-label="הזזה למעלה" title="הזזה למעלה">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path transform="rotate(90 12 12)" d="M5 12h14M12 5l-7 7 7 7" />
+            </svg>
+          </button>
+          <button type="button" data-key="ArrowDown" aria-label="הזזה למטה" title="הזזה למטה">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path transform="rotate(-90 12 12)" d="M5 12h14M12 5l-7 7 7 7" />
+            </svg>
+          </button>
+          <button type="button" data-key="ArrowRight" aria-label="הזזה ימינה" title="הזזה ימינה">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path transform="rotate(180 12 12)" d="M5 12h14M12 5l-7 7 7 7" />
+            </svg>
+          </button>
+        </div>
+        <div class="nav-orbit" role="group" aria-label="סיבוב">
+          <span>סיבוב</span>
+          <button type="button" data-key="KeyQ" aria-label="סיבוב שמאלה" title="סיבוב שמאלה">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M8 4 3 9l5 5M3 9h11a6 6 0 0 1 0 12h-2" />
+            </svg>
+          </button>
+          <button type="button" data-key="PageUp" aria-label="הטיה למעלה" title="הטיה למעלה">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 13l7-7 7 7M5 19l7-7 7 7" />
+            </svg>
+          </button>
+          <button type="button" data-key="PageDown" aria-label="הטיה למטה" title="הטיה למטה">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 5l7 7 7-7M5 11l7 7 7-7" />
+            </svg>
+          </button>
+          <button type="button" data-key="KeyE" aria-label="סיבוב ימינה" title="סיבוב ימינה">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M16 4l5 5-5 5M21 9H10a6 6 0 0 0 0 12h2" />
+            </svg>
+          </button>
+        </div>
+        <button type="button" class="nav-switch" data-nav="switch" title="החלפה בין הזזה לסיבוב">
+          <span class="to-pan">הזזה</span><span class="to-orbit">סיבוב</span>
         </button>
       </div>
       <p id="navHint" class="nav-hint" aria-hidden="true"></p>
@@ -55,16 +109,14 @@
               d="M12 3v18M3 12h18M12 3 9.5 5.5M12 3l2.5 2.5M12 21l-2.5-2.5M12 21l2.5-2.5M3 12l2.5-2.5M3 12l2.5 2.5M21 12l-2.5-2.5M21 12l-2.5 2.5"
             />
           </svg>
-          <span><b>גררו</b> את המפה כדי להביט סביב</span>
+          <span id="guideMove"></span>
         </li>
         <li>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="11" cy="11" r="6.5" />
             <path d="m16 16 4.5 4.5M11 8.5v5M8.5 11h5" />
           </svg>
-          <span>
-            <b class="for-touch">צבטו בשתי אצבעות</b><b class="for-mouse">גלגלו את גלגלת העכבר</b> כדי להתקרב
-          </span>
+          <span id="guideZoom"></span>
         </li>
         <li>
           <svg viewBox="0 0 24 24" aria-hidden="true">

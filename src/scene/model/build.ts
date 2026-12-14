@@ -44,8 +44,10 @@ import {
   windows,
   chairs,
   carrels,
+  carrelWidth,
   copier,
   piers,
+  exitPier,
   reception,
   type Column,
 } from "./room";
@@ -199,31 +201,32 @@ export function buildRoom(
       } else board(frame, BOARD, H, d, x, H / 2, 0);
     }
     if (!arc) board(frame, w, TOP, d, 0, height - TOP / 2, 0);
+    if (height === builtIn) board(wood, w, CEILING - height, d, 0, (height + CEILING) / 2, 0);
     board(base > 0.2 ? wood : trim, inner, base, d - 0.036, 0, base / 2, 0);
     if (base > 0.2) {
       board(wood, inner, base - 0.08, 0.02, 0, base / 2 + 0.02, d / 2 - 0.01);
       board(trim, 0.006, base - 0.08, 0.004, 0, base / 2 + 0.02, d / 2 + 0.002);
     }
     const rear = -d / 2;
-    const brace = col.steel && /^[h-s]2$/.test(col.id);
+    const brace = /^[h-s]2$/.test(col.id);
     if (brace) {
       const span = H - base - 0.02;
       for (const sign of [-1, 1])
         trim.push(
-          new BoxGeometry(0.014, Math.hypot(inner - 0.02, span), 0.005)
+          new BoxGeometry(0.028, Math.hypot(inner - 0.02, span), 0.005)
             .rotateZ(sign * Math.atan2(inner - 0.02, span))
-            .translate(0, (H + base) / 2, rear + 0.011 + sign * 0.003)
+            .translate(0, (H + base) / 2, rear + sign * 0.003)
             .rotateY(angle)
             .translate(center.x, 0, center.z),
         );
-    } else if (!/^[h-s]5$/.test(col.id))
+    } else if (!/^[h-s]/.test(col.id))
       board(col.steel ? steel : back, inner, H - base, 0.014, 0, (base + H) / 2, rear + 0.007);
     for (let i = 0; i < col.shelves; i++) {
       const y = base + i * col.gap + BOARD / 2;
 
       board(frame, inner, BOARD, DEPTH - 0.026, 0, y, 0.006);
       if (col.steel) board(steel, inner, 0.009, 0.012, 0, y - BOARD / 2, d / 2 - 0.014);
-      board(labels, 0.15, 0.016, 0.005, 0, y, d / 2 - 0.002);
+      board(labels, 0.16, 0.019, 0.005, 0, y, d / 2 - 0.005);
     }
   }
   // One solid post between the two squared-off ends of each angled run.
@@ -239,12 +242,23 @@ export function buildRoom(
     const shape = new Shape();
     points.forEach(({ x, z }, i) => (i ? shape.lineTo(x, z) : shape.moveTo(x, z)));
     wood.push(
-      new ExtrudeGeometry(shape, { depth: builtIn, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, builtIn, 0),
+      new ExtrudeGeometry(shape, { depth: CEILING, bevelEnabled: false }).rotateX(Math.PI / 2).translate(0, CEILING, 0),
     );
   }
   joint("a12", "a13");
   joint("a14", "a15");
   joint("z1", "z6");
+  for (const id of ["z3", "z4"]) {
+    const col = byId.get(id)!;
+    const sign = id === "z3" ? -1 : 1;
+    for (const y of [0.31, 0.45])
+      trim.push(
+        new BoxGeometry(0.005, 0.047, DEPTH)
+          .translate(sign * (col.width / 2 + 0.0025), y, 0)
+          .rotateY(col.angle)
+          .translate(col.center.x, 0, col.center.z),
+      );
+  }
   const bands = [0.26, 0.4, 0.54];
   for (const z of stacks) {
     const single = z === stacks.at(-1),
@@ -264,6 +278,15 @@ export function buildRoom(
       trim.push(sector(RADIUS, 2 * DEPTH + 0.06, mid, SWEEP + 0.014, H, TOP));
       trim.push(sector(RADIUS, 2 * DEPTH + 0.04, mid, SWEEP + 0.012, roundHeight, 0.014));
       wood.push(sector(RADIUS, 2 * DEPTH, mid, PANEL, 0, H));
+      box(
+        white,
+        0.54,
+        CEILING - roundHeight - 0.014,
+        0.54,
+        c.x,
+        (CEILING + roundHeight + 0.014) / 2,
+        c.z + RADIUS * Math.sin(mid),
+      );
       for (const s of [-1, 1]) {
         const end = mid + s * (SWEEP + 0.005);
         wood.push(sector(RADIUS, 2 * DEPTH, end, 0.005, 0, H));
@@ -290,7 +313,7 @@ export function buildRoom(
   }
   for (const { x, z, width, yaw, hinge, glass } of doors) {
     box(white, width, CEILING - 2.23, 0.12, x, (CEILING + 2.23) / 2, z, yaw);
-    if (x === X) continue;
+    if (x === door.x && z === door.z) continue;
     box(wood, width, 2.23, 0.08, x, 1.115, z, yaw);
     block(x, z, Math.abs(Math.cos(yaw)) * width + 0.08, Math.abs(Math.sin(yaw)) * width + 0.08);
     if (glass) {
@@ -308,24 +331,36 @@ export function buildRoom(
   const tiles = texture("ceiling", "#b7b3ad");
   tiles.repeat.set(WIDTH / 4.8, LENGTH / 4.8);
   scene.add(
-    new Mesh(footprint(false).translate(0, CEILING, 0), new MeshBasicMaterial({ map: tiles, toneMapped: false })),
+    new Mesh(
+      footprint(false).translate(0, CEILING, 0),
+      new MeshBasicMaterial({ map: tiles, color: "#c5c4c1", toneMapped: false }),
+    ),
   );
   for (let z = -8.4; z < 17; z += 1.8)
     lights.push(new PlaneGeometry(0.28, 0.28).rotateX(Math.PI / 2).translate(-9.04, 3.085, z));
+  for (const z of [-10.4, -5.6]) {
+    box(white, 0.84, 0.04, 0.84, 7.7, CEILING - 0.02, z);
+    trim.push(new PlaneGeometry(0.65, 0.65).rotateX(Math.PI / 2).translate(7.7, CEILING - 0.041, z));
+  }
   for (const c of islands) {
     trim.push(new RingGeometry(2.92, 3.1, 64).rotateX(Math.PI / 2).translate(c.x, 3.06, c.z));
     for (let i = 0; i < 10; i++) {
       const a = (i * Math.PI) / 5;
       trim.push(
-        new PlaneGeometry(2.4, 0.16)
+        new PlaneGeometry(2.42, 0.2)
           .rotateX(Math.PI / 2)
           .translate(1.71, 3.055, 0)
           .rotateY(a)
           .translate(c.x, 0, c.z),
       );
     }
-    for (const r of [0.37, 0.49])
-      lights.push(new RingGeometry(r - 0.045, r, 40).rotateX(Math.PI / 2).translate(c.x, 2.39 + r * 0.8, c.z));
+    for (const r of [0.37, 0.49]) {
+      const y = 2.39 + r * 0.8;
+      lights.push(
+        new RingGeometry(r - 0.045, r, 40).rotateX(Math.PI / 2).translate(c.x, y, c.z),
+        new CylinderGeometry(r, r, 0.055, 40, 1, true).translate(c.x, y + 0.0275, c.z),
+      );
+    }
   }
   for (const { x, z, yaw, width } of windows) {
     const internal = Math.abs(x) < X && Math.abs(z) < Z;
@@ -341,37 +376,42 @@ export function buildRoom(
       );
     pane(steel, width, 1.12, 0, 0.072);
     pane(dark, width - 0.1, 1, 0, 0.08);
+    if (!internal) {
+      pane(steel, 0.05, 1, 0, 0.095);
+      for (const sign of [-1, 1])
+        face(steel, width, 0.045, x + 0.096 * Math.sin(yaw), 2 + sign * 0.42, z + 0.096 * Math.cos(yaw), yaw);
+    }
     const count = internal ? 2 : 16;
     for (let i = 1; i < count; i++)
       pane(white, i % 4 === 0 || internal ? 0.043 : 0.013, 1, width * (i / count - 0.5), 0.09);
   }
   const entrance = (list: BufferGeometry[], w: number, h: number, y: number, z: number, inset: number) =>
-    face(list, w, h, X - inset, y, door.z + z, -Math.PI / 2);
+    face(list, w, h, door.x - inset, y, door.z + z, -Math.PI / 2);
   entrance(wood, 1.64, 2.23, 1.115, 0, 0.025);
   // Frame the glazed leaf and fixed sidelight separately.
-  for (const z of [-0.79, 0.79]) box(wood, 0.095, 2.23, 0.06, X - 0.075, 1.115, door.z + z);
-  box(wood, 0.095, 0.07, 1.52, X - 0.075, 2.195, door.z);
+  for (const z of [-0.79, 0.79]) box(wood, 0.095, 2.23, 0.06, door.x - 0.075, 1.115, door.z + z);
+  box(wood, 0.095, 0.07, 1.52, door.x - 0.075, 2.195, door.z);
   for (const z of [-0.29, 0.49]) {
     const w = z < 0 ? 0.89 : 0.48;
     entrance(trim, w, 2.02, 1.1, z, 0.035);
     entrance(steel, w - 0.05, 1.85, 1.08, z, 0.038);
-    entrance(dark, w - 0.12, 1.71, 1.1, z, 0.041);
+    entrance(trim, w - 0.12, 1.71, 1.1, z, 0.041);
     entrance(steel, w, 0.07, 1, z, 0.045);
   }
   entrance(white, 0.31, 0.45, 1.48, -0.29, 0.05);
-  box(trim, 0.07, 0.32, 0.03, X - 0.09, 1.03, door.z + 0.18);
+  box(trim, 0.07, 0.32, 0.03, door.x - 0.09, 1.03, door.z + 0.18);
   scene.add(
     new Mesh(
-      new PlaneGeometry(0.47, 0.176).rotateY(-Math.PI / 2).translate(X - 0.13, 2.43, door.z),
+      new PlaneGeometry(0.51, 0.25).rotateY(-Math.PI / 2).translate(door.x - 0.13, 2.43, door.z),
       new MeshBasicMaterial({ map: exitTexture(), toneMapped: false }),
     ),
   );
   // Beside the exit: the notice board, a banded wall panel and the sign on the pier.
-  face(wood, 0.9, 0.62, 8.9, 1.6, 10.37, Math.PI);
-  for (let i = 0; i < 3; i++) face(white, 0.19, 0.27, 8.62 + i * 0.28, 1.6, 10.36, Math.PI);
-  face(wood, 0.62, 2.23, 7.7, 1.115, 10.37, Math.PI);
-  for (const y of bands) face(trim, 0.62, 0.045, 7.7, y, 10.36, Math.PI);
-  face(trim, 0.32, 0.46, X - 0.545, 1.62, 7.75, -Math.PI / 2);
+  face(wood, 0.9, 0.62, door.x - 1, 1.6, 10.37, Math.PI);
+  for (let i = 0; i < 3; i++) face(white, 0.19, 0.27, door.x - 1.28 + i * 0.28, 1.6, 10.36, Math.PI);
+  face(wood, 0.62, 2.23, door.x - 2.2, 1.115, 10.37, Math.PI);
+  for (const y of bands) face(trim, 0.62, 0.045, door.x - 2.2, y, 10.36, Math.PI);
+  face(trim, 0.36, 0.49, exitPier.x - 0.275, 1.62, exitPier.z, -Math.PI / 2);
   for (const { z, w } of vents) {
     box(wood, DEPTH, CEILING, w, divider, CEILING / 2, z);
     block(divider, z, DEPTH, w);
@@ -405,11 +445,11 @@ export function buildRoom(
       part(new PlaneGeometry(0.4, 0.29).translate(0, 0.704, 0.2), fabric);
     }
   }
-  function pedestal(x: number, z: number) {
+  function pedestal(x: number, z: number, top = 0.7) {
     contacts.push(new Vector3(x, 0, z));
     trim.push(
       new CylinderGeometry(0.29, 0.31, 0.044, 20).translate(x, 0.022, z),
-      new CylinderGeometry(0.13, 0.13, 0.656, 16).translate(x, 0.372, z),
+      new CylinderGeometry(0.13, 0.13, top - 0.044, 16).translate(x, (top + 0.044) / 2, z),
     );
   }
   for (const { x, z } of islands) {
@@ -420,7 +460,7 @@ export function buildRoom(
   for (const { x, z, w, d, oval } of study) {
     if (oval) tables.push(new CylinderGeometry(1, 1, 0.05, 48).scale(w / 2, 1, d / 2).translate(x, 0.725, z));
     else box(trim, w, 0.04, d, x, 0.73, z);
-    for (const sign of [-1, 1]) pedestal(x + (sign * w) / 4, z);
+    for (const sign of [-1, 1]) pedestal(x + (sign * w) / 4, z, oval ? 0.7 : 0.71);
     block(x, z, w, d + 0.96);
   }
   function monitor(x: number, z: number, yaw: number) {
@@ -430,18 +470,22 @@ export function buildRoom(
   }
   for (const { x, z, yaw, pc } of carrels) {
     const side = Math.cos(yaw);
-    box(trim, 1.04, 0.04, 0.76, x, 0.73, z);
+    box(trim, pc ? carrelWidth : 1.016, 0.04, 0.74, x, 0.73, z + side * 0.01);
     // The computers share an open bench: legs below the counter, posts up to one book shelf.
     const low = pc ? 0.71 : 1.34;
-    box(wood, 1.04, low + 0.03, 0.04, x, (low + 0.03) / 2, z - side * 0.38);
-    box(wood, 1.04, 0.035, 0.36, x, 1.3, z - side * 0.2);
+    box(wood, 1.016, low, 0.04, x, low / 2, z - side * 0.38);
+    box(wood, 1.016, 0.04, 0.34, x, 1.3, z - side * 0.19);
     for (const s of [-1, 1]) {
       box(wood, 0.024, low, 0.76, x + s * 0.52, low / 2, z);
-      if (pc) box(wood, 0.024, 0.57, 0.36, x + s * 0.52, 1.035, z - side * 0.2);
+      if (pc) box(wood, 0.024, 0.66, 0.36, x + s * 0.52, 1.08, z - side * 0.2);
     }
     if (pc) monitor(x, z - side * 0.11, yaw);
-    else for (const y of bands) box(trim, 1, 0.045, 0.012, x, y, z - side * 0.405);
-    block(x, z + side * 0.22, 1.04, 1.22);
+    else
+      for (const sign of [-1, 1]) {
+        if (carrels.some((c) => c.z === z && Math.abs(c.x - x - sign * carrelWidth) < 0.001)) continue;
+        for (const y of bands) box(trim, 0.006, 0.045, 0.76, x + sign * 0.535, y, z);
+      }
+    block(x, z + side * 0.22, carrelWidth, 1.22);
   }
   {
     const { x, z } = reception;
@@ -450,14 +494,21 @@ export function buildRoom(
       arcSlab(x, z, 0.46, 0.5, 0.12, Math.PI - 0.12, 0, 1.12),
     );
     for (const y of bands) trim.push(arcSlab(x, z, 0.453, 0.46, 0.12, Math.PI - 0.12, y, 0.045));
-    box(wood, 2.46, 1.12, 0.055, x, 0.56, z);
-    for (const y of bands) box(trim, 2.46, 0.045, 0.01, x, y, z - 0.03);
+    // Bowed public face, with a raised transaction ledge around the pier.
+    const front = (ra: number, rb: number, y: number, h: number) =>
+      arcSlab(x, z + 1.45, ra, rb, -Math.PI / 2 - 0.85, -Math.PI / 2 + 0.85, y, h);
+    wood.push(front(1.85, 1.91, 0, 1.12), front(1.77, 1.96, 1.12, 0.035));
+    for (const y of [0.22, 0.36, 0.5, 0.82, 0.96]) trim.push(front(1.91, 1.916, y, 0.045));
+    for (const s of [-1, 1]) box(wood, 0.035, 0.71, 0.46, x + s * 1.04, 0.355, z + 0.39);
     monitor(x + 0.52, z + 0.65, 0.15);
-    block(x, z + 0.66, 2.48, 1.58);
+    block(x, z + 0.39, 2.96, 1.74);
   }
   box(dark, 0.78, 1.05, 0.72, copier.x, 0.525, copier.z);
   box(trim, 0.75, 0.12, 0.7, copier.x, 1.11, copier.z);
   box(dark, 0.56, 0.15, 0.52, copier.x, 1.245, copier.z);
+  for (const y of [0.25, 0.5, 0.75]) box(trim, 0.012, 0.018, 0.54, copier.x - 0.395, y, copier.z);
+  box(dark, 0.12, 0.07, 0.31, copier.x - 0.43, 1.1, copier.z);
+  box(trim, 0.08, 0.005, 0.23, copier.x - 0.43, 1.1375, copier.z);
   block(copier.x, copier.z, 0.78, 0.72);
   const woodMap = texture("maple", "#b99772");
   woodMap.repeat.set(2, 1);

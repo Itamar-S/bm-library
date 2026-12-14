@@ -74,6 +74,8 @@ body {
   position: fixed;
   z-index: 3;
   min-width: 210px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 12px 14px;
   border-radius: 14px;
   background: var(--surface);
@@ -92,11 +94,6 @@ body {
 
 .col-tip strong {
   color: var(--gold);
-}
-
-.col-tip .icon-btn {
-  width: 32px;
-  height: 32px;
 }
 
 .col-tip .icon-btn svg {
@@ -131,12 +128,14 @@ body {
 .nav {
   position: fixed;
   z-index: 2;
-  inset-block-start: 16px;
-  inset-inline-end: 16px;
+  top: max(16px, env(safe-area-inset-top));
+  left: max(16px, env(safe-area-inset-left));
+  right: calc(var(--free-r, 0px) + 16px);
+  bottom: calc(var(--free-b, 0px) + max(16px, env(safe-area-inset-bottom)));
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 10px;
+  flex-direction: row-reverse;
+  align-items: flex-start;
+  gap: 8px;
   pointer-events: none; /* only the buttons take the pointer: the map stays draggable between them */
   animation: nav-in 0.6s var(--ease) 0.4s both;
 }
@@ -155,7 +154,8 @@ body {
 
 .nav-mode,
 .nav-where,
-.nav-zoom {
+.nav-reset,
+.nav-tools {
   border-radius: 14px;
   background: var(--surface);
   border: 1px solid var(--line);
@@ -221,18 +221,51 @@ body {
   color: var(--gold);
 }
 
-.nav-zoom {
-  display: grid;
+.nav-tools {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
   padding: 3px;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
-
-.nav-zoom button {
-  width: 44px;
+.nav-tools > div {
+  display: flex;
+  align-items: center;
+  direction: ltr;
+}
+.nav-pan,
+.nav-orbit {
+  border-right: 1px solid var(--line-strong);
+}
+.nav-tools span {
+  padding-inline: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--gold);
+}
+.nav-tools button,
+.nav button.nav-reset {
+  min-width: 44px;
   height: 44px;
 }
-
-.nav-zoom button:hover {
+.nav-tools button:hover,
+.nav-reset:hover {
   background: var(--raise-hover);
+}
+.nav-tools button:active {
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+.nav button.nav-switch,
+.nav[data-mode="overview"] .nav-orbit,
+.nav[data-tool="pan"] .to-pan,
+.nav[data-tool="orbit"] .to-orbit {
+  display: none;
 }
 
 .nav svg {
@@ -241,6 +274,9 @@ body {
 }
 
 .nav-hint {
+  position: absolute;
+  top: 52px;
+  left: 0;
   margin: 0;
   padding: 7px 12px;
   border-radius: 10px;
@@ -271,6 +307,8 @@ body {
   top: calc((100dvh - var(--free-b, 0px)) / 2);
   translate: -50% -50%;
   width: min(340px, calc(100vw - var(--free-r, 0px) - 28px));
+  max-height: calc(100dvh - var(--free-b, 0px) - 28px);
+  overflow-y: auto;
   padding: 20px;
   border-radius: 22px;
   background: var(--surface);
@@ -349,35 +387,19 @@ body {
   scale: 0.97;
 }
 
-.for-touch {
-  display: none;
+body:has(.guide:not([hidden])) :is(.nav-hint, .nav-tools) {
+  visibility: hidden;
 }
 
-@media (pointer: coarse) {
-  .for-touch {
-    display: inline;
-  }
-
-  .for-mouse {
-    display: none;
-  }
-
-  /* fingers need room */
-  .modes button,
-  .ghost-link {
-    min-height: 44px;
-  }
-
-  .ghost-link {
-    display: inline-flex;
-    align-items: center;
-  }
-
-  .detail-bar .icon-btn,
-  .col-tip .icon-btn {
-    width: 44px;
-    height: 44px;
-  }
+.modes button,
+.ghost-link,
+button.link {
+  min-width: 44px;
+  min-height: 44px;
+}
+.ghost-link {
+  display: inline-flex;
+  align-items: center;
 }
 
 /* ---------------------------------------------------------------- panel */
@@ -389,8 +411,9 @@ body {
 .panel {
   position: fixed;
   z-index: 4;
-  inset-block: 16px;
-  inset-inline-start: 16px;
+  top: max(16px, env(safe-area-inset-top));
+  bottom: max(16px, env(safe-area-inset-bottom));
+  right: max(16px, env(safe-area-inset-right));
   width: var(--panel-w);
   display: flex;
   flex-direction: column;
@@ -795,8 +818,8 @@ body {
 }
 
 .icon-btn {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
   border-radius: 12px;
@@ -1120,6 +1143,48 @@ body {
 
 /* ---------------------------------------------------------------- phones: bottom sheet */
 
+@media (max-width: 1090px) {
+  :root {
+    --panel-w: 360px;
+  }
+  .nav[data-mode="explore"] button.nav-switch {
+    display: grid;
+  }
+  .nav[data-tool="pan"] .nav-orbit,
+  .nav[data-tool="orbit"] .nav-pan,
+  .nav-tools > div span,
+  .nav-hint {
+    display: none;
+  }
+  .nav-switch {
+    background: var(--gold-soft);
+  }
+  .nav-where {
+    padding-inline: 8px;
+  }
+  .modes button {
+    padding-inline: 10px;
+  }
+}
+
+@media (max-height: 520px) {
+  .panel-head {
+    padding-block: 4px;
+  }
+  .modes {
+    padding-block: 6px;
+  }
+  body:has(.guide:not([hidden])) .nav {
+    visibility: hidden;
+  }
+}
+
+@media (max-width: 760px), (max-height: 520px) {
+  .panel:has(.detail:not([hidden])) :is(.panel-head, .search, .modes) {
+    display: none;
+  }
+}
+
 @media (max-width: 760px) {
   .panel {
     inset: auto 0 0 0;
@@ -1136,7 +1201,7 @@ body {
   .grabber {
     display: grid;
     place-items: center;
-    height: 22px;
+    height: 44px;
     touch-action: none;
     cursor: grab;
   }
@@ -1172,14 +1237,20 @@ body {
   }
 
   .nav {
-    inset-block-start: max(10px, env(safe-area-inset-top));
-    inset-inline-end: 10px;
+    top: max(10px, env(safe-area-inset-top));
+    left: max(10px, env(safe-area-inset-left));
+    right: max(10px, env(safe-area-inset-right));
+    bottom: calc(var(--free-b, 0px) + 8px);
+  }
+  body:has(.panel[data-sheet="full"]) :is(.nav, .guide) {
+    display: none;
   }
 
   /* between the mode button and the sheet */
   .guide {
     --top: calc(max(10px, env(safe-area-inset-top)) + 54px);
     top: calc(var(--top) + (100dvh - var(--free-b, 0px) - var(--top)) / 2);
+    max-height: calc(100dvh - var(--free-b, 0px) - var(--top) - 12px);
     padding: 16px;
   }
 

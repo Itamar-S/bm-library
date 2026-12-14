@@ -9,6 +9,7 @@ import {
   outline,
   piers,
   carrels,
+  carrelWidth,
   chairs,
   study,
   vents,
@@ -57,7 +58,7 @@ export function floorPlan(shelvesFor: (id: string) => number) {
   for (const { x, z, w, d, oval } of study)
     plan.push(oval ? `<ellipse cx="${x}" cy="${z}" rx="${w / 2}" ry="${d / 2}"/>` : rect(x, z, w, d));
   for (const { x, z, pc } of carrels) {
-    plan.push(rect(x, z, 1.04, 0.76));
+    plan.push(rect(x, z, carrelWidth, 0.8));
     if (pc) plan.push(rect(x, z + 0.1, 0.55, 0.12));
   }
   for (const { x, z } of islands) {
@@ -66,12 +67,13 @@ export function floorPlan(shelvesFor: (id: string) => number) {
   }
   plan.push(
     rect(copier.x, copier.z, 0.78, 0.72),
+    sector(reception.x, reception.z + 1.45, 1.865, 0.19, -Math.PI / 2, 0.85),
     sector(reception.x, reception.z, 0.85, 0.78, Math.PI / 2, Math.PI / 2 - 0.12),
   );
   plan.push('</g><g fill="#45545c" font-size=".58">');
   for (const { name, x, z } of areas) plan.push(label(x, z, name));
   plan.push(
-    label(entrance.x - 2, entrance.z, "כניסה"),
+    label(entrance.x - 2.4, entrance.z, "כניסה"),
     `<path fill="#ac6b10" d="M${entrance.x + 0.4} ${entrance.z - 0.09}h-1v-.18l-.4 .27 .4 .27v-.18h1Z"/>`,
   );
   plan.push('</g><g fill="#cfcac0" stroke="#fffdf8" stroke-width=".046">');

@@ -14,13 +14,18 @@ export function buildBooks(scene: Scene, columns: Column[], aniso: number) {
   const rand = rng(42);
   const matrices: Matrix4[] = [];
   const bindings: number[] = [];
+  const openBacks: Matrix4[] = [];
   const book = new Object3D();
   for (const col of columns) {
     const { center, arc, angle, gap, width } = col;
+    const open = /^[h-s]/.test(col.id);
     // Space volumes by the shortest radius, so even their inside corners clear.
     const radius = arc ? arc.r - DEPTH / 2 : 1;
     const span = (width - 2 * BOARD - 0.012) * (arc ? radius / arc.r : 1);
     for (let k = 0; k < col.shelves; k++) {
+      // Several lower decks in the steel aisles are empty.
+      if (col.steel && k < 2 && rand() < 0.19) continue;
+      if ((col.id === "r5" || col.id === "r6") && k < 4) continue;
       const base = col.base + k * gap + BOARD;
       let x = -span / 2 + 0.01 * rand();
       const end = x + span * (rand() < 0.065 ? 0.42 : 0.83 + rand() * 0.155);
@@ -29,7 +34,7 @@ export function buildBooks(scene: Scene, columns: Column[], aniso: number) {
         const t = Math.min(end - x, 0.024 + rand() * 0.036);
         const h = Math.min(gap - BOARD - 0.018, 0.19 + rand() * 0.14);
         const depth = 0.16 + rand() * 0.09;
-        const z = col.depth / 2 - depth / 2 - 0.021 - rand() * 0.048;
+        const z = col.depth / 2 - depth / 2 - 0.021 - rand() * 0.038;
         const binding = Math.floor(rand() * BINDINGS);
         for (let j = 0; j < count && x + t <= end + 1e-9; j++) {
           // Reserve the full tilted footprint so adjacent volumes never overlap.
@@ -54,6 +59,7 @@ export function buildBooks(scene: Scene, columns: Column[], aniso: number) {
           book.updateMatrix();
           matrices.push(book.matrix.clone());
           bindings.push(binding);
+          if (open) openBacks.push(matrices.at(-1)!);
           x += t + extra + 0.0015;
         }
       }
@@ -82,9 +88,16 @@ export function buildBooks(scene: Scene, columns: Column[], aniso: number) {
     g.clearGroups();
     return g;
   };
-  const geo = faces([0, 1, 2, 4]); // no back (against the case) or bottom (on the shelf)
+  // Page edges are visible from the opposite aisle through the open steel frames.
+  const pages = new InstancedMesh(faces([5]), new MeshStandardMaterial({ color: "#d4c7ab" }), openBacks.length);
+  openBacks.forEach((matrix, i) => pages.setMatrixAt(i, matrix));
+  scene.add(pages);
+  const geo = faces([0, 1, 2, 4]);
   box.dispose();
   const mat = new MeshStandardMaterial({ map: spineTexture(aniso), roughness: 0.78, metalness: 0.02 });
+  // Bias grazing book faces by half a pixel so they cannot bleed through aisle walls.
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = 0.5;
   // Keep titles on the spine, paper on top and plain leather on the sides.
   const uv = geo.getAttribute("uv");
   for (let i = 0; i < uv.count; i++) {

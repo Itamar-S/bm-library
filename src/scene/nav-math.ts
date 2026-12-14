@@ -18,10 +18,15 @@ export function smoothstep(a: number, b: number, x: number) {
 
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
-/**
- * Zoom factor of one wheel event (below 1 zooms in). A mouse notch, a trackpad swipe and a trackpad
- * pinch (ctrl + tiny deltas) all cover the same ground; one event never jumps more than two notches.
- */
+/** Browsers report both devices as wheels. Keep a fast swipe panning through its larger samples. */
+export function wheelInput(dx: number, dy: number, mode: number, ctrl: boolean, swiping = false) {
+  if (ctrl) return "pinch";
+  if (mode !== 0) return "wheel";
+  if (dx || Math.abs(dy) < 80 || (swiping && dy % 100 && dy % 120)) return "pan";
+  return "wheel";
+}
+
+/** Zoom factor for a wheel notch or trackpad pinch, capped at about two notches. */
 export function wheelFactor(deltaY: number, deltaMode: number, ctrlKey: boolean, pageHeight = 800) {
   let px = deltaMode === 1 ? deltaY * 33 : deltaMode === 2 ? deltaY * pageHeight : deltaY;
   if (ctrlKey) px *= 6;

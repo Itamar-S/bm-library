@@ -1,6 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { Vector3 } from "three";
-import { doors, wallRuns, windows, layout, inside, DEPTH, RADIUS, TOP, type Column } from "./room";
+import {
+  carrels,
+  carrelWidth,
+  chairs,
+  copier,
+  entrance,
+  piers,
+  reception,
+  study,
+  doors,
+  wallRuns,
+  windows,
+  layout,
+  inside,
+  DEPTH,
+  RADIUS,
+  TOP,
+  type Column,
+} from "./room";
 import { floorPlan } from "../plan";
 import legacy from "../../../public/data/library_map.svg?raw";
 import { shelfCount } from "../../lib/shelves";
@@ -53,6 +71,40 @@ describe("library joinery", () => {
         const { x, z } = c.center.clone().addScaledVector(c.front, reach);
         expect(inside(x, z), c.id).toBe(true);
       }
+  });
+  it("keeps all four corners of each straight bay inside the walls", () => {
+    for (const c of straight)
+      for (const side of [-1, 1])
+        for (const face of [-1, 1]) {
+          const corner = c.center
+            .clone()
+            .addScaledVector(axes(c)[1]!, (side * c.width) / 2)
+            .addScaledVector(c.front, (face * c.depth) / 2);
+          expect(inside(corner.x, corner.z), c.id).toBe(true);
+        }
+  });
+  it("keeps furniture and piers clear of the bookcases", () => {
+    const furniture = [
+      ...study,
+      ...carrels.map((c) => ({ ...c, w: carrelWidth, d: 0.8 })),
+      ...piers.map((p) => ({ ...p, w: 0.54, d: 0.54 })),
+      ...chairs.map((c) => ({ ...c, w: 0.6, d: 0.6 })),
+      { ...copier, w: 0.78, d: 0.72 },
+      { x: reception.x, z: reception.z + 0.39, w: 2.96, d: 1.74 },
+    ];
+    for (const { x, z, w, d } of furniture)
+      for (const c of columns) {
+        const delta = new Vector3(x, 0, z).sub(c.center);
+        const apart = [...axes(c), new Vector3(1, 0, 0), new Vector3(0, 0, 1)].some(
+          (axis) => Math.abs(delta.dot(axis)) >= extent(c, axis) + (w * Math.abs(axis.x) + d * Math.abs(axis.z)) / 2,
+        );
+        expect(apart, c.id + " near " + x + ", " + z).toBe(true);
+      }
+  });
+  it("recesses the entrance while preserving the passage to reception", () => {
+    expect(inside(entrance.x + 0.1, entrance.z)).toBe(false);
+    expect(inside(entrance.x + 0.1, 6)).toBe(true);
+    for (let x = reception.x + 1.6; x < entrance.x; x += 0.1) expect(inside(x, entrance.z)).toBe(true);
   });
   it("keeps straight bays disjoint including both faces and angled corners", () => {
     for (const [i, a] of straight.entries())

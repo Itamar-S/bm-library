@@ -98,7 +98,7 @@ export function spineTexture(anisotropy: number): Texture {
 
 export function exitTexture() {
   const [c, ctx] = canvas(256, 96);
-  ctx.fillStyle = "#0289c2";
+  ctx.fillStyle = "#008b54";
   ctx.fillRect(0, 0, c.width, c.height);
   ctx.fillStyle = "#f2ffff";
   ctx.font = "bold 74px sans-serif";

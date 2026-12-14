@@ -322,13 +322,29 @@ function toast(text: string) {
 
 // ------------------------------------------------------------------ map controls
 
-const coarse = matchMedia("(pointer: coarse)").matches;
-const HINTS: Record<NavMode, string> = {
-  overview: coarse
-    ? "גררו להזזה, צבטו לזום, הקישו על ארון כדי להיכנס"
-    : "גררו להזזה, גלגלו לזום, לחצו על ארון כדי להיכנס",
-  explore: coarse ? "גררו לסיבוב, שתי אצבעות להזזה, צבטו לזום" : "גררו לסיבוב, לחצן ימני להזזה, גלגלו לזום",
-};
+type Input = "touch" | "trackpad" | "mouse";
+let device: Input = matchMedia("(pointer: fine)").matches ? "trackpad" : "touch";
+
+function updateHints(mode: NavMode) {
+  const mouse = device === "mouse";
+  const pan = mouse ? "גררו בלחצן ימני להזזה" : "החליקו בשתי אצבעות להזזה";
+  const zoom = mouse ? "גלגלו לזום" : "צבטו לזום";
+  $("guideMove").textContent =
+    device === "trackpad" ? "במשטח המגע, החליקו בשתי אצבעות להזזה וצבטו לזום" : "גררו את המפה להזזה, " + zoom;
+  $("guideZoom").textContent =
+    device === "touch"
+      ? "בסיור גררו לסיבוב והחליקו בשתי אצבעות להזזה"
+      : "בסיור לחצו וגררו לסיבוב, או גררו עם Shift להזזה";
+  navHint.textContent =
+    mode === "overview" ? pan + ", " + zoom + ", לחצו על ארון כדי להיכנס" : "גררו לסיבוב, " + pan + ", " + zoom;
+}
+
+$("scene").addEventListener("mapinput", (ev) => {
+  const next = (ev as CustomEvent).detail === "wheel" ? "mouse" : "trackpad";
+  if (device === next) return;
+  device = next;
+  updateHints(scene!.mode);
+});
 
 /** Map keys work while nothing else has the keyboard: the page itself or the map's own buttons. */
 const mapHasKeys = () => {
@@ -346,11 +362,13 @@ const toggleMode = () => (scene?.mode === "explore" ? scene.overview() : scene?.
 
 let hintTimer = 0;
 function showMode(mode: NavMode) {
+  colTip.hidden = true;
   nav.dataset.mode = mode;
   const [text, tip] = MODE_BUTTON[mode];
   $("navModeText").textContent = text;
   navMode.title = tip;
-  navHint.textContent = HINTS[mode];
+  nav.dataset.tool = mode === "overview" ? "pan" : "orbit";
+  updateHints(mode);
   navHint.classList.add("is-on");
   clearTimeout(hintTimer);
   hintTimer = window.setTimeout(() => navHint.classList.remove("is-on"), 4500);
@@ -362,11 +380,50 @@ function showWhere(col: { id: string } | null) {
   if (col) navWhere.innerHTML = `אתם ליד ${placeHtml(col.id)}`;
 }
 
+// A quick click steps once. Holding uses the same continuous motion as the keyboard.
+let holdTimer = 0;
+let repeating = false;
+let heldKey = "";
+function releaseButton() {
+  clearTimeout(holdTimer);
+  if (heldKey) scene?.key(heldKey, false);
+  heldKey = "";
+}
+
+nav.addEventListener("pointerdown", (ev) => {
+  const button = (ev.target as Element).closest<HTMLButtonElement>("[data-key]");
+  const key = button?.dataset.key;
+  if (!button || !key || ev.button !== 0 || !ev.isPrimary) return;
+  button.setPointerCapture(ev.pointerId);
+  releaseButton();
+  repeating = false;
+  holdTimer = window.setTimeout(() => {
+    repeating = true;
+    heldKey = key;
+    scene?.key(key, true);
+  }, 180);
+});
+nav.addEventListener("lostpointercapture", (ev) => {
+  if (ev.isPrimary) releaseButton();
+});
+addEventListener("blur", releaseButton);
+
 nav.addEventListener("click", (ev) => {
-  const action = (ev.target as Element).closest<HTMLElement>("[data-nav]")?.dataset.nav;
+  const button = (ev.target as Element).closest<HTMLButtonElement>("button");
+  if (!button) return;
+  const { nav: action, key } = button.dataset;
   if (action === "mode") toggleMode();
-  else if (action === "in") scene?.zoom(0.6);
-  else if (action === "out") scene?.zoom(1 / 0.6);
+  else if (action === "reset") scene?.overview();
+  else if (action === "switch") nav.dataset.tool = nav.dataset.tool === "pan" ? "orbit" : "pan";
+  else if (key && (!ev.detail || !repeating)) {
+    if (key === "Equal" || key === "Minus") scene?.zoom(key === "Equal" ? 0.6 : 1 / 0.6);
+    else {
+      releaseButton();
+      heldKey = key;
+      scene?.key(key, true);
+      holdTimer = window.setTimeout(releaseButton, 140);
+    }
+  }
 });
 
 // ------------------------------------------------------------------ first-visit guide
@@ -384,7 +441,7 @@ function guideSeen(set?: true): boolean {
 }
 
 function showGuide() {
-  if (!guideSeen()) guide.hidden = false;
+  if (!guideSeen() && !state.detail) guide.hidden = false;
 }
 
 function closeGuide() {
@@ -397,10 +454,13 @@ function closeGuide() {
 $("guideOk").addEventListener("click", closeGuide);
 // Reaching for the map is as good as "got it"
 $("scene").addEventListener("pointerdown", closeGuide);
+nav.addEventListener("pointerdown", closeGuide);
+$("panel").addEventListener("focusin", closeGuide);
 
 // ------------------------------------------------------------------ 3D + shelves
 
 const sheet = initSheet($("panel"), $("grabber"), (right, bottom) => {
+  colTip.hidden = true;
   scene?.setInsets(right, bottom);
   // the guide centres itself in the canvas left free
   document.documentElement.style.setProperty("--free-r", `${right}px`);
@@ -422,10 +482,14 @@ function showColumnTip(col: { id: string } | null, at: { x: number; y: number })
     <button type="button" class="icon-btn" data-close aria-label="סגירה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button></div>
     <ul>${rows}</ul>`;
   colTip.hidden = false;
-  // Above the tap point, kept inside the screen
+  // Keep the list and its close button between the mode row and the movement controls.
+  const bounds = nav.getBoundingClientRect();
+  const top = bounds.top + 52;
+  const bottom = bounds.bottom - 60;
+  colTip.style.maxHeight = `${bottom - top}px`;
   const { offsetWidth: w, offsetHeight: h } = colTip;
-  colTip.style.left = `${Math.max(12, Math.min(at.x - w / 2, innerWidth - w - 12))}px`;
-  colTip.style.top = `${Math.max(12, at.y - h - 12)}px`;
+  colTip.style.left = `${Math.max(bounds.left, Math.min(at.x - w / 2, bounds.right - w))}px`;
+  colTip.style.top = `${Math.max(top, Math.min(at.y - h - 12, bottom - h))}px`;
 }
 
 colTip.addEventListener("click", (ev) => {

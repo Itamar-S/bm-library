@@ -77,7 +77,7 @@ export function layout(shelvesFor: (id: string) => number) {
   });
   for (let i = 0; i < 15; i++)
     add("b" + (i + 1), -9.71, -5.8 + (i + (i >= 11 ? 1 : 0)) * 1.44, 1.44, Math.PI / 2, 2.15);
-  for (let i = 0; i < 5; i++) add("c" + (i + 1), -9.02 + i * 0.93, 17.21, 0.93, Math.PI, 2.15);
+  for (let i = 0; i < 5; i++) add("c" + (i + 1), -9.07 + i * 0.93, 17.21, 0.93, Math.PI, 2.15);
   // Three full-height vent panels and two open cross aisles interrupt the long run.
   [9.15, 8.15, 5.65, 4.65, 1.95, 0.95, -0.05, -2.55, -3.55, -4.55, -9.55, -13.15].forEach((z, i) =>
     add("a" + (i + 1), divider, z, 1, Math.PI / 2, builtIn),
@@ -120,7 +120,7 @@ export function layout(shelvesFor: (id: string) => number) {
 const X = WIDTH / 2,
   Z = LENGTH / 2,
   east = Math.PI / 2;
-export const entrance = { x: X, z: 9.05, width: 1.64, yaw: -east };
+export const entrance = { x: 7.45, z: 9.05, width: 1.64, yaw: -east };
 export const doors = [
   { ...entrance, hinge: -1, glass: true },
   { x: -4.12, z: 13.23, width: 0.92, yaw: Math.PI, hinge: 1, glass: false },
@@ -139,7 +139,9 @@ export const outline = [
   [5.55, -Z],
   [5.55, -14.64],
   [X, -14.64],
-  [X, 10.38],
+  [X, 7.75],
+  [entrance.x, 7.75],
+  [entrance.x, 10.38],
   [3.57, 10.38],
   [1.35, 13.23],
   [divider, 13.23],
@@ -153,14 +155,11 @@ export const outline = [
 // Free-standing partitions, each from one end to the other.
 const partitions = [
   [divider, 12.02, divider, 13.23],
-  [4.2, 7.75, 8.55, 7.75],
-  [4.2, 6.15, 4.2, 7.75],
+  [4.2, 7.75, entrance.x, 7.75],
   ...(
     [
-      [7.65, 9.65],
-      [4.15, 6.15],
-      [-0.55, 2.45],
-      [-5.05, -2.05],
+      [4.15, 9.65],
+      [-5.05, 2.45],
       [-9.57, -9.05],
     ] as const
   ).map(([lo, hi]) => [divider - 0.23, lo, divider - 0.23, hi] as const),
@@ -179,29 +178,49 @@ export const areas = [
   { name: "צילום", x: 6.8, z: 0.45 },
   { name: "מחשבים", x: 6.7, z: 5.68 },
   { name: "קבלה", x: 0.6, z: 6.25 },
-  { name: "מבואה", x: -2.25, z: 10.88 },
+  { name: "מבואה", x: -1.5, z: 10.85 },
 ];
 export const reception = { x: 0.75, z: 7.88 };
 // The last pier stands beside the exit and carries its sign.
-export const piers = [reception, { x: 5.72, z: -2.66 }, { x: X - 0.27, z: 7.75 }];
+export const exitPier = { x: entrance.x - 2.5, z: 8.08 };
+export const piers = [reception, { x: 5.72, z: -2.66 }, exitPier];
 export const copier = { x: 5.75, z: -1.93 };
 export const study = [
   { x: 7.28, z: 3.23, w: 3.6, d: 1.4, oval: true },
   { x: 8.1, z: -11.4, w: 2, d: 0.9, oval: false },
   { x: 8.1, z: -8.3, w: 2, d: 0.9, oval: false },
 ];
+export const carrelWidth = 1.064;
 export const carrels = [
-  ...Array.from({ length: 4 }, (_, i) => ({ x: 4.8 + i * 1.05, z: 7.29, yaw: Math.PI, pc: true })),
-  ...Array.from({ length: 3 }, (_, i) => ({ x: 6.62 + i * 1.05, z: -3.05, yaw: Math.PI, pc: false })),
+  ...Array.from({ length: 4 }, (_, i) => ({
+    x: 4.8 + i * carrelWidth,
+    z: 7.29,
+    yaw: Math.PI,
+    pc: true,
+    rolling: false,
+  })),
+  ...Array.from({ length: 3 }, (_, i) => ({
+    x: 6.62 + i * carrelWidth,
+    z: -3.05,
+    yaw: Math.PI,
+    pc: false,
+    rolling: i === 0,
+  })),
   ...[-2.8, -0.48, 1.84].flatMap((x) =>
-    [-1, 1].map((sign) => ({ x, z: -14.96 + sign * 0.41, yaw: sign === 1 ? 0 : Math.PI, pc: false })),
+    [-1, 1].map((sign) => ({
+      x,
+      z: -14.96 + sign * 0.41,
+      yaw: sign === 1 ? 0 : Math.PI,
+      pc: false,
+      rolling: x === -2.8 && sign === 1,
+    })),
   ),
 ];
 export const chairs = [
   ...islands.flatMap(({ x, z }) =>
     Array.from({ length: 5 }, (_, i) => {
       const yaw = (2 * Math.PI * i) / 5 + 0.32;
-      return { x: x + 1.12 * Math.sin(yaw), z: z + 1.12 * Math.cos(yaw), yaw, rolling: true };
+      return { x: x + 1.23 * Math.sin(yaw), z: z + 1.23 * Math.cos(yaw), yaw, rolling: true };
     }),
   ),
   ...study.flatMap(({ x, z, d, oval }) =>
@@ -214,7 +233,7 @@ export const chairs = [
       })),
     ),
   ),
-  ...carrels.map(({ x, z, yaw }) => ({ x, z: z + 0.74 * Math.cos(yaw), yaw, rolling: false })),
+  ...carrels.map(({ x, z, yaw, rolling }) => ({ x, z: z + 0.74 * Math.cos(yaw), yaw, rolling })),
   ...[-1, 0, 1].map((i) => ({
     x: reception.x + 1.6 * Math.sin(i),
     z: reception.z + 1.6 * Math.cos(i),

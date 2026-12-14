@@ -10,10 +10,32 @@ import {
   sightline,
   tiltBand,
   tiltStep,
+  wheelInput,
   wheelFactor,
   yawStep,
   zoomDistance,
 } from "./nav-math";
+
+describe("wheelInput", () => {
+  it("pans with fine, diagonal and horizontal pixel deltas", () => {
+    for (const [dx, dy] of [
+      [0, 3],
+      [0, -0.5],
+      [4, 112],
+      [-100, 0],
+    ] as const)
+      expect(wheelInput(dx, dy, 0, false)).toBe("pan");
+  });
+  it("keeps accelerated swipes together but recognizes discrete notches", () => {
+    expect(wheelInput(0, 113, 0, false, true)).toBe("pan");
+    for (const dy of [100, -120, 200]) expect(wheelInput(0, dy, 0, false)).toBe("wheel");
+    expect(wheelInput(0, 3, 1, false)).toBe("wheel");
+    expect(wheelInput(0, -1, 2, false)).toBe("wheel");
+  });
+  it("prioritizes pinch even during a swipe", () => {
+    expect(wheelInput(1, -2, 0, true, true)).toBe("pinch");
+  });
+});
 
 describe("wheelFactor", () => {
   it("gives a mouse notch the same travel in pixel and line mode", () => {

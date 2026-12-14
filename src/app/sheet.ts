@@ -9,12 +9,12 @@ export function initSheet(panel: HTMLElement, grabber: HTMLElement, onInsets: (r
 
   const visible = (s: Snap) => {
     const H = panel.offsetHeight;
-    return s === "full" ? H : s === "half" ? Math.min(H, Math.round(innerHeight * 0.48)) : 168;
+    return s === "full" ? H : s === "half" ? Math.min(H, Math.round(innerHeight * 0.48)) : 184;
   };
 
   function reportInsets() {
     if (phone.matches) onInsets(0, snap === "full" ? 0 : visible(snap));
-    else onInsets(panel.offsetWidth + 24, 0);
+    else onInsets(innerWidth - panel.offsetLeft + 8, 0);
   }
 
   function setSnap(s: Snap, animate = true) {
