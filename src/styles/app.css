@@ -1236,3 +1236,9 @@ body {
   box-shadow: none;
   animation: none;
 }
+
+.scene-label-area {
+  font-size: 11px;
+  padding: 4px 7px;
+  color: #ffe2a3;
+}

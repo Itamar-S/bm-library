@@ -8,7 +8,7 @@ import {
   type Scene,
 } from "three";
 import { BINDINGS, rng, spineTexture } from "../textures";
-import { BOARD, DEPTH, type Column } from "./room";
+import { carrels, BOARD, DEPTH, type Column } from "./room";
 
 export function buildBooks(scene: Scene, columns: Column[], aniso: number) {
   const rand = rng(42);
@@ -20,45 +20,58 @@ export function buildBooks(scene: Scene, columns: Column[], aniso: number) {
     // Space volumes by the shortest radius, so even their inside corners clear.
     const radius = arc ? arc.r - DEPTH / 2 : 1;
     const span = (width - 2 * BOARD - 0.012) * (arc ? radius / arc.r : 1);
-    for (let k = 0; k < col.shelves; k++)
-      for (const side of col.double ? [1, -1] : [1]) {
-        const base = col.base + k * gap + BOARD;
-        let x = -span / 2 + 0.01 * rand();
-        const end = x + span * (rand() < 0.065 ? 0.42 : 0.83 + rand() * 0.155);
-        while (end - x > 0.024) {
-          const count = rand() < 0.46 ? 3 + Math.floor(rand() * 7) : 1;
-          const t = Math.min(end - x, 0.024 + rand() * 0.036);
-          const h = Math.min(gap - BOARD - 0.018, 0.19 + rand() * 0.14);
-          const depth = 0.16 + rand() * 0.09;
-          const z = side * (col.depth / 2 - depth / 2 - 0.021 - rand() * 0.048);
-          const binding = Math.floor(rand() * BINDINGS);
-          for (let j = 0; j < count && x + t <= end + 1e-9; j++) {
-            // Reserve the full tilted footprint so adjacent volumes never overlap.
-            const lean = !arc && count === 1 && rand() < 0.2 ? Math.min(0.14, (end - x - t) / h) : 0;
-            const extra = h * Math.sin(lean);
-            const offset = x + (t + extra) / 2;
-            if (arc) {
-              const a = arc.phi + offset / radius;
-              const r = arc.r + arc.face * z;
-              book.position.set(arc.c.x + r * Math.cos(a), base + h / 2, arc.c.z + r * Math.sin(a));
-              book.rotation.y = angle - offset / radius;
-            } else {
-              book.position
-                .set(offset, base + h / 2, z)
-                .applyAxisAngle(book.up, angle)
-                .add(center);
-              book.rotation.y = angle + (side < 0 ? Math.PI : 0);
-            }
-            book.rotation.z = -side * lean;
-            book.position.y += (t * Math.sin(lean) + h * (Math.cos(lean) - 1)) / 2;
-            book.scale.set(t, h, depth);
-            book.updateMatrix();
-            matrices.push(book.matrix.clone());
-            bindings.push(binding);
-            x += t + extra + 0.0015;
+    for (let k = 0; k < col.shelves; k++) {
+      const base = col.base + k * gap + BOARD;
+      let x = -span / 2 + 0.01 * rand();
+      const end = x + span * (rand() < 0.065 ? 0.42 : 0.83 + rand() * 0.155);
+      while (end - x > 0.024) {
+        const count = rand() < 0.46 ? 3 + Math.floor(rand() * 7) : 1;
+        const t = Math.min(end - x, 0.024 + rand() * 0.036);
+        const h = Math.min(gap - BOARD - 0.018, 0.19 + rand() * 0.14);
+        const depth = 0.16 + rand() * 0.09;
+        const z = col.depth / 2 - depth / 2 - 0.021 - rand() * 0.048;
+        const binding = Math.floor(rand() * BINDINGS);
+        for (let j = 0; j < count && x + t <= end + 1e-9; j++) {
+          // Reserve the full tilted footprint so adjacent volumes never overlap.
+          const lean = !arc && count === 1 && rand() < 0.2 ? Math.min(0.14, (end - x - t) / h) : 0;
+          const extra = h * Math.sin(lean);
+          const offset = x + (t + extra) / 2;
+          if (arc) {
+            const a = arc.phi + offset / radius;
+            const r = arc.r + arc.face * z;
+            book.position.set(arc.c.x + r * Math.cos(a), base + h / 2, arc.c.z + r * Math.sin(a));
+            book.rotation.y = angle - offset / radius;
+          } else {
+            book.position
+              .set(offset, base + h / 2, z)
+              .applyAxisAngle(book.up, angle)
+              .add(center);
+            book.rotation.y = angle;
           }
+          book.rotation.z = -lean;
+          book.position.y += (t * Math.sin(lean) + h * (Math.cos(lean) - 1)) / 2;
+          book.scale.set(t, h, depth);
+          book.updateMatrix();
+          matrices.push(book.matrix.clone());
+          bindings.push(binding);
+          x += t + extra + 0.0015;
         }
       }
+    }
+  }
+  // Reference books on the shelf over the computer bench share the atlas, but have no catalogue IDs.
+  for (const { x, z, pc } of carrels) {
+    if (!pc) continue;
+    const count = 8 + Math.floor(rand() * 13);
+    for (let i = 0; i < count; i++) {
+      const height = 0.21 + rand() * 0.1;
+      book.position.set(x - 0.47 + i * 0.045, 1.32 + height / 2, z + 0.19);
+      book.rotation.set(0, Math.PI, 0);
+      book.scale.set(0.044, height, 0.22);
+      book.updateMatrix();
+      matrices.push(book.matrix.clone());
+      bindings.push(Math.floor(rand() * BINDINGS));
+    }
   }
   // Books per 5 m floor cell, so cells off screen are skipped
   const box = new BoxGeometry(1, 1, 1); // faces: +x, -x, +y, -y, +z, -z

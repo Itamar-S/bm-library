@@ -1,6 +1,7 @@
 // Staff tool: click a column on the plan and record what each of its shelves holds.
 // Every save appends rows to Supabase table shelf_submissions; the newest row per shelf wins.
 
+import { floorPlan } from "../scene/plan";
 import { createClient } from "@supabase/supabase-js";
 import { SUPABASE_KEY, SUPABASE_URL } from "../config";
 import { shelfIndex } from "../lib/catalog";
@@ -42,7 +43,7 @@ interface Col {
   disabled: boolean;
 }
 
-/** Columns N1–N3 (English books) are not mapped. */
+/** Columns N1-N3 (English books) are not mapped. */
 const isDisabled = (id: string) => /^n[1-3](_\d+)?$/i.test(id);
 const STATUS_LABELS: Record<string, string> = { empty: "ריק", unindexed: "לא מקוטלג" };
 
@@ -119,6 +120,13 @@ function shelfSourceText(col: Col) {
 
 // ------------------------------------------------------------------ map
 
+const zoom = $("zoomMap");
+zoom.addEventListener("click", () => {
+  const enlarged = mapEl.classList.toggle("enlarged");
+  zoom.setAttribute("aria-pressed", String(enlarged));
+  mapEl.scrollTo({ left: (mapEl.clientWidth - mapEl.scrollWidth) / 2, top: 0 });
+});
+
 function refreshMap() {
   let done = 0,
     total = 0;
@@ -187,7 +195,7 @@ function renderDrawer() {
       <div class="inputs">
         <input class="code-in start" inputmode="decimal" placeholder="התחלה 503.42" dir="ltr" aria-label="מספר מיון בתחילת המדף" />
         <input class="vol-in start-vol" type="number" inputmode="numeric" min="1" placeholder="כרך" aria-label="כרך" />
-        <span class="dash">–</span>
+        <span class="dash">-</span>
         <input class="code-in end" inputmode="decimal" placeholder="סוף 503.89" dir="ltr" aria-label="מספר מיון בסוף המדף" />
         <input class="vol-in end-vol" type="number" inputmode="numeric" min="1" placeholder="כרך" aria-label="כרך" />
       </div>
@@ -389,24 +397,15 @@ $("closeBtn").addEventListener("click", closeDrawer);
 document.addEventListener("keydown", (e) => e.key === "Escape" && !drawer.hidden && closeDrawer());
 
 async function init() {
-  const [svg, cfg] = await Promise.all([
-    fetch(`${import.meta.env.BASE_URL}data/library_map.svg`).then((r) => r.text()),
-    loadShelfConfig().then(
-      (c) => ((configLoaded = true), c),
-      () => null,
-    ),
-  ]);
+  const cfg = await loadShelfConfig().catch(() => null);
+  configLoaded = !!cfg;
   if (cfg) shelfConfig = cfg;
   else {
     const w = $("configWarning");
-    w.textContent = "⚠ shelf_config.json לא נטען, לכן נקבעו 3 מדפים לעמודות D–G ו-5 לשאר.";
+    w.textContent = "⚠ shelf_config.json לא נטען, לכן נקבעו 3 מדפים לעמודות D-G ו-5 לשאר.";
     w.hidden = false;
   }
-  mapEl.innerHTML = svg;
-  const svgEl = mapEl.querySelector("svg")!;
-  svgEl.removeAttribute("width");
-  svgEl.removeAttribute("height");
-
+  mapEl.innerHTML = floorPlan((id) => shelfCount(id, shelfConfig));
   for (const el of mapEl.querySelectorAll("svg [id]")) {
     const id = el.id.trim();
     if (!COLUMN_ID.test(id)) continue;

@@ -109,14 +109,34 @@ body {
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  padding: 20px;
+  padding: 12px;
 }
 
 .map svg {
-  width: min(100%, 520px);
+  stroke: none;
+  width: min(100%, 640px);
+  flex: none;
   height: auto;
-  border-radius: 14px;
-  box-shadow: var(--shadow);
+  /* The floor is not a rectangle: shade its own outline instead of a card. */
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.4));
+}
+
+#zoomMap[aria-pressed="true"] {
+  background: var(--gold-soft);
+  color: var(--gold);
+}
+
+#zoomMap[aria-pressed="true"] .plus,
+.map:not(.enlarged) .bay-ids {
+  display: none;
+}
+
+.map.enlarged {
+  justify-content: flex-start;
+}
+
+.map.enlarged svg {
+  width: 1580px;
 }
 
 .col-node {
@@ -144,7 +164,7 @@ body {
 .col-selected,
 .col-selected * {
   stroke: var(--gold) !important;
-  stroke-width: 4px !important;
+  stroke-width: 0.12 !important;
 }
 
 /* drawer */
@@ -402,6 +422,13 @@ body {
 }
 
 @media (max-width: 760px) {
+  .bar {
+    gap: 6px;
+    padding-inline: 8px;
+  }
+  .meter {
+    width: 32px;
+  }
   .legend {
     display: none;
   }

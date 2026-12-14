@@ -7,6 +7,7 @@ import {
   AdditiveBlending,
   Box3,
   BoxGeometry,
+  ExtrudeGeometry,
   CircleGeometry,
   BufferGeometry,
   CanvasTexture,
@@ -45,11 +46,22 @@ import CameraControls from "camera-controls";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { findPath } from "./geometry";
-import { buildRoom, arcSlab } from "./model/build";
-import { layout, WIDTH, LENGTH, CEILING, BOARD, DEPTH, islands, study, type Column } from "./model/room";
+import { buildRoom, arcSlab, floorShape, footprint } from "./model/build";
+import {
+  layout,
+  inside,
+  WIDTH,
+  LENGTH,
+  CEILING,
+  BOARD,
+  DEPTH,
+  islands,
+  entrance,
+  areas,
+  type Column,
+} from "./model/room";
 import type { Solid } from "./nav-math";
 import { Navigation, type NavMode } from "./navigation";
-import type { Plan } from "./plan";
 import { backdropTexture, roomTextures } from "./textures";
 
 CameraControls.install({
@@ -106,7 +118,6 @@ export class LibraryScene {
 
   constructor(
     private container: HTMLElement,
-    plan: Plan,
     shelvesFor: (col: string) => number,
   ) {
     const coarse = matchMedia("(pointer: coarse)").matches;
@@ -129,13 +140,13 @@ export class LibraryScene {
 
     const bg = new Color("#0e1014");
     this.scene.background = backdropTexture();
-    this.scene.fog = new Fog(bg, 45, 110);
+    this.scene.fog = new Fog(bg, 90, 165);
     const pmrem = new PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     this.scene.environmentIntensity = 0.51;
     pmrem.dispose();
 
-    this.build(plan, shelvesFor, coarse);
+    this.build(shelvesFor, coarse);
     this.scene.add(this.highlight);
     this.buildRowLabels();
     this.nav = new Navigation(
@@ -161,7 +172,7 @@ export class LibraryScene {
 
   // ---------------------------------------------------------------- building
 
-  private build(plan: Plan, shelvesFor: (col: string) => number, coarse: boolean) {
+  private build(shelvesFor: (col: string) => number, coarse: boolean) {
     const aniso = Math.min(coarse ? 4 : 8, this.renderer.capabilities.getMaxAnisotropy());
     const w = WIDTH,
       d = LENGTH;
@@ -183,26 +194,25 @@ export class LibraryScene {
       metalness: 0,
       envMapIntensity: 0.38,
     });
-    const floor = new Mesh(new PlaneGeometry(w, d), floorMat);
-    floor.rotation.x = -Math.PI / 2;
+    const floor = new Mesh(footprint(true), floorMat);
     floor.receiveShadow = true;
     this.scene.add(floor);
     // The model stands on a dark base, like an architect's maquette
     const base = new Mesh(
-      new BoxGeometry(w + 1.2, 0.3, d + 1.2),
+      new ExtrudeGeometry(floorShape(1, 0.6), { depth: 0.3, bevelEnabled: false }).rotateX(Math.PI / 2),
       new MeshStandardMaterial({ color: "#1d2026", roughness: 0.8 }),
     );
-    base.position.y = -0.17; // top 2 cm under the floor: closer z-fights at overview distance
+    base.position.y = -0.02; // top 2 cm under the floor: closer z-fights at overview distance
     base.receiveShadow = true;
     this.scene.add(base);
 
-    const columns = layout(plan, shelvesFor);
+    const columns = layout(shelvesFor);
     for (const col of columns) this.columns.set(col.id, col);
-    const at = new Vector3(w / 2, 0, (plan.entrance - 0.5) * d);
+    const at = new Vector3(entrance.x, 0, entrance.z);
     this.entrance = { at, dir: new Vector3(-1, 0, 0) };
     const contacts: Vector3[] = [];
     this.obstacles = buildRoom(this.scene, columns, aniso, at, texture, contacts);
-    this.tableSpots = [...islands, ...study];
+    this.tableSpots = islands;
     floorMat.aoMap = this.contactShadows(w, d, contacts);
     const el = document.createElement("div");
     el.className = "scene-label scene-label-entry";
@@ -229,7 +239,10 @@ export class LibraryScene {
     const { min, max } = this.floorBox;
     const cols = Math.ceil((max.x - min.x) / CELL);
     const rows = Math.ceil((max.z - min.z) / CELL);
-    const blocked = new Uint8Array(cols * rows);
+    // Nothing outside the cut outline is floor.
+    const blocked = Uint8Array.from({ length: cols * rows }, (_, k) =>
+      inside(min.x + ((k % cols) + 0.5) * CELL, min.z + (Math.floor(k / cols) + 0.5) * CELL) ? 0 : 1,
+    );
     // Mark the cells inside each obstacle's reach, testing only its bounding box
     const mark = (cx: number, cz: number, reach: number, inside: (x: number, z: number) => boolean) => {
       const i0 = Math.max(0, Math.floor((cx - reach - min.x) / CELL));
@@ -427,8 +440,16 @@ export class LibraryScene {
     ];
   }
 
-  /** A letter over each row of cases, for the overview. */
+  /** The plan's area names and a letter over each row of cases, for the overview. */
   private buildRowLabels() {
+    for (const { x, z, name } of areas) {
+      const el = document.createElement("div");
+      el.className = "scene-label scene-label-row scene-label-area";
+      el.textContent = name;
+      const tag = new CSS2DObject(el);
+      tag.position.set(x, 1, z);
+      this.scene.add(tag);
+    }
     const rows = new Map<string, Column[]>();
     for (const col of this.columns.values()) {
       const letter = col.id[0]!;
@@ -537,7 +558,7 @@ export class LibraryScene {
       ];
     } else {
       back = new PlaneGeometry(inner, h - 0.004);
-      back.translate(0, y + h / 2, col.double ? 0.014 : -col.depth / 2 + 0.019).applyMatrix4(m); // clear of the centre panel: no z-fighting
+      back.translate(0, y + h / 2, -col.depth / 2 + 0.019).applyMatrix4(m); // clear of the centre panel: no z-fighting
       const frontZ = col.depth / 2 + 0.008;
       frame = [
         new BoxGeometry(inner + 0.024, 0.024, 0.014).translate(0, y - BOARD / 2, frontZ),

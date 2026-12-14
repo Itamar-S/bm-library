@@ -435,9 +435,8 @@ colTip.addEventListener("click", (ev) => {
 async function startScene() {
   const host = $("scene");
   const note = $("sceneNote");
-  const [mod, svg, cfg] = await Promise.all([
+  const [mod, cfg] = await Promise.all([
     import("../scene/library"),
-    fetch(`${import.meta.env.BASE_URL}data/library_map.svg`).then((r) => r.text()),
     loadShelfConfig().catch(() => FALLBACK_SHELF_CONFIG),
   ]);
   shelfConfig = cfg;
@@ -446,8 +445,7 @@ async function startScene() {
     note.hidden = false;
     return;
   }
-  const { parsePlan } = await import("../scene/plan");
-  scene = new mod.LibraryScene(host, parsePlan(svg), shelvesFor);
+  scene = new mod.LibraryScene(host, shelvesFor);
   scene.onColumnClick = showColumnTip;
   scene.onMode = showMode;
   scene.onWhere = showWhere;
