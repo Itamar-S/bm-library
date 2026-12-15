@@ -99,7 +99,7 @@ export function spineTexture(anisotropy: number): Texture {
 
 export function exitTexture() {
   const [c, ctx] = canvas(256, 96);
-  ctx.fillStyle = "#008b54";
+  ctx.fillStyle = "#009643";
   ctx.fillRect(0, 0, c.width, c.height);
   ctx.fillStyle = "#f2ffff";
   ctx.font = "bold 74px sans-serif";
@@ -136,8 +136,8 @@ export function chairMeshTexture(): Texture {
 export function backdropTexture(): Texture {
   const [c, ctx] = canvas(2, 256);
   const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0, "#1c1f27");
-  g.addColorStop(1, "#0b0d11");
+  g.addColorStop(0, "#414956");
+  g.addColorStop(1, "#1c222c");
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 2, 256);
   const t = new CanvasTexture(c);

@@ -38,7 +38,7 @@ function sector(x: number, z: number, r: number, d: number, a: number, half: num
 // Static geometry only. No catalogue or submission text is inserted into this SVG.
 export function floorPlan(shelvesFor: (id: string) => number) {
   const plan = [
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-WIDTH / 2 - 0.65} ${-LENGTH / 2 - 0.65} ${WIDTH + 1.3} ${LENGTH + 1.3}" aria-label="תכנית הספרייה" text-anchor="middle" font-weight="600">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet" viewBox="${-WIDTH / 2 - 0.65} ${-LENGTH / 2 - 0.65} ${WIDTH + 1.3} ${LENGTH + 1.3}" aria-label="תכנית הספרייה" text-anchor="middle" font-weight="600">`,
   ];
   plan.push(`<polygon class="floor" fill="#fffdf8" points="${outline.join(" ")}"/><g fill="#48545a">`);
   for (const { x, z, width, yaw } of wallRuns) plan.push(rect(x, z, width, 0.12, yaw));
@@ -56,7 +56,9 @@ export function floorPlan(shelvesFor: (id: string) => number) {
   plan.push('</g><g fill="#ebebe5" stroke="#a2aaa9" stroke-width=".046">');
   for (const { x, z, yaw } of chairs) plan.push(rect(x, z, 0.45, 0.44, yaw));
   for (const { x, z, w, d, oval } of study)
-    plan.push(oval ? `<ellipse cx="${x}" cy="${z}" rx="${w / 2}" ry="${d / 2}"/>` : rect(x, z, w, d));
+    plan.push(
+      oval ? `<rect x="${x - w / 2}" y="${z - d / 2}" width="${w}" height="${d}" rx="${d / 2}"/>` : rect(x, z, w, d),
+    );
   for (const { x, z, pc } of carrels) {
     plan.push(rect(x, z, carrelWidth, 0.8));
     if (pc) plan.push(rect(x, z + 0.1, 0.55, 0.12));
@@ -66,7 +68,7 @@ export function floorPlan(shelvesFor: (id: string) => number) {
     for (const s of [-1, 1]) plan.push(sector(x, z, RADIUS, 2 * DEPTH, (s * Math.PI) / 2, PANEL));
   }
   plan.push(
-    rect(copier.x, copier.z, 0.78, 0.72),
+    rect(copier.x, copier.z, 0.63, 0.65),
     sector(reception.x, reception.z + 1.45, 1.865, 0.19, -Math.PI / 2, 0.85),
     sector(reception.x, reception.z, 0.85, 0.78, Math.PI / 2, Math.PI / 2 - 0.12),
   );

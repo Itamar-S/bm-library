@@ -1,5 +1,7 @@
 import {
   BoxGeometry,
+  Color,
+  SphereGeometry,
   Float32BufferAttribute,
   BufferGeometry,
   CylinderGeometry,
@@ -21,6 +23,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { exitTexture, chairMeshTexture, uprightTexture, type roomTextures } from "../textures";
 import {
   BOARD,
+  shelfBottom,
   TOP,
   DEPTH,
   RADIUS,
@@ -40,6 +43,7 @@ import {
   study,
   wallRuns,
   outline,
+  inside,
   doors,
   windows,
   chairs,
@@ -184,9 +188,23 @@ export async function buildRoom(
     dark: BufferGeometry[] = [],
     steel: BufferGeometry[] = [],
     slots: BufferGeometry[] = [],
-    labels: BufferGeometry[] = [],
     fabric: BufferGeometry[] = [],
+    accents: BufferGeometry[] = [],
+    glazing: BufferGeometry[] = [],
+    lamps: BufferGeometry[] = [],
     lights: BufferGeometry[] = [];
+  function tint(g: BufferGeometry, hex: string) {
+    const color = new Color(hex);
+    const data = new Float32BufferAttribute(new Float32Array(g.getAttribute("position").count * 3), 3);
+    for (let i = 0; i < data.count; i++) data.setXYZ(i, color.r, color.g, color.b);
+    accents.push(g.setAttribute("color", data));
+  }
+  function detail(hex: string, w: number, h: number, d: number, x: number, y: number, z: number) {
+    tint(new BoxGeometry(w, h, d).translate(x, y, z), hex);
+  }
+  const graphite = "#505660",
+    silver = "#b8bbbd",
+    skirting = "#815d43";
   const obstacles: { c: Vector3; hx: number; hz: number }[] = [];
   const pause = slices();
   function block(x: number, z: number, w: number, d: number) {
@@ -242,12 +260,11 @@ export async function buildRoom(
         );
     } else if (!/^[h-s]/.test(col.id))
       board(col.steel ? steel : back, inner, H - base, 0.014, 0, (base + H) / 2, rear + 0.007);
-    for (let i = 0; i < col.shelves; i++) {
-      const y = base + i * col.gap + BOARD / 2;
+    for (let shelf = 1; shelf <= col.shelves; shelf++) {
+      const y = shelfBottom(col, shelf) - BOARD / 2;
 
       board(frame, inner, BOARD, DEPTH - 0.026, 0, y, 0.006);
       if (col.steel) board(steel, inner, 0.009, 0.012, 0, y - BOARD / 2, d / 2 - 0.014);
-      board(labels, 0.16, 0.019, 0.005, 0, y, d / 2 - 0.005);
     }
     await pause();
   }
@@ -325,8 +342,31 @@ export async function buildRoom(
   const X = WIDTH / 2,
     Z = LENGTH / 2;
   for (const { x, z, width, yaw, outer } of wallRuns) {
-    if (outer) face(white, width, CEILING, x, CEILING / 2, z, yaw);
-    else box(white, width, CEILING, 0.12, x, CEILING / 2, z, yaw);
+    if (outer) {
+      // Soft pools under the downlights, baked into the wall vertices.
+      const wall = new PlaneGeometry(width, CEILING, Math.ceil(width / 0.45), 4)
+        .rotateY(yaw)
+        .translate(x, CEILING / 2, z);
+      const pos = wall.getAttribute("position");
+      const shades = [];
+      for (let i = 0; i < pos.count; i++) {
+        const u = Math.abs(Math.cos(yaw)) > 0.7 ? pos.getX(i) + X : pos.getZ(i) + Z - 0.6;
+        const falloff = Math.max(0, 1 - Math.abs(pos.getY(i) - 2.4) / 1.4);
+        const brightness = 0.72 + falloff * (0.42 + 0.26 * Math.cos(((u - 0.9) * Math.PI) / 1.2));
+        shades.push(brightness, brightness, brightness);
+      }
+      wall.setAttribute("color", new Float32BufferAttribute(shades, 3));
+      white.push(wall);
+    } else box(white, width, CEILING, 0.12, x, CEILING / 2, z, yaw);
+    for (const side of outer ? [1] : [-1, 1]) {
+      const inset = side * (outer ? 0.009 : 0.069);
+      tint(
+        new PlaneGeometry(width, 0.095)
+          .rotateY(yaw + (side < 0 ? Math.PI : 0))
+          .translate(x + inset * Math.sin(yaw), 0.0475, z + inset * Math.cos(yaw)),
+        skirting,
+      );
+    }
     // Square walls inside the bounding box keep the camera out of the rooms cut from the plan.
     const along = Math.abs(Math.cos(yaw)),
       across = Math.abs(Math.sin(yaw));
@@ -348,6 +388,8 @@ export async function buildRoom(
   }
   for (const { x, z } of piers) {
     box(white, 0.54, CEILING, 0.54, x, CEILING / 2, z);
+    contacts.push(new Vector3(x, 0, z));
+    detail(skirting, 0.555, 0.095, 0.555, x, 0.0475, z);
     block(x, z, 0.54, 0.54);
   }
   const tiles = texture("ceiling", "#b7b3ad");
@@ -358,11 +400,47 @@ export async function buildRoom(
       new MeshBasicMaterial({ map: tiles, color: "#c5c4c1", toneMapped: false }),
     ),
   );
-  for (let z = -8.4; z < 17; z += 1.8)
-    lights.push(new PlaneGeometry(0.28, 0.28).rotateX(Math.PI / 2).translate(-9.04, 3.085, z));
-  for (const z of [-10.4, -5.6]) {
-    box(white, 0.84, 0.04, 0.84, 7.7, CEILING - 0.02, z);
-    trim.push(new PlaneGeometry(0.65, 0.65).rotateX(Math.PI / 2).translate(7.7, CEILING - 0.041, z));
+  // Keep all ceiling fittings downward-facing so they vanish in the cutaway.
+  function down(w: number, d: number, x: number, y: number, z: number) {
+    return new PlaneGeometry(w, d).rotateX(Math.PI / 2).translate(x, y, z);
+  }
+  // Follow the four light centres in each 4.8 m repeat. The image runs opposite +Z.
+  for (let x = -X + 0.9; x < X; x += 2.4)
+    for (let z = -Z + 1.5; z < Z; z += 2.4) {
+      if (!inside(x, z)) continue;
+      lamps.push(down(0.66, 0.66, x, CEILING - 0.008, z));
+      if (inside(x + 0.6, z + 0.6)) {
+        trim.push(new RingGeometry(0.012, 0.036, 8).rotateX(Math.PI / 2).translate(x + 0.6, CEILING - 0.012, z + 0.6));
+        dark.push(down(0.026, 0.026, x + 0.6, CEILING - 0.035, z + 0.6));
+      }
+    }
+  for (const [x, z] of [
+    [7.5, -11.4],
+    [7.5, -6.6],
+    [7.5, 3],
+    [5.1, 3],
+    [-1.5, -13.8],
+  ] as const) {
+    tint(down(0.92, 0.92, x, 3.064, z), "#efeee9");
+    tint(down(0.82, 0.82, x, 3.06, z), graphite);
+    tint(down(0.75, 0.75, x, 3.056, z), "#efeee9");
+    for (let i = -8; i <= 8; i++) tint(down(0.6, 0.021, x, 3.052, z + i * 0.034), "#747472");
+  }
+  for (const [x, z, w, d] of [
+    [-0.4, -12.5, 9, 0.76],
+    [5.65, -9, 0.84, 10.8],
+    [5.85, 9.065, 3.2, 2.63],
+  ] as const) {
+    tint(down(w, d, x, 2.84, z), "#eae7de");
+    for (const side of [-1, 1]) {
+      face(white, w, 0.26, x, 2.97, z + (side * d) / 2, side === 1 ? 0 : Math.PI);
+      face(white, d, 0.26, x + (side * w) / 2, 2.97, z, (side * Math.PI) / 2);
+    }
+    const count = Math.ceil(Math.max(w, d) / 2);
+    for (let i = 0; i < count; i++) {
+      const t = (i + 0.5) / count - 0.5;
+      lamps.push(down(0.65, 0.65, x + (w > d ? t * w : 0), 2.83, z + (d > w ? t * d : 0)));
+    }
   }
   for (const c of islands) {
     trim.push(new RingGeometry(2.92, 3.1, 64).rotateX(Math.PI / 2).translate(c.x, 3.06, c.z));
@@ -396,44 +474,74 @@ export async function buildRoom(
         z - along * Math.sin(yaw) + inset * Math.cos(yaw),
         yaw,
       );
-    pane(steel, width, 1.12, 0, 0.072);
-    pane(dark, width - 0.1, 1, 0, 0.08);
-    if (!internal) {
-      pane(steel, 0.05, 1, 0, 0.095);
+    pane(steel, width, internal ? 1.12 : 1.02, 0, 0.072);
+    if (internal) {
+      pane(dark, width - 0.1, 1, 0, 0.08);
+      pane(white, 0.043, 1, 0, 0.09);
+    } else {
+      // The security bars are in the photograph, behind the sliding sash.
+      pane(glazing, width - 0.14, 0.87, 0, 0.082);
+      pane(steel, 0.052, 0.9, 0, 0.098);
       for (const sign of [-1, 1])
-        face(steel, width, 0.045, x + 0.096 * Math.sin(yaw), 2 + sign * 0.42, z + 0.096 * Math.cos(yaw), yaw);
+        face(steel, width, 0.03, x + 0.1 * Math.sin(yaw), 2 + sign * 0.44, z + 0.1 * Math.cos(yaw), yaw);
     }
-    const count = internal ? 2 : 16;
-    for (let i = 1; i < count; i++)
-      pane(white, i % 4 === 0 || internal ? 0.043 : 0.013, 1, width * (i / count - 0.5), 0.09);
   }
-  const entrance = (list: BufferGeometry[], w: number, h: number, y: number, z: number, inset: number) =>
-    face(list, w, h, door.x - inset, y, door.z + z, -Math.PI / 2);
-  entrance(wood, 1.64, 2.23, 1.115, 0, 0.025);
+  face(wood, 1.64, 2.23, door.x - 0.025, 1.115, door.z, -Math.PI / 2);
   // Frame the glazed leaf and fixed sidelight separately.
   for (const z of [-0.79, 0.79]) box(wood, 0.095, 2.23, 0.06, door.x - 0.075, 1.115, door.z + z);
   box(wood, 0.095, 0.07, 1.52, door.x - 0.075, 2.195, door.z);
-  for (const z of [-0.29, 0.49]) {
-    const w = z < 0 ? 0.89 : 0.48;
-    entrance(trim, w, 2.02, 1.1, z, 0.035);
-    entrance(steel, w - 0.05, 1.85, 1.08, z, 0.038);
-    entrance(trim, w - 0.12, 1.71, 1.1, z, 0.041);
-    entrance(steel, w, 0.07, 1, z, 0.045);
+  function photo(name: string, w: number, h: number, x: number, y: number, z: number) {
+    scene.add(
+      new Mesh(
+        new PlaneGeometry(w, h).rotateY(-Math.PI / 2).translate(x, y, z),
+        new MeshBasicMaterial({ map: texture(name, "#c1cecf"), toneMapped: false }),
+      ),
+    );
   }
-  entrance(white, 0.31, 0.45, 1.48, -0.29, 0.05);
-  box(trim, 0.07, 0.32, 0.03, door.x - 0.09, 1.03, door.z + 0.18);
+  photo("landing", 0.88, 1.93, door.x - 0.045, 1.1, door.z - 0.25);
+  photo("stairs", 0.35, 1.93, door.x - 0.045, 1.1, door.z + 0.515);
+  box(wood, 0.075, 2.12, 0.13, door.x - 0.075, 1.095, door.z + 0.265);
+  box(trim, 0.07, 0.17, 0.034, door.x - 0.14, 1.03, door.z + 0.235);
+  box(trim, 0.04, 0.027, 0.16, door.x - 0.19, 1.08, door.z + 0.18);
   scene.add(
     new Mesh(
-      new PlaneGeometry(0.51, 0.25).rotateY(-Math.PI / 2).translate(door.x - 0.13, 2.43, door.z),
+      new PlaneGeometry(0.51, 0.2).rotateY(-Math.PI / 2).translate(door.x - 0.13, 2.43, door.z),
       new MeshBasicMaterial({ map: exitTexture(), toneMapped: false }),
     ),
   );
-  // Beside the exit: the notice board, a banded wall panel and the sign on the pier.
-  face(wood, 0.9, 0.62, door.x - 1, 1.6, 10.37, Math.PI);
-  for (let i = 0; i < 3; i++) face(white, 0.19, 0.27, door.x - 1.28 + i * 0.28, 1.6, 10.36, Math.PI);
-  face(wood, 0.62, 2.23, door.x - 2.2, 1.115, 10.37, Math.PI);
-  for (const y of bands) face(trim, 0.62, 0.045, door.x - 2.2, y, 10.36, Math.PI);
-  face(trim, 0.36, 0.49, exitPier.x - 0.275, 1.62, exitPier.z, -Math.PI / 2);
+  const px = exitPier.x - 0.28,
+    pz = exitPier.z;
+  photo("plaque", 0.39, 0.55, px, 1.7, pz);
+  detail("#a3754a", 1.24, 0.68, 0.045, door.x - 1.24, 1.56, 10.35);
+  for (let i = 0; i < 4; i++) face(white, 0.208, 0.29, door.x - 1.66 + i * 0.28, 1.62 - (i % 2) * 0.1, 10.318, Math.PI);
+  const carton = "#bd9968";
+  for (const side of [-1, 1]) {
+    detail(carton, 0.014, 0.36, 0.43, 6.94 + side * 0.22, 0.18, 10.07);
+    detail(carton, 0.44, 0.36, 0.014, 6.94, 0.18, 10.07 + side * 0.21);
+  }
+  tint(new BoxGeometry(0.014, 0.21, 0.43).rotateZ(-0.32).translate(7.2, 0.455, 10.07), carton);
+  block(6.94, 10.07, 0.45, 0.44);
+  for (const x of [px - 0.22, px - 0.63]) {
+    box(white, 0.36, 0.56, 0.37, x, 0.28, pz);
+    box(dark, 0.38, 0.07, 0.39, x, 0.59, pz);
+    trim.push(
+      new CylinderGeometry(0.182, 0.182, 0.28, 8, 1, true, 0.45, 1.02)
+        .rotateZ(Math.PI / 2)
+        .rotateY(Math.PI / 2)
+        .translate(x, 0.625, pz),
+    );
+    white.push(
+      new CylinderGeometry(0.18, 0.18, 0.37, 12, 1, false, 0, Math.PI)
+        .rotateZ(Math.PI / 2)
+        .rotateY(Math.PI / 2)
+        .translate(x, 0.625, pz),
+    );
+  }
+  const plant = px - 1.09;
+  contacts.push(new Vector3(plant, 0, pz), new Vector3(copier.x, 0, copier.z));
+  tint(new CylinderGeometry(0.18, 0.125, 0.24, 16).translate(plant, 0.12, pz), "#ac874d");
+  tint(new SphereGeometry(0.23, 16, 12).translate(plant, 0.43, pz), "#315834");
+  block(px - 0.66, pz, 1.33, 0.45);
   for (const { z, w } of vents) {
     box(wood, DEPTH, CEILING, w, divider, CEILING / 2, z);
     block(divider, z, DEPTH, w);
@@ -467,14 +575,22 @@ export async function buildRoom(
         for (const t of [-1, 1]) part(new BoxGeometry(0.023, 0.418, 0.023).translate(s * 0.2, 0.209, t * 0.18));
         part(new BoxGeometry(0.022, 0.36, 0.022).translate(s * 0.2, 0.66, 0.2));
       }
-      part(new PlaneGeometry(0.4, 0.29).translate(0, 0.704, 0.2), fabric);
+      const rest = new PlaneGeometry(0.4, 0.275, 6);
+      const p = rest.getAttribute("position");
+      for (let i = 0; i < p.count; i++) {
+        const bend = 0.04 - p.getX(i) ** 2;
+        p.setZ(i, bend);
+        if (p.getY(i) > 0) p.setY(i, p.getY(i) + bend * 0.65);
+      }
+      rest.computeVertexNormals();
+      part(rest.translate(0, 0.7, 0.2), fabric);
     }
   }
-  function pedestal(x: number, z: number, top = 0.7) {
+  function pedestal(x: number, z: number) {
     contacts.push(new Vector3(x, 0, z));
     trim.push(
       new CylinderGeometry(0.29, 0.31, 0.044, 20).translate(x, 0.022, z),
-      new CylinderGeometry(0.13, 0.13, top - 0.044, 16).translate(x, (top + 0.044) / 2, z),
+      new CylinderGeometry(0.13, 0.13, 0.656, 16).translate(x, 0.372, z),
     );
   }
   for (const { x, z } of islands) {
@@ -483,9 +599,34 @@ export async function buildRoom(
     for (const sign of [-1, 1]) block(x, z + sign * RADIUS, 0.95, 0.66);
   }
   for (const { x, z, w, d, oval } of study) {
-    if (oval) tables.push(new CylinderGeometry(1, 1, 0.05, 48).scale(w / 2, 1, d / 2).translate(x, 0.725, z));
-    else box(trim, w, 0.04, d, x, 0.73, z);
-    for (const sign of [-1, 1]) pedestal(x + (sign * w) / 4, z, oval ? 0.7 : 0.71);
+    if (oval) {
+      const r = d / 2,
+        half = w / 2 - r;
+      const top = new Shape();
+      top.absarc(half, 0, r, -Math.PI / 2, Math.PI / 2, false);
+      top.absarc(-half, 0, r, Math.PI / 2, Math.PI * 1.5, false);
+      top.closePath();
+      tables.push(
+        new ExtrudeGeometry(top, { depth: 0.045, bevelThickness: 0.008, bevelSize: 0.008, bevelSegments: 2 })
+          .rotateX(-Math.PI / 2)
+          .translate(x, 0.697, z),
+      );
+      for (const [dx, dz, yaw] of [
+        [0.46, 0.28, 0.18],
+        [0.55, -0.25, -0.31],
+        [1.35, 0.48, 0.15],
+      ] as const) {
+        const at = x - w / 2 + dx;
+        box(white, 0.254, 0.036, 0.174, at, 0.768, z + dz, yaw);
+        tint(new BoxGeometry(0.26, 0.006, 0.18).rotateY(yaw).translate(at, 0.789, z + dz), "#21467c");
+      }
+    } else tint(slab(w, 0.04, d).translate(x, 0.73, z), graphite);
+    for (const sign of [-1, 1]) {
+      const leg = x + sign * (w / 2 - (oval ? 0.92 : 0.33));
+      contacts.push(new Vector3(leg, 0, z));
+      detail(graphite, 0.31, 0.68, 0.46, leg, 0.37, z);
+      detail("#696f79", 0.4, 0.055, 0.59, leg, 0.0275, z);
+    }
     block(x, z, w, d + 0.96);
   }
   function monitor(x: number, z: number, yaw: number) {
@@ -495,9 +636,9 @@ export async function buildRoom(
   }
   for (const { x, z, yaw, pc } of carrels) {
     const side = Math.cos(yaw);
-    box(trim, pc ? carrelWidth : 1.016, 0.04, 0.74, x, 0.73, z + side * 0.01);
+    tint(slab(pc ? carrelWidth : 1.016, 0.04, 0.74).translate(x, 0.73, z + side * 0.01), graphite);
     // The computers share an open bench: legs below the counter, posts up to one book shelf.
-    const low = pc ? 0.71 : 1.34;
+    const low = pc ? 0.71 : 1.4;
     box(wood, 1.016, low, 0.04, x, low / 2, z - side * 0.38);
     box(wood, 1.016, 0.04, 0.34, x, 1.3, z - side * 0.19);
     for (const s of [-1, 1]) {
@@ -505,11 +646,17 @@ export async function buildRoom(
       if (pc) box(wood, 0.024, 0.66, 0.36, x + s * 0.52, 1.08, z - side * 0.2);
     }
     if (pc) monitor(x, z - side * 0.11, yaw);
-    else
-      for (const sign of [-1, 1]) {
-        if (carrels.some((c) => c.z === z && Math.abs(c.x - x - sign * carrelWidth) < 0.001)) continue;
-        for (const y of bands) box(trim, 0.006, 0.045, 0.76, x + sign * 0.535, y, z);
+    else {
+      detail("#f8f5e9", 0.15, 0.09, 0.02, x + 0.33, 1.03, z - side * 0.35);
+      for (const dx of [0.3, 0.36]) detail(graphite, 0.028, 0.032, 0.006, x + dx, 1.03, z - side * 0.337);
+      for (const y of [0.34, 0.5, 0.66]) {
+        for (const sign of [-1, 1]) {
+          if (carrels.some((c) => c.z === z && Math.abs(c.x - x - sign * carrelWidth) < 0.001)) continue;
+          detail(silver, 0.006, 0.057, 0.76, x + sign * 0.535, y, z);
+        }
+        detail(silver, 1.016, 0.057, 0.006, x, y, z - side * 0.403);
       }
+    }
     block(x, z + side * 0.22, carrelWidth, 1.22);
   }
   {
@@ -528,13 +675,30 @@ export async function buildRoom(
     monitor(x + 0.52, z + 0.65, 0.15);
     block(x, z + 0.39, 2.96, 1.74);
   }
-  box(dark, 0.78, 1.05, 0.72, copier.x, 0.525, copier.z);
-  box(trim, 0.75, 0.12, 0.7, copier.x, 1.11, copier.z);
-  box(dark, 0.56, 0.15, 0.52, copier.x, 1.245, copier.z);
-  for (const y of [0.25, 0.5, 0.75]) box(trim, 0.012, 0.018, 0.54, copier.x - 0.395, y, copier.z);
-  box(dark, 0.12, 0.07, 0.31, copier.x - 0.43, 1.1, copier.z);
-  box(trim, 0.08, 0.005, 0.23, copier.x - 0.43, 1.1375, copier.z);
-  block(copier.x, copier.z, 0.78, 0.72);
+  {
+    const { x, z } = copier;
+    box(white, 0.95, CEILING, 0.12, x - 0.06, CEILING / 2, z - 0.4);
+    detail(skirting, 0.95, 0.095, 0.134, x - 0.06, 0.0475, z - 0.4);
+    block(x - 0.06, z - 0.4, 0.95, 0.12);
+    box(dark, 0.63, 0.75, 0.65, x, 0.375, z);
+    box(dark, 0.63, 0.24, 0.39, x, 0.87, z - 0.13);
+    box(dark, 0.64, 0.085, 0.66, x, 1.025, z);
+    box(dark, 0.44, 0.15, 0.56, x - 0.09, 1.14, z);
+    box(dark, 0.26, 0.032, 0.49, x + 0.18, 1.17, z);
+    for (let i = 0; i < 5; i++) {
+      box(white, 0.226, 0.188, 0.285, x + 0.19, 0.135 + i * 0.194, z + 0.2);
+      if (i < 3) detail("#393a40", 0.2, 0.047, 0.012, x - 0.09, 0.17 + i * 0.116, z + 0.327);
+    }
+    dark.push(new BoxGeometry(0.26, 0.05, 0.16).rotateX(0.4).translate(x + 0.19, 1.067, z + 0.36));
+    tint(new BoxGeometry(0.224, 0.004, 0.126).rotateX(0.4).translate(x + 0.19, 1.094, z + 0.372), "#7095bd");
+    detail("#c6c4be", 0.155, 0.087, 0.006, x - 0.21, 0.55, z + 0.328);
+    detail("#b33e37", 0.09, 0.025, 0.006, x - 0.23, 0.64, z + 0.328);
+    detail("#227976", 0.27, 0.062, 0.21, x - 0.11, 0.781, z + 0.2);
+    detail("#f6f4ea", 0.23, 0.005, 0.17, x - 0.11, 0.814, z + 0.2);
+    detail("#f1c54e", 0.085, 0.004, 0.09, x - 0.08, 0.819, z + 0.22);
+    for (let j = 0; j < 6; j++) detail(graphite, 0.003, 0.007, 0.29, x - 0.317, 0.57 + j * 0.018, z + 0.075);
+    block(x, z, 0.63, 0.65);
+  }
   const woodMap = texture("maple", "#b99772");
   woodMap.repeat.set(2, 1);
   const slotsMap = uprightTexture(aniso);
@@ -559,19 +723,33 @@ export async function buildRoom(
     [trim, new MeshStandardMaterial({ color: "#818794", roughness: 0.46, vertexColors: true })],
     [slots, new MeshStandardMaterial({ map: slotsMap, bumpMap: slotsMap, bumpScale: 0.0015 })],
     [steel, new MeshStandardMaterial({ map: texture("steel", "#c0b298"), roughness: 0.47, vertexColors: true })],
-    [labels, new MeshStandardMaterial({ color: "#255ab4" })],
     [dark, new MeshStandardMaterial({ color: "#202125", roughness: 0.62 })],
     [white, new MeshStandardMaterial({ map: texture("paint", "#e1e1df"), vertexColors: true })],
     [fabric, new MeshStandardMaterial({ map: chairMeshTexture(), color: "#272729", alphaTest: 0.5, side: DoubleSide })],
+    [accents, new MeshStandardMaterial({ vertexColors: true, roughness: 0.57 })],
+    [glazing, new MeshBasicMaterial({ map: texture("window", "#dbecff"), toneMapped: false })],
+    [
+      lamps,
+      new MeshBasicMaterial({
+        map: texture("led", "#ffffff"),
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    ],
     [lights, new MeshBasicMaterial({ color: "#fffefa", toneMapped: false })],
   ] as const) {
     const cells = new Map<string, BufferGeometry[]>();
     for (const g of parts) {
       g.computeBoundingBox();
       const c = g.boundingBox!.getCenter(new Vector3());
-      if (material.vertexColors) finishPanel(g, niches.get(g));
+      if (material.vertexColors && !g.hasAttribute("color")) finishPanel(g, niches.get(g));
       const key =
-        parts === labels ||
+        parts === white ||
+        parts === dark ||
+        parts === accents ||
+        parts === glazing ||
+        parts === lamps ||
         parts === slots ||
         parts === cushions ||
         parts === lights ||

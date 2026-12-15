@@ -13,6 +13,9 @@ import {
   wallRuns,
   windows,
   layout,
+  islands,
+  shelfBottom,
+  BOARD,
   inside,
   DEPTH,
   RADIUS,
@@ -21,7 +24,8 @@ import {
 } from "./room";
 import { floorPlan } from "../plan";
 import legacy from "../../../public/data/library_map.svg?raw";
-import { shelfCount } from "../../lib/shelves";
+import { FALLBACK_SHELF_CONFIG, findLocations, shelfCount } from "../../lib/shelves";
+import { locHtml } from "../../app/render";
 import cfg from "../../../public/data/shelf_config.json";
 
 const ids = Array.from(legacy.matchAll(/ id="([a-z]\d+)"/g), (m) => m[1]!);
@@ -34,6 +38,36 @@ function extent(col: Column, axis: Vector3) {
   return (Math.abs(axis.dot(col.front)) * col.depth + Math.abs(axis.dot(axes(col)[1]!)) * col.width) / 2;
 }
 describe("library joinery", () => {
+  it("puts 350.48 on the third and lowest of F1's three shelves", () => {
+    const col = columns.find((c) => c.id === "f1")!;
+    expect(col.shelves).toBe(3);
+    expect(shelfCount("F1", FALLBACK_SHELF_CONFIG)).toBe(col.shelves);
+    const { hits } = findLocations(
+      [{ col: "f1", shelf: 3, start: "350.41", end: "350.49", sVol: 0, eVol: 0 }],
+      "350.48",
+      3,
+    );
+    expect(hits).toEqual([{ col: "f1", shelf: 3, vols: [1, 2, 3] }]);
+    expect(shelfBottom(col, hits[0]!.shelf)).toBeCloseTo(col.base + BOARD);
+    const card = locHtml(hits, [], (id) => shelfCount(id, cfg), "350.48");
+    expect(card).toContain("מדף 3 מלמעלה");
+    expect(card).toContain('<i class=""></i><i class=""></i><i class="on"></i>');
+  });
+  it("numbers D3 from the opening under the cap down to the plinth", () => {
+    const col = columns.find((c) => c.id === "d3")!;
+    expect(col.shelves).toBe(4);
+    expect(shelfBottom(col, 1) + col.gap - BOARD).toBeCloseTo(col.height - TOP);
+    expect(shelfBottom(col, 4)).toBeCloseTo(col.base + BOARD);
+    for (let n = 1; n < 4; n++) expect(shelfBottom(col, n) - shelfBottom(col, n + 1)).toBeCloseTo(col.gap);
+  });
+  it("seats four inside each island and fourteen at the meeting table", () => {
+    for (const center of islands)
+      expect(chairs.filter((c) => Math.hypot(c.x - center.x, c.z - center.z) < RADIUS - DEPTH)).toHaveLength(4);
+    const table = study.find((t) => t.oval)!;
+    expect(
+      chairs.filter((c) => Math.abs(c.x - table.x) < table.w / 2 && Math.abs(c.z - table.z) < table.d / 2 + 0.5),
+    ).toHaveLength(14);
+  });
   it("draws every saved mapping target exactly once", () => {
     const plan = floorPlan((id) => shelfCount(id, cfg));
     const targets = Array.from(plan.matchAll(/ id="([a-z]\d+)"/g), (m) => m[1]!);

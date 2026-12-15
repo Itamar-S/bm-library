@@ -13,7 +13,8 @@ import {
   type Submission,
 } from "../lib/shelves";
 import type { BookDetail, SearchMode, Section } from "../lib/types";
-import { escapeHtml, padCode } from "../lib/text";
+import { compressNumbers, escapeHtml, padCode } from "../lib/text";
+import type { Column } from "../scene/model/room";
 import type { LibraryScene } from "../scene/library";
 import type { NavMode } from "../scene/navigation";
 import { CatalogClient } from "./catalog-client";
@@ -259,12 +260,15 @@ function renderLocation(fly: boolean) {
 }
 
 function focusHits(hits: ShelfHit[]) {
+  closeColumnTip();
   if (!scene || !hits.length) return scene?.clearFocus();
   const first = hits[0]!;
   const label =
-    hits.length > 1 && new Set(hits.map((h) => h.col)).size > 1
+    new Set(hits.map((h) => h.col)).size > 1
       ? `${hits.length} מדפים`
-      : `${placeText(first.col, " · ")} · מדף ${first.shelf}`;
+      : hits.length > 1
+        ? `${placeText(first.col, " · ")} · מדפים ${compressNumbers(hits.map((h) => h.shelf))}`
+        : `${placeText(first.col, " · ")} · מדף ${first.shelf}`;
   scene.focus(hits, label);
 }
 
@@ -340,7 +344,7 @@ document.addEventListener("keydown", (ev) => {
     input.select();
   } else if (ev.key === "Escape") {
     if (!guide.hidden) closeGuide();
-    else if (!colTip.hidden) colTip.hidden = true;
+    else if (!colTip.hidden) closeColumnTip();
     else if (state.detail) closeDetail();
     else if (input.value) {
       input.value = "";
@@ -379,12 +383,6 @@ function updateHints(mode: NavMode) {
   const mouse = device === "mouse";
   const pan = mouse ? "גררו בלחצן ימני להזזה" : "החליקו בשתי אצבעות להזזה";
   const zoom = mouse ? "גלגלו לזום" : "צבטו לזום";
-  $("guideMove").textContent =
-    device === "trackpad" ? "במשטח המגע, החליקו בשתי אצבעות להזזה וצבטו לזום" : "גררו את המפה להזזה, " + zoom;
-  $("guideZoom").textContent =
-    device === "touch"
-      ? "בסיור גררו לסיבוב והחליקו בשתי אצבעות להזזה"
-      : "בסיור לחצו וגררו לסיבוב, או גררו עם Shift להזזה";
   navHint.textContent =
     mode === "overview" ? pan + ", " + zoom + ", לחצו על ארון כדי להיכנס" : "גררו לסיבוב, " + pan + ", " + zoom;
 }
@@ -412,7 +410,7 @@ const toggleMode = () => (scene?.mode === "explore" ? scene.overview() : scene?.
 
 let hintTimer = 0;
 function showMode(mode: NavMode) {
-  colTip.hidden = true;
+  closeColumnTip();
   nav.dataset.mode = mode;
   const [text, tip] = MODE_BUTTON[mode];
   $("navModeText").textContent = text;
@@ -512,42 +510,64 @@ $("panel").addEventListener("focusin", closeGuide);
 
 // ------------------------------------------------------------------ 3D + shelves
 
+let panelRight = 0,
+  panelBottom = 0;
 const sheet = initSheet($("panel"), $("grabber"), (right, bottom) => {
-  colTip.hidden = true;
+  closeColumnTip();
+  panelRight = right;
+  panelBottom = bottom;
   scene?.setInsets(right, bottom);
   // the guide centres itself in the canvas left free
   document.documentElement.style.setProperty("--free-r", `${right}px`);
   document.documentElement.style.setProperty("--free-b", `${bottom}px`);
 });
 
-function showColumnTip(col: { id: string } | null, at: { x: number; y: number }) {
-  if (!col) return void (colTip.hidden = true);
-  const rows = Array.from({ length: shelvesFor(col.id) }, (_, i) => {
+function closeColumnTip() {
+  if (colTip.hidden) return;
+  colTip.hidden = true;
+  scene?.inspectColumn(null);
+  scene?.previewShelf();
+  scene?.setInsets(panelRight, panelBottom);
+}
+
+function showColumnTip(col: Column | null) {
+  if (!col) return closeColumnTip();
+  scene?.previewShelf();
+  const rows = Array.from({ length: col.shelves }, (_, i) => {
     const r = latest.get(`${col.id}|${i + 1}`);
     const text = !r
       ? `<span class="muted">לא מופה</span>`
       : r.status === "indexed"
         ? `<bdi dir="ltr">${escapeHtml(padCode(r.start_code))} - ${escapeHtml(padCode(r.end_code))}</bdi>`
         : `<span class="muted">${r.status === "empty" ? "ריק" : "לא מקוטלג"}</span>`;
-    return `<li><span>מדף ${i + 1}</span>${text}</li>`;
+    return `<li><button type="button" data-shelf="${i + 1}" aria-pressed="false"><span>מדף ${i + 1}</span>${text}</button></li>`;
   }).join("");
   colTip.innerHTML = `<div class="col-tip-head"><strong>עמודה <bdi dir="ltr">${escapeHtml(colName(col.id))}</bdi></strong>
     <button type="button" class="icon-btn" data-close aria-label="סגירה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button></div>
     <ul>${rows}</ul>`;
   colTip.hidden = false;
-  // Keep the list and its close button between the mode row and the movement controls.
   const bounds = nav.getBoundingClientRect();
   const top = bounds.top + 52;
   const bottom = bounds.bottom - 60;
-  colTip.style.maxHeight = `${bottom - top}px`;
-  const { offsetWidth: w, offsetHeight: h } = colTip;
-  colTip.style.left = `${Math.max(bounds.left, Math.min(at.x - w / 2, bounds.right - w))}px`;
-  colTip.style.top = `${Math.max(top, Math.min(at.y - h - 12, bottom - h))}px`;
+  colTip.style.maxHeight = `${Math.max(80, bottom - top)}px`;
+  colTip.style.right = `${innerWidth - bounds.right}px`;
+  colTip.style.top = `${Math.max(top, (top + bottom - colTip.offsetHeight) / 2)}px`;
+  colTip.scrollTop = 0;
+  scene?.setInsets(innerWidth - bounds.right + colTip.offsetWidth + 8, panelBottom);
+  scene?.inspectColumn(col);
+  const buttons = colTip.querySelectorAll<HTMLButtonElement>("[data-shelf]");
+  for (const button of buttons) {
+    const select = () => {
+      if (button.getAttribute("aria-pressed") === "true") return;
+      for (const b of buttons) b.setAttribute("aria-pressed", String(b === button));
+      scene?.previewShelf(col, Number(button.dataset.shelf));
+    };
+    button.onpointerenter = select;
+    button.onfocus = select;
+    button.onclick = select;
+  }
+  colTip.querySelector<HTMLButtonElement>("[data-close]")!.onclick = closeColumnTip;
 }
-
-colTip.addEventListener("click", (ev) => {
-  if ((ev.target as Element).closest("[data-close]")) colTip.hidden = true;
-});
 
 async function startScene() {
   const host = $("scene");

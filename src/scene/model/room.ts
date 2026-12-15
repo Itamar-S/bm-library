@@ -45,6 +45,11 @@ export interface Column {
   base: number;
 }
 
+/** The mapping form numbers openings from the top. Geometry is measured from the floor. */
+export function shelfBottom(col: Column, shelf: number) {
+  return col.base + (col.shelves - shelf) * col.gap + BOARD;
+}
+
 export function layout(shelvesFor: (id: string) => number) {
   const bays: Column[] = [];
   function add(id: string, x: number, z: number, width: number, angle: number, height: number, arc?: Arc) {
@@ -130,7 +135,7 @@ export const doors = [
 ];
 export const windows = [
   ...[-3.05, -0.15, 2.72].map((x) => ({ x, z: -Z, width: 2.56, yaw: 0 })),
-  ...[-10.8, -7.8, -3.9, -0.9, 4.85].map((z) => ({ x: X, z, width: 2.58, yaw: -east })),
+  ...[-10.8, -7.8, -3.9, -0.9, 3.22].map((z) => ({ x: X, z, width: 2.58, yaw: -east })),
   { x: -2.85, z: 13.23, width: 1.28, yaw: Math.PI },
 ];
 // The floor the survey videos show, clockwise on the plan. Empty and unfilmed rooms lie outside it.
@@ -183,29 +188,31 @@ export const areas = [
 export const reception = { x: 0.75, z: 7.88 };
 // The last pier stands beside the exit and carries its sign.
 export const exitPier = { x: entrance.x - 2.5, z: 8.08 };
-export const piers = [reception, { x: 5.72, z: -2.66 }, exitPier];
-export const copier = { x: 5.75, z: -1.93 };
+export const piers = [reception, { x: 5.72, z: -1.55 }, { x: 5.65, z: -8.6 }, exitPier];
+export const copier = { x: 5.07, z: -1.51 };
 export const study = [
-  { x: 7.28, z: 3.23, w: 3.6, d: 1.4, oval: true },
+  { x: 6.5, z: 3.23, w: 6, d: 1.4, oval: true },
   { x: 8.1, z: -11.4, w: 2, d: 0.9, oval: false },
   { x: 8.1, z: -8.3, w: 2, d: 0.9, oval: false },
 ];
 export const carrelWidth = 1.064;
 export const carrels = [
-  ...Array.from({ length: 4 }, (_, i) => ({
+  ...Array.from({ length: 5 }, (_, i) => ({
     x: 4.8 + i * carrelWidth,
     z: 7.29,
     yaw: Math.PI,
-    pc: true,
+    pc: i < 4,
     rolling: false,
   })),
-  ...Array.from({ length: 3 }, (_, i) => ({
-    x: 6.62 + i * carrelWidth,
-    z: -3.05,
-    yaw: Math.PI,
-    pc: false,
-    rolling: i === 0,
-  })),
+  ...Array.from({ length: 3 }, (_, i) => 6.62 + i * carrelWidth).flatMap((x) =>
+    [-1, 1].map((sign) => ({
+      x,
+      z: -1.96 + sign * 0.41,
+      yaw: sign === 1 ? 0 : Math.PI,
+      pc: false,
+      rolling: false,
+    })),
+  ),
   ...[-2.8, -0.48, 1.84].flatMap((x) =>
     [-1, 1].map((sign) => ({
       x,
@@ -218,15 +225,15 @@ export const carrels = [
 ];
 export const chairs = [
   ...islands.flatMap(({ x, z }) =>
-    Array.from({ length: 5 }, (_, i) => {
-      const yaw = (2 * Math.PI * i) / 5 + 0.32;
+    Array.from({ length: 4 }, (_, i) => {
+      const yaw = (2 * Math.PI * i) / 4 + Math.PI / 4;
       return { x: x + 1.23 * Math.sin(yaw), z: z + 1.23 * Math.cos(yaw), yaw, rolling: true };
     }),
   ),
   ...study.flatMap(({ x, z, d, oval }) =>
     [-1, 1].flatMap((s) =>
-      (oval ? [-1, 0, 1] : [-0.5, 0.5]).map((i) => ({
-        x: x + i * 0.9,
+      (oval ? [-3, -2, -1, 0, 1, 2, 3] : [-0.5, 0.5]).map((i) => ({
+        x: x + i * (oval ? 0.77 : 0.9),
         z: z + s * (d / 2 + 0.32),
         yaw: s > 0 ? 0 : Math.PI,
         rolling: false,

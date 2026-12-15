@@ -1,6 +1,7 @@
 // Where is a book? Shelf ranges come from the mapping page (Supabase table shelf_submissions),
 // shelf counts per column from shelf_config.json.
 
+import bundledConfig from "../../public/data/shelf_config.json";
 import { padCode } from "./text";
 
 /** Shelf columns in library_map.svg: a1, f10, d3_2 ... */
@@ -38,11 +39,7 @@ export interface ShelfHit {
   vols: number[];
 }
 
-export const FALLBACK_SHELF_CONFIG: ShelfConfig = {
-  default: 5,
-  letters: { d: 3, e: 3, f: 3, g: 3 },
-  columns: {},
-};
+export const FALLBACK_SHELF_CONFIG: ShelfConfig = bundledConfig;
 
 /** Rows are append-only: the newest row for a column+shelf wins. Input must be oldest first. */
 export function latestByShelf(rows: Submission[]): Map<string, Submission> {

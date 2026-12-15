@@ -50,6 +50,7 @@ import { findPath } from "./geometry";
 import { buildRoom, arcSlab, floorShape, footprint } from "./model/build";
 import {
   layout,
+  outline,
   inside,
   WIDTH,
   LENGTH,
@@ -58,7 +59,7 @@ import {
   DEPTH,
   islands,
   entrance,
-  areas,
+  shelfBottom,
   type Column,
 } from "./model/room";
 import type { Solid } from "./nav-math";
@@ -78,9 +79,6 @@ const SOLID_LAYER = 1;
 const PREPASS_BELOW = 6;
 /** Seconds the camera must hold still before the sharp frame: a pause mid-gesture stays soft. */
 const SHARPEN_AFTER = 0.12;
-/** The fade of the map's labels in app.css, in milliseconds. */
-const MAP_LABEL_FADE = 400;
-
 interface FocusHit {
   col: string;
   shelf: number;
@@ -98,7 +96,7 @@ export function webglAvailable(): boolean {
 
 export class LibraryScene {
   readonly columns = new Map<string, Column>();
-  onColumnClick: ((col: Column | null, screen: { x: number; y: number }) => void) | null = null;
+  onColumnClick: ((col: Column | null) => void) | null = null;
   onMode: ((mode: NavMode) => void) | null = null;
   /** The column the view rests by while exploring. */
   onWhere: ((col: { id: string } | null) => void) | null = null;
@@ -111,6 +109,7 @@ export class LibraryScene {
   private timer = new Timer();
   private floorBox = new Box3();
   private highlight = new Group();
+  private preview = new Group();
   private hitMesh!: InstancedMesh;
   private hitOrder: Column[] = [];
   private pulse: { mat: MeshBasicMaterial; base: number }[] = [];
@@ -128,9 +127,6 @@ export class LibraryScene {
   private resolution: MotionResolution;
   /** The part of the canvas, along each side, that the frame is drawn into. */
   private scale = 1;
-  /** Row letters and area names: shown over the map only. */
-  private mapLabels: CSS2DObject[] = [];
-  private hideMapLabels = 0;
   private still = 0;
   private coarse = matchMedia("(pointer: coarse)").matches;
   private needsRender = true;
@@ -155,7 +151,7 @@ export class LibraryScene {
     this.renderer.setPixelRatio(this.resolution.full);
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.71;
+    this.renderer.toneMappingExposure = 0.81;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false; // the room never moves: draw shadows once
@@ -189,23 +185,17 @@ export class LibraryScene {
   private async init(shelvesFor: (col: string) => number) {
     await this.build(shelvesFor);
     this.collectSolids();
-    this.scene.add(this.highlight);
-    this.buildRowLabels();
+    this.scene.add(this.highlight, this.preview);
     // The page listens on the container: the canvas under it is stretched while the camera moves
     this.nav = new Navigation(
       this.camera,
       this.container,
-      { floor: this.floorBox, hitMesh: this.hitMesh, cases: this.hitOrder, furniture: this.furniture() },
+      { floor: this.floorBox, outline, hitMesh: this.hitMesh, cases: this.hitOrder, furniture: this.furniture() },
       () => (this.needsRender = true),
     );
-    this.nav.onTap = (col, at) => this.onColumnClick?.(col, at);
+    this.nav.onTap = (col) => this.onColumnClick?.(col);
     this.nav.onWhere = (col) => this.onWhere?.(col);
-    this.nav.onMode = (mode) => {
-      this.showMapLabels(mode);
-      this.onMode?.(mode);
-    };
-    this.showMapLabels(this.nav.mode);
-
+    this.nav.onMode = (mode) => this.onMode?.(mode);
     new ResizeObserver(() => this.resize()).observe(this.container);
     // A window dragged to a screen of another density keeps its size: nothing else reports it
     const watchDensity = () =>
@@ -266,7 +256,7 @@ export class LibraryScene {
     detail.repeat.copy(planks.repeat);
     const floorMat = new MeshStandardMaterial({
       map: planks,
-      color: "#c4c3c4",
+      color: "#dfdace",
       bumpMap: detail,
       bumpScale: 0.0015,
       roughnessMap: detail,
@@ -279,8 +269,8 @@ export class LibraryScene {
     this.scene.add(floor);
     // The model stands on a dark base, like an architect's maquette
     const base = new Mesh(
-      new ExtrudeGeometry(floorShape(1, 0.6), { depth: 0.3, bevelEnabled: false }).rotateX(Math.PI / 2),
-      new MeshStandardMaterial({ color: "#1d2026", roughness: 0.8 }),
+      new ExtrudeGeometry(floorShape(1, 0.24), { depth: 0.3, bevelEnabled: false }).rotateX(Math.PI / 2),
+      new MeshStandardMaterial({ color: "#535963", roughness: 0.8 }),
     );
     base.position.y = -0.02; // top 2 cm under the floor: closer z-fights at overview distance
     base.receiveShadow = true;
@@ -294,12 +284,6 @@ export class LibraryScene {
     this.obstacles = await buildRoom(this.scene, columns, aniso, at, texture, contacts);
     this.tableSpots = islands;
     floorMat.aoMap = this.contactShadows(w, d, contacts);
-    const el = document.createElement("div");
-    el.className = "scene-label scene-label-entry";
-    el.textContent = "כניסה";
-    const tag = new CSS2DObject(el);
-    tag.position.copy(at).setY(2.5);
-    this.scene.add(tag);
     this.buildHitBoxes();
     this.buildLights(w, d);
   }
@@ -487,7 +471,7 @@ export class LibraryScene {
   }
 
   private buildLights(w: number, d: number) {
-    const sky = new HemisphereLight("#f6f9ff", "#bcb3ab", 1.24);
+    const sky = new HemisphereLight("#f6f9ff", "#dbd2c4", 1.52);
     this.scene.add(sky);
     const sun = new DirectionalLight("#fffaf4", 0.86);
     sun.position.set(-w * 0.22, 26, -d * 0.08);
@@ -554,48 +538,21 @@ export class LibraryScene {
     ];
   }
 
-  /**
-   * The map's labels fade out on the way down among the shelves. Once gone they are dropped from the
-   * label pass: placing an unseen label costs the page a style and layout round every frame.
-   */
-  private showMapLabels(mode: NavMode) {
-    this.labels.domElement.dataset.mode = mode;
-    clearTimeout(this.hideMapLabels);
-    const show = (visible: boolean) => {
-      for (const tag of this.mapLabels) tag.visible = visible;
-      this.needsRender = true;
-    };
-    if (mode === "overview") show(true);
-    else this.hideMapLabels = window.setTimeout(show, MAP_LABEL_FADE, false);
+  inspectColumn(col: Column | null) {
+    this.nav.inspectCase(col);
   }
 
-  /** The plan's area names and a letter over each row of cases, for the overview. */
-  private buildRowLabels() {
-    for (const { x, z, name } of areas) {
-      const el = document.createElement("div");
-      el.className = "scene-label scene-label-row scene-label-area";
-      el.textContent = name;
-      const tag = new CSS2DObject(el);
-      tag.position.set(x, 1, z);
-      this.mapLabels.push(tag);
-      this.scene.add(tag);
-    }
-    const rows = new Map<string, Column[]>();
-    for (const col of this.columns.values()) {
-      const letter = col.id[0]!;
-      rows.set(letter, [...(rows.get(letter) ?? []), col]);
-    }
-    for (const [letter, cols] of rows) {
-      const el = document.createElement("div");
-      el.className = "scene-label scene-label-row";
-      el.textContent = letter.toUpperCase();
-      const tag = new CSS2DObject(el);
-      tag.position
-        .copy(cols.reduce((sum, col) => sum.add(col.center), new Vector3()).divideScalar(cols.length))
-        .setY(Math.max(...cols.map((col) => col.height)) + 0.4);
-      this.mapLabels.push(tag);
-      this.scene.add(tag);
-    }
+  previewShelf(col?: Column, shelf?: number) {
+    this.preview.traverse((o) => {
+      if (o instanceof Mesh) {
+        o.geometry.dispose();
+        o.material.dispose();
+      }
+    });
+    this.preview.clear();
+    this.highlight.visible = !col;
+    if (col && shelf) this.addShelfGlow(col, shelf, false, this.preview);
+    this.needsRender = true;
   }
 
   /** Highlight the shelves and fly there. */
@@ -615,10 +572,14 @@ export class LibraryScene {
 
     if (cols.length === 1) {
       const col = cols[0]!;
-      const shelf = this.shelfCenter(col, Math.min(Math.max(hits[0]!.shelf, 1), col.shelves));
-      // on the shelf's own top edge: in view from the reading distance the camera lands at
-      this.addLabel(shelf.clone().setY(shelf.y + col.gap / 2 + 0.08), label);
-      this.nav.frameCase(col, shelf);
+      this.addLabel(
+        col.center
+          .clone()
+          .addScaledVector(col.front, col.depth / 2)
+          .setY(col.height + 0.025),
+        label,
+      );
+      this.nav.inspectCase(col, true);
     } else {
       const col = cols[0]!;
       this.addLabel(col.center.clone().setY(col.height + 0.35), label);
@@ -651,7 +612,7 @@ export class LibraryScene {
   }
 
   private shelfCenter(col: Column, shelf: number) {
-    const y = col.base + (col.shelves - shelf) * col.gap + col.gap / 2 + BOARD / 2;
+    const y = shelfBottom(col, shelf) + (col.gap - BOARD) / 2;
     return col.center
       .clone()
       .setY(y)
@@ -660,9 +621,9 @@ export class LibraryScene {
 
   // ---------------------------------------------------------------- highlight
 
-  private addShelfGlow(col: Column, shelf: number, lit: boolean) {
+  private addShelfGlow(col: Column, shelf: number, lit: boolean, group = this.highlight) {
     const m = this.placement(col);
-    const y = col.base + (col.shelves - shelf) * col.gap + BOARD;
+    const y = shelfBottom(col, shelf);
     const h = col.gap - BOARD;
     const inner = col.width - 2 * BOARD;
     const arc = col.arc;
@@ -706,12 +667,12 @@ export class LibraryScene {
       depthWrite: false,
       toneMapped: false,
     });
-    this.highlight.add(new Mesh(back, backMat));
-    this.pulse.push({ mat: backMat, base: 0.95 });
+    group.add(new Mesh(back, backMat));
+    if (group === this.highlight) this.pulse.push({ mat: backMat, base: 0.95 });
 
     // Gold frame around the opening: two lit strips and two side posts
     const stripMat = new MeshBasicMaterial({ color: "#ffc95e", toneMapped: false });
-    for (const g of frame) this.highlight.add(new Mesh(g, stripMat));
+    for (const g of frame) group.add(new Mesh(g, stripMat));
 
     if (!lit) return;
     const target = this.shelfCenter(col, shelf);

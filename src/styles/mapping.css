@@ -109,17 +109,16 @@ body {
   overflow: auto;
   display: flex;
   justify-content: center;
-  align-items: flex-start;
+  align-items: center;
+  min-width: 0;
   padding: 12px;
 }
 
 .map svg {
   stroke: none;
-  width: min(100%, 640px);
+  width: 100%;
   flex: none;
-  height: auto;
-  /* The floor is not a rectangle: shade its own outline instead of a card. */
-  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.4));
+  height: 100%;
 }
 
 #zoomMap[aria-pressed="true"] {
@@ -133,48 +132,47 @@ body {
 }
 
 .map.enlarged {
+  align-items: flex-start;
   justify-content: flex-start;
 }
 
 .map.enlarged svg {
   width: 1580px;
+  height: auto;
 }
 
 .col-node {
   cursor: pointer;
-  transition: opacity 0.15s;
+  transition: fill 0.15s;
 }
 
 .col-node:hover {
-  opacity: 0.75;
+  fill: #dfbc78;
 }
 
-.col-complete,
-.col-complete * {
+.col-complete {
   fill: var(--ok) !important;
   stroke: #2f8f5b !important;
 }
 
-.col-disabled,
-.col-disabled *:not(text):not(tspan) {
+.col-disabled {
   fill: #555 !important;
   stroke: #444 !important;
   pointer-events: none !important;
 }
 
 /* An outline on a part of the drawing is scaled up with it: the keyboard's column takes a dark edge instead */
-.col-node:focus-visible {
+.col-node:focus {
   outline: none;
 }
 
-.col-node:focus-visible,
-.col-node:focus-visible * {
+.col-node:focus-visible {
   stroke: #14161b !important;
   stroke-width: 0.16 !important;
 }
 
 .col-selected,
-.col-selected * {
+.col-node:hover {
   stroke: var(--gold) !important;
   stroke-width: 0.12 !important;
 }
