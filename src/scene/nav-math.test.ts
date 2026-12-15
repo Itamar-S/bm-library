@@ -4,10 +4,12 @@ import {
   PLAN_FOV,
   clearAhead,
   columnDistance,
-  columnGesture,
+  crosses,
   cutWeight,
+  dragged,
   exploreFov,
   halfTan,
+  labelSpot,
   lensZoom,
   nextView,
   type NavMode,
@@ -18,7 +20,10 @@ import {
   fitDistance,
   liftOver,
   pivotDistance,
+  planFrame,
+  shutOff,
   sightline,
+  startView,
   tiltBand,
   tiltStep,
   wheelInput,
@@ -283,19 +288,85 @@ describe("cutWeight", () => {
   });
 });
 
-describe("column gestures", () => {
-  const down = { x: 100, y: 150, t: 100 };
-  const up = { x: 102, y: 151, t: 170 };
-  it("opens on one press, only zooming on a nearby second mouse click on the same case", () => {
-    expect(columnGesture(down, up, null, true)).toBe("select");
-    expect(columnGesture(down, up, down, false)).toBe("select");
-    expect(columnGesture(down, up, down, true)).toBe("zoom");
-    expect(columnGesture(down, up, { ...down, x: 80 }, true)).toBe("select");
-    expect(columnGesture(down, up, { ...down, t: -200 }, true)).toBe("select");
+describe("dragged", () => {
+  it("tells a drag from a trembling finger", () => {
+    expect(dragged({ x: 100, y: 150 }, 103, 152)).toBe(false);
+    expect(dragged({ x: 100, y: 150 }, 112, 150)).toBe(true);
   });
-  it("ignores cancelled gestures, holds and drags even if only the release moved", () => {
-    expect(columnGesture(null, up, null, true)).toBe("ignore");
-    expect(columnGesture(down, { ...up, t: 700 }, null, false)).toBe("ignore");
-    expect(columnGesture(down, { ...up, x: 112 }, down, true)).toBe("ignore");
+});
+
+describe("startView", () => {
+  it("takes the link over what was chosen last, and that over the overview", () => {
+    expect(startView("plan", "explore")).toBe("plan");
+    expect(startView("overview", "plan")).toBe("overview");
+    expect(startView(null, "explore")).toBe("explore");
+    expect(startView(null, null)).toBe("overview");
+  });
+  it("ignores what is no view", () => {
+    expect(startView("title", "plan")).toBe("plan");
+    expect(startView("", "nonsense")).toBe("overview");
+  });
+});
+
+describe("planFrame", () => {
+  const pad = { left: 24, right: 96, top: 76, bottom: 60 };
+  const points = [
+    { x: 7.45, z: 9.05 },
+    { x: -7, z: -12 },
+    { x: 2, z: 4 },
+  ];
+  it("keeps the entrance, the route and the case inside the padding", () => {
+    for (const [w, h] of [
+      [836, 800],
+      [390, 395],
+      [320, 333],
+    ] as const) {
+      const f = planFrame(points, w, h, pad);
+      for (const p of points) {
+        const x = w / 2 + (p.x - f.x) / f.m;
+        const y = h / 2 + (p.z - f.z) / f.m;
+        expect(x).toBeGreaterThanOrEqual(pad.left - 1e-6);
+        expect(x).toBeLessThanOrEqual(w - pad.right + 1e-6);
+        expect(y).toBeGreaterThanOrEqual(pad.top - 1e-6);
+        expect(y).toBeLessThanOrEqual(h - pad.bottom + 1e-6);
+      }
+    }
+  });
+  it("leaves context round a case by the door", () => {
+    const f = planFrame([points[0]!], 836, 800, pad);
+    expect(f.m * (800 - pad.top - pad.bottom)).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe("labelSpot", () => {
+  const size = { w: 160, h: 30 };
+  const at = { x: 300, y: 300 };
+  const on = (p: { x: number; y: number }) => ({ ...p, ...size });
+  it("sits just above the light", () => {
+    expect(labelSpot(at, size, 20, [], [], 800)).toEqual({ x: 300, y: 265 });
+  });
+  it("gives way to a route that comes from above, but never drops onto the light", () => {
+    const route = [
+      { x: 300, y: 20 },
+      { x: 300, y: 300 },
+    ];
+    const spot = labelSpot(at, size, 20, route, [], 800);
+    expect(crosses(route[0]!, route[1]!, on(spot))).toBe(false);
+    expect(spot.y + size.h / 2).toBeLessThanOrEqual(at.y - 20);
+  });
+  it("keeps off the entrance marker and inside the canvas", () => {
+    const entrance = { x: 300, y: 262, w: 70, h: 28 };
+    const spot = labelSpot(at, size, 20, [], [entrance], 800);
+    expect(Math.abs(spot.y - entrance.y) >= 29 || Math.abs(spot.x - entrance.x) >= 115).toBe(true);
+    expect(labelSpot({ x: 10, y: 300 }, size, 20, [], [], 390).x).toBeGreaterThanOrEqual(size.w / 2);
+  });
+});
+
+describe("shutOff", () => {
+  it("marks a walled-in pocket, and does not leak around the edge of a row", () => {
+    // 4 x 3 with a wall at i = 2: the column at i = 3 is a pocket
+    const blocked = new Uint8Array(12);
+    for (let j = 0; j < 3; j++) blocked[j * 4 + 2] = 1;
+    expect([...shutOff(blocked, 4, [0, 0])]).toEqual([0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]);
   });
 });

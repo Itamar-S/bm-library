@@ -55,7 +55,6 @@ import {
   windows,
   chairs,
   carrels,
-  carrelWidth,
   copier,
   piers,
   exitPier,
@@ -222,7 +221,7 @@ export async function buildRoom(
   }
   const ink = "#202125",
     graphite = "#505660",
-    silver = "#b8bbbd",
+    stripe = "#74777f",
     skirting = "#7d6a5a";
   const obstacles: { c: Vector3; hx: number; hz: number }[] = [];
   const pause = slices();
@@ -492,9 +491,9 @@ export async function buildRoom(
     box(wood, 0.03, CEILING, width - 0.04, x - 0.015, CEILING / 2, z - 0.02);
     for (const y of [0.26, 0.4, 0.54]) box(trim, 0.005, 0.047, width - 0.04, x - 0.0325, y, z - 0.02);
   }
-  for (const { x, z, yaw } of sockets)
+  for (const { x, y, z, yaw } of sockets)
     for (const side of [-0.07, 0.07])
-      tint(new BoxGeometry(0.11, 0.085, 0.016).translate(side, 1.1, 0.008).rotateY(yaw).translate(x, 0, z), "#dedbd2");
+      tint(new BoxGeometry(0.11, 0.085, 0.016).translate(side, y, 0.008).rotateY(yaw).translate(x, 0, z), "#dedbd2");
   const tiles = texture("ceiling", "#b7b3ad");
   tiles.repeat.set(WIDTH / 4.8, LENGTH / 4.8);
   ceiling.add(
@@ -590,7 +589,8 @@ export async function buildRoom(
       bar(dark, 0.022, 0.15, 0.04, width / 2 - 0.05, 1.5, 0.08);
       continue;
     }
-    const internal = Math.abs(x) < X && Math.abs(z) < Z;
+    // The lobby window looks into another room, every other one into the yard.
+    const internal = yaw === Math.PI;
     const pane = (list: BufferGeometry[], w: number, h: number, along: number, inset: number) =>
       face(
         list,
@@ -790,34 +790,39 @@ export async function buildRoom(
     box(dark, 0.05, 0.125, 0.055, x, 0.8125, z, yaw);
     box(dark, 0.4, 0.014, 0.14, x + 0.23 * Math.sin(yaw), 0.757, z + 0.23 * Math.cos(yaw), yaw);
   }
-  for (const { x, z, yaw, pc } of carrels) {
-    const side = Math.cos(yaw);
-    tint(slab(pc ? carrelWidth : 1.016, 0.04, 0.74).translate(x, 0.73, z + side * 0.01), graphite);
+  for (const { x, z, yaw, w, d, pc, end, striped } of carrels) {
+    // Measured from the middle of the desk: u along it, v towards the chair.
+    const at = (g: BufferGeometry, u: number, y: number, v: number) =>
+      g.translate(u, y, v).rotateY(yaw).translate(x, 0, z);
+    const board = (bw: number, h: number, bd: number, u: number, y: number, v: number) =>
+      wood.push(at(new BoxGeometry(bw, h, bd), u, y, v));
+    const mark = (hex: string, bw: number, h: number, bd: number, u: number, y: number, v: number) =>
+      tint(at(new BoxGeometry(bw, h, bd), u, y, v), hex);
+    const inner = w - 0.048,
+      rear = -d / 2;
+    tint(at(slab(pc ? w : inner, 0.04, d - 0.06), 0, 0.73, 0.01), graphite);
     // The computers share an open bench: legs below the counter, posts up to one book shelf.
     const low = pc ? 0.71 : 1.35;
-    box(wood, 1.016, low, 0.04, x, low / 2, z - side * 0.38);
-    box(wood, 1.016, 0.04, 0.34, x, 1.3, z - side * 0.19);
+    board(inner, low, 0.04, 0, low / 2, rear + 0.02);
+    board(inner, 0.07, 0.28, 0, 1.225, rear + 0.18);
     for (const s of [-1, 1]) {
-      const exposed = !carrels.some((c) => c.z === z && Math.abs(c.x - x - s * carrelWidth) < 0.001);
-      const depth = pc ? 0.76 : 0.8;
-      box(wood, 0.024, low, depth, x + s * 0.52, low / 2, z);
-      if (exposed && !pc && x + (s * carrelWidth) / 2 < X - 0.001) {
-        // Wrap the striped end panel around the open corner of each bank.
-        const front = z + side * 0.39;
-        box(wood, 0.09, low, 0.02, x + s * 0.463, low / 2, front);
-        for (const y of [0.35, 0.46, 0.57]) {
-          detail(silver, 0.006, 0.057, depth, x + s * 0.535, y, z);
-          detail(silver, 0.114, 0.057, 0.006, x + s * 0.475, y, front + side * 0.013);
-        }
-      }
-      if (pc) box(wood, 0.024, 0.66, 0.36, x + s * 0.52, 1.08, z - side * 0.2);
+      const u = s * (w / 2 - 0.012);
+      board(0.024, low, pc ? 0.76 : d, u, low / 2, 0);
+      if (pc) board(0.024, 0.66, 0.36, u, 1.08, -0.2);
     }
-    if (pc) monitor(x, z - side * 0.11, yaw);
+    for (const y of [0.34, 0.48, 0.62]) {
+      if (end) mark(stripe, 0.006, 0.057, d, end * (w / 2 + 0.003), y, 0);
+      if (striped) mark(stripe, w, 0.057, 0.006, 0, y, rear - 0.003);
+    }
+    if (pc) monitor(x - 0.11 * Math.sin(yaw), z - 0.11 * Math.cos(yaw), yaw);
     else {
-      detail("#f8f5e9", 0.15, 0.09, 0.02, x + 0.33, 1.03, z - side * 0.35);
-      for (const dx of [0.3, 0.36]) detail(graphite, 0.028, 0.032, 0.006, x + dx, 1.03, z - side * 0.337);
+      mark("#f8f5e9", 0.15, 0.09, 0.02, 0.33, 1.03, rear + 0.05);
+      for (const u of [0.3, 0.36]) mark(graphite, 0.028, 0.032, 0.006, u, 1.03, rear + 0.063);
     }
-    block(x, z + side * 0.22, carrelWidth, 1.22);
+    // The chair needs room behind it as well.
+    const across = Math.abs(Math.sin(yaw)) > 0.5,
+      reach = d + 0.42;
+    block(x + 0.21 * Math.sin(yaw), z + 0.21 * Math.cos(yaw), across ? reach : w, across ? w : reach);
   }
   {
     const { x, z } = reception;

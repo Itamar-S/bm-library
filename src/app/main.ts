@@ -10,15 +10,13 @@ import {
   type ShelfConfig,
   type ShelfHit,
   type ShelfRange,
-  type Submission,
 } from "../lib/shelves";
 import type { BookDetail, SearchMode, Section } from "../lib/types";
-import { compressNumbers, escapeHtml, padCode } from "../lib/text";
-import type { Column } from "../scene/model/room";
+import { compressNumbers, escapeHtml } from "../lib/text";
 import type { LibraryScene } from "../scene/library";
-import { nextView, type NavMode } from "../scene/nav-math";
+import { nextView, startView, type NavMode } from "../scene/nav-math";
 import { CatalogClient } from "./catalog-client";
-import { cardHtml, colName, detailHtml, locHtml, placeHtml, placeText, sectionsHtml, skeletonHtml } from "./render";
+import { cardHtml, detailHtml, locHtml, placeHtml, placeText, sectionsHtml, skeletonHtml } from "./render";
 import { initSheet } from "./sheet";
 
 const PAGE = 40;
@@ -38,7 +36,6 @@ const results = $("results");
 const sentinel = $("sentinel");
 const detailView = $("detailView");
 const toastEl = $("toast");
-const colTip = $("colTip");
 const nav = $("nav");
 const navHint = $("navHint");
 const navView = $("navView");
@@ -53,6 +50,20 @@ function readMode(url: URLSearchParams): SearchMode {
   return mode === "title" || mode === "author" || mode === "code" ? mode : "all";
 }
 
+/** Storage can be blocked (private mode, embedded views): then nothing is remembered. */
+function stored(key: string, set?: string): string | null {
+  try {
+    if (set) localStorage.setItem(key, set);
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+const VIEW_KEY = "bm.view";
+/** The view the reader chose. A search may leave it for a look at the shelf, and closing the book returns to it. */
+let chosenView = startView(params.get("view"), stored(VIEW_KEY));
+
 const state = {
   mode: readMode(params),
   sections: [] as Section[],
@@ -64,7 +75,6 @@ const state = {
 };
 
 let shelfConfig: ShelfConfig = FALLBACK_SHELF_CONFIG;
-let latest = new Map<string, Submission>();
 let ranges: ShelfRange[] | null = null;
 let shelfLoadFailed = false;
 let scene: LibraryScene | null = null;
@@ -236,8 +246,9 @@ function closeDetail(viaHistory = true) {
   listView.hidden = false;
   if (card) results.querySelector<HTMLElement>(card)?.focus(); // back to the keyboard's place in the list
   document.title = "קטלוג הספרייה";
+  const zoomed = scene?.hasFocus && chosenView === "plan";
   scene?.clearFocus();
-  if (scene?.mode === "explore") scene.show("overview");
+  if (zoomed || scene?.mode !== chosenView) scene?.show(chosenView);
   // A book opened from a link has no page of ours behind it: going back would leave the catalog
   if (viaHistory && history.state?.inApp) history.back();
   else syncUrl();
@@ -262,7 +273,6 @@ function renderLocation(fly: boolean) {
 }
 
 function focusHits(hits: ShelfHit[]) {
-  closeColumnTip();
   if (!scene || !hits.length) return scene?.clearFocus();
   const first = hits[0]!;
   const label =
@@ -293,7 +303,9 @@ detailView.addEventListener("click", (ev) => {
 
 async function share() {
   if (!state.detail) return;
-  const url = location.href;
+  const link = new URL(location.href);
+  link.searchParams.set("view", chosenView);
+  const url = link.href;
   try {
     if (navigator.share) await navigator.share({ title: state.detail.title, url });
     else {
@@ -314,6 +326,8 @@ function urlFor(book?: string) {
   if (q) p.set("q", q);
   if (state.mode !== "all") p.set("mode", state.mode);
   if (book) p.set("book", book);
+  // The overview goes without saying, unless this device would open in another view
+  if (chosenView !== "overview" || startView(null, stored(VIEW_KEY)) !== "overview") p.set("view", chosenView);
   const s = p.toString();
   return s ? `?${s}` : location.pathname;
 }
@@ -337,6 +351,7 @@ window.addEventListener("popstate", () => {
   if (id) void openBook(id, false);
   else closeDetail(false);
   if (searched) void runSearch();
+  else syncUrl(); // the entry may name a view chosen before this one
 });
 
 document.addEventListener("keydown", (ev) => {
@@ -347,7 +362,6 @@ document.addEventListener("keydown", (ev) => {
   } else if (ev.key === "Escape") {
     if (!guide.hidden) closeGuide();
     else if (navViews.hasAttribute("data-open")) closeViewMenu();
-    else if (!colTip.hidden) closeColumnTip();
     else if (state.detail) closeDetail();
     else if (input.value) {
       input.value = "";
@@ -386,8 +400,7 @@ function updateHints(mode: NavMode) {
   const mouse = device === "mouse";
   const pan = mouse ? "גררו בלחצן ימני להזזה" : "החליקו בשתי אצבעות להזזה";
   const zoom = mouse ? "גלגלו לזום" : "צבטו לזום";
-  navHint.textContent =
-    mode !== "explore" ? pan + ", " + zoom + ", לחצו על עמודה להצגת המדפים" : "גררו לסיבוב, " + pan + ", " + zoom;
+  navHint.textContent = (mode === "explore" ? "גררו לסיבוב, " : "") + pan + ", " + zoom;
 }
 
 $("scene").addEventListener("mapinput", (ev) => {
@@ -406,7 +419,9 @@ const mapHasKeys = () => {
 const VIEW_NAMES: Record<NavMode, string> = { overview: "תלת-ממד", explore: "סיור", plan: "מבט על" };
 
 function showView(mode: NavMode) {
-  closeColumnTip();
+  chosenView = mode;
+  stored(VIEW_KEY, mode);
+  syncUrl();
   scene?.show(mode);
 }
 
@@ -418,8 +433,7 @@ function setTool(tool: "pan" | "orbit") {
 
 let hintTimer = 0;
 function showMode(mode: NavMode) {
-  if (mode !== "explore") closeColumnTip();
-  nav.dataset.mode = mode;
+  nav.dataset.mode = $("scene").dataset.view = mode;
   const name = VIEW_NAMES[mode];
   const next = `מעבר לתצוגת ${VIEW_NAMES[nextView(mode)]}`;
   $("navViewText").textContent = name;
@@ -517,18 +531,8 @@ nav.addEventListener("click", (ev) => {
 
 const GUIDE_SEEN = "bm.guide.seen";
 
-/** Storage can be blocked (private mode, embedded views): then the guide simply shows again. */
-function guideSeen(set?: true): boolean {
-  try {
-    if (set) localStorage.setItem(GUIDE_SEEN, "1");
-    return localStorage.getItem(GUIDE_SEEN) === "1";
-  } catch {
-    return false;
-  }
-}
-
 function showGuide() {
-  if (guideSeen() || state.detail) return;
+  if (stored(GUIDE_SEEN) || state.detail) return;
   guide.hidden = false;
   // A dialog takes the keyboard, unless a search is already being typed
   if (document.activeElement === document.body) $("guideOk").focus({ preventScroll: true });
@@ -536,7 +540,7 @@ function showGuide() {
 
 function closeGuide() {
   if (guide.hidden || guide.classList.contains("out")) return;
-  guideSeen(true);
+  stored(GUIDE_SEEN, "1");
   guide.classList.add("out");
   setTimeout(() => (guide.hidden = true), 250);
 }
@@ -550,82 +554,11 @@ $("panel").addEventListener("focusin", closeGuide);
 // ------------------------------------------------------------------ 3D + shelves
 
 const sheet = initSheet($("panel"), $("grabber"), (right, bottom) => {
-  closeColumnTip();
   scene?.setInsets(right, bottom);
   // the guide centres itself in the canvas left free
   document.documentElement.style.setProperty("--free-r", `${right}px`);
   document.documentElement.style.setProperty("--free-b", `${bottom}px`);
 });
-
-function closeColumnTip() {
-  if (colTip.hidden) return;
-  const keyboard = colTip.querySelector(":focus-visible");
-  colTip.hidden = true;
-  scene?.selectColumn(null);
-  if (keyboard) $("scene").focus({ preventScroll: true });
-}
-
-function showColumnTip(col: Column | null, zoom = false) {
-  if (!col) return closeColumnTip();
-  scene?.selectColumn(col);
-  const rows = Array.from({ length: col.shelves }, (_, i) => {
-    const r = latest.get(`${col.id}|${i + 1}`);
-    const text = !r
-      ? `<span class="muted">לא מופה</span>`
-      : r.status === "indexed"
-        ? `<bdi dir="ltr">${escapeHtml(padCode(r.start_code))} - ${escapeHtml(padCode(r.end_code))}</bdi>`
-        : `<span class="muted">${r.status === "empty" ? "ריק" : "לא מקוטלג"}</span>`;
-    return `<li><button type="button" data-shelf="${i + 1}" aria-pressed="false"><span>מדף ${i + 1}</span>${text}</button></li>`;
-  }).join("");
-  colTip.innerHTML = `<div class="col-tip-head"><strong id="column-title">עמודה <bdi dir="ltr">${escapeHtml(colName(col.id))}</bdi></strong>
-    <button type="button" data-zoom>התקרבו לעמודה</button>
-    <button type="button" class="icon-btn" data-close aria-label="סגירה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button></div>
-    <ul>${rows}</ul>`;
-  colTip.hidden = false;
-  // Overlay the map without changing its projection or the camera's fitted view.
-  const dock = (centered: boolean) => {
-    colTip.removeAttribute("style");
-    if (!scene || innerWidth <= 760) return;
-    const bounds = nav.getBoundingClientRect();
-    const anchor = scene.columnPosition(col);
-    const top = bounds.top + 50,
-      bottom = navViews.getBoundingClientRect().top - 12;
-    colTip.style.maxHeight = `${Math.max(100, bottom - top)}px`;
-    const width = colTip.offsetWidth;
-    const x =
-      centered || (scene.mode === "explore" && anchor.x < bounds.right / 2)
-        ? bounds.right - width
-        : anchor.x + width + 36 < bounds.right
-          ? anchor.x + 36
-          : anchor.x - width - 36;
-    const y = centered ? (top + bottom) / 2 : anchor.y;
-    colTip.style.left = `${Math.max(bounds.left, Math.min(x, bounds.right - width))}px`;
-    colTip.style.top = `${Math.max(top, Math.min(y - colTip.offsetHeight / 2, bottom - colTip.offsetHeight))}px`;
-  };
-  const approach = () => {
-    dock(true);
-    const phone = innerWidth <= 760;
-    scene?.inspectColumn(col, {
-      right: phone ? 0 : colTip.offsetWidth + 28,
-      bottom: phone ? colTip.offsetHeight + 8 : 0,
-    });
-  };
-  colTip.querySelector<HTMLButtonElement>("[data-zoom]")!.onclick = approach;
-  if (zoom) approach();
-  else dock(false);
-  const buttons = colTip.querySelectorAll<HTMLButtonElement>("[data-shelf]");
-  for (const button of buttons) {
-    const select = () => {
-      if (button.getAttribute("aria-pressed") === "true") return;
-      for (const b of buttons) b.setAttribute("aria-pressed", String(b === button));
-      scene?.previewShelf(col, Number(button.dataset.shelf));
-    };
-    button.onpointerenter = select;
-    button.onfocus = select;
-    button.onclick = select;
-  }
-  colTip.querySelector<HTMLButtonElement>("[data-close]")!.onclick = closeColumnTip;
-}
 
 async function startScene() {
   const host = $("scene");
@@ -642,40 +575,9 @@ async function startScene() {
     return;
   }
   scene = await mod.LibraryScene.create(host, shelvesFor);
-  const map = scene;
-  const columns = [...map.columns.values()].sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }));
-  let index = 0;
-  map.onColumnClick = (col, zoom) => {
-    if (col) index = columns.indexOf(col);
-    showColumnTip(col, zoom);
-  };
-  const indicate = () => {
-    const col = columns[index]!;
-    map.hoverColumn(col);
-    host.setAttribute("aria-label", `עמודה ${colName(col.id)}. עברו בין עמודות בחצים ולחצו Enter להצגת המדפים`);
-  };
-  // Arrows go from column to column for a reader who came here by keyboard. After a click on the map they move it.
-  let byKeyboard = false;
-  host.tabIndex = 0;
-  host.onfocus = () => {
-    byKeyboard = host.matches(":focus-visible");
-    if (byKeyboard) indicate();
-  };
-  host.onblur = () => map.hoverColumn(null);
-  host.addEventListener("pointerdown", () => (byKeyboard = false));
-  host.onkeydown = (ev) => {
-    if (!byKeyboard) return;
-    if (ev.key === "Enter") {
-      showColumnTip(columns[index]!);
-      colTip.querySelector<HTMLButtonElement>("[data-close]")!.focus({ preventScroll: true });
-    } else if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
-      index = (index + (ev.key === "ArrowRight" ? 1 : -1) + columns.length) % columns.length;
-      indicate();
-    } else return;
-    ev.preventDefault();
-  };
   scene.onMode = showMode;
   scene.onWhere = showWhere;
+  if (chosenView !== "overview") scene.show(chosenView, false);
   showMode(scene.mode);
   nav.hidden = false;
   showGuide();
@@ -694,7 +596,6 @@ startScene().catch((err: unknown) => {
 
 syncShelves((rows) => {
   const byShelf = latestByShelf(rows);
-  latest = new Map([...byShelf].map(([k, v]) => [k.toLowerCase(), v]));
   ranges = toRanges(byShelf);
   renderLocation(!!state.detail && !scene?.hasFocus);
 }).catch((err: unknown) => {

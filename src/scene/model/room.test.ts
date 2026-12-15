@@ -7,7 +7,6 @@ import {
   LENGTH,
   WIDTH,
   carrels,
-  carrelWidth,
   chairs,
   copier,
   entrance,
@@ -129,16 +128,40 @@ describe("library joinery", () => {
         x + ", " + z,
       ).toBe(true);
   });
-  it("seats a straight chair at every desk and puts six desks flush with the north wall", () => {
+  it("stands five lines of two desks at right angles to the north wall, with room to walk between them", () => {
     const north = carrels.filter((c) => c.z < -12);
-    expect(north).toHaveLength(6);
-    for (const c of north) {
-      expect(c.z - 0.4).toBeCloseTo(-LENGTH / 2);
-      expect(c.yaw).toBe(0);
+    const lines = [...new Set(north.map((c) => c.x))].sort((a, b) => a - b);
+    expect(lines).toHaveLength(5);
+    for (const x of lines) {
+      const line = north.filter((c) => c.x === x);
+      expect(line).toHaveLength(2);
+      expect(line.filter((c) => c.end)).toHaveLength(1);
+      expect(Math.min(...line.map((c) => c.z - c.w / 2))).toBeCloseTo(-LENGTH / 2);
+      for (const c of line) expect(Math.abs(Math.sin(c.yaw))).toBeCloseTo(1);
     }
-    for (const { x, z, yaw } of carrels)
+    // A little right of the middle between the shelves and the exit wall.
+    const right = lines[4]! + 0.35,
+      centre = (lines[0]! - 0.35 + right) / 2,
+      shelves = columns.find((c) => c.id === "a15")!;
+    const middle = (shelves.center.x + DEPTH / 2 + secondExit.x) / 2;
+    expect(centre - middle).toBeGreaterThan(0);
+    expect(centre - middle).toBeLessThan(1);
+    expect(secondExit.x - right).toBeGreaterThan(1.2);
+    // Back to back in pairs, the last one on its own.
+    const gaps = lines.slice(1).map((x, i) => x - lines[i]! - 0.7);
+    for (const i of [0, 2]) expect(gaps[i]).toBeCloseTo(0);
+    for (const i of [1, 3]) expect(gaps[i]).toBeGreaterThan(1.4);
+  });
+  it("seats a straight chair at every desk and table", () => {
+    for (const { x, z, yaw, d } of carrels)
       expect(
-        chairs.filter((c) => c.x === x && c.yaw === yaw && Math.abs(c.z - z - 0.54 * Math.cos(yaw)) < 1e-6),
+        chairs.filter(
+          (c) =>
+            c.yaw === yaw &&
+            !c.rolling &&
+            Math.hypot(c.x - x, c.z - z) < d / 2 + 0.2 &&
+            (c.x - x) * Math.sin(yaw) + (c.z - z) * Math.cos(yaw) > d / 2,
+        ),
       ).toHaveLength(1);
     expect(study.filter((t) => !t.oval)).toHaveLength(2);
     for (const t of study) {
@@ -157,11 +180,22 @@ describe("library joinery", () => {
     expect(gap).toBeLessThan(1);
     for (const t of [near!, far!]) expect(t.z - t.d / 2).toBeGreaterThan(piers[2]!.z + 1);
   });
-  it("fits the table ends and the east desk banks against the window wall", () => {
+  it("fits the table ends and the computer bench against the window wall", () => {
     for (const table of study.slice(0, 2)) expect(table.x + table.w / 2).toBeCloseTo(WIDTH / 2);
-    const east = carrels.filter((c) => c.x > 0 && c.z > -12);
-    for (const z of new Set(east.map((c) => c.z)))
-      expect(Math.max(...east.filter((c) => c.z === z).map((c) => c.x)) + carrelWidth / 2).toBeCloseTo(WIDTH / 2);
+    expect(Math.max(...carrels.filter((c) => c.z > 5).map((c) => c.x + c.w / 2))).toBeCloseTo(WIDTH / 2);
+  });
+  it("leaves no gap between the copier, its pier, the two desks a side and the window wall", () => {
+    const pier = piers[1]!;
+    const desks = carrels.filter((c) => Math.abs(c.z - pier.z) < 1.5);
+    expect(desks).toHaveLength(4);
+    expect(Math.min(...desks.map((c) => c.x - c.w / 2))).toBeCloseTo(pier.x + 0.27);
+    expect(Math.max(...desks.map((c) => c.z + c.d / 2))).toBeGreaterThan(pier.z - 0.2);
+    const end = Math.max(...desks.map((c) => c.x + c.w / 2));
+    for (const { z } of desks) {
+      expect(inside(end - 0.01, z)).toBe(true);
+      expect(inside(end + 0.01, z)).toBe(false);
+    }
+    expect(copier.x + 0.32).toBeCloseTo(pier.x - 0.27);
   });
   it("faces the island and reception chairs toward their curved desks", () => {
     for (const center of [...islands, reception]) {
@@ -226,7 +260,7 @@ describe("library joinery", () => {
   it("keeps furniture and piers clear of the bookcases", () => {
     const furniture = [
       ...study,
-      ...carrels.map((c) => ({ ...c, w: carrelWidth, d: 0.8 })),
+      ...carrels.map((c) => (Math.abs(Math.sin(c.yaw)) > 0.5 ? { ...c, w: c.d, d: c.w } : c)),
       ...piers.map((p) => ({ ...p, w: 0.54, d: 0.54 })),
       ...chairs.map((c) => ({ ...c, w: 0.6, d: 0.6 })),
       { ...copier, w: 0.78, d: 0.72 },

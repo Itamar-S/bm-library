@@ -7,7 +7,7 @@ import { compressNumbers, escapeHtml as e } from "../lib/text";
 
 /** Numbers like "1-17" stay left-to-right inside Hebrew text. */
 const ltr = (s: string | number) => `<bdi dir="ltr">${e(s)}</bdi>`;
-export const colName = (col: string) => col.toUpperCase();
+const colName = (col: string) => col.toUpperCase();
 
 /** "f10" in plain words: row F, column 10. Bold marks the parts to look for on the signs. */
 export function placeHtml(col: string): string {

@@ -55,10 +55,10 @@ body {
   animation: label-in 0.5s var(--ease) both;
 }
 
+/* opacity alone: the renderer keeps the label's position in its transform */
 @keyframes label-in {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.92);
   }
 }
 
@@ -75,116 +75,48 @@ body {
   backdrop-filter: blur(16px);
 }
 
-.column-hover {
+/* On the plan the label keeps above the light on the case (see LibraryScene.placeLabel) */
+.scene[data-view="plan"] .scene-label {
+  translate: var(--dx, 0) var(--dy, 0);
+}
+
+/* shown once the flight has landed and there is a clear place for it */
+.scene[data-view="plan"] .scene-label:not(.is-placed) {
+  visibility: hidden;
+  animation: none;
+}
+
+.scene-label.is-placed {
+  transition: translate 0.25s var(--ease);
+}
+
+.scene-entrance {
+  left: 0;
+  top: 0;
   direction: rtl;
-  translate: 0 -85%;
-  padding: 5px 9px;
-  background: var(--surface);
-  color: var(--gold);
-  border: 1px solid var(--line-strong);
+  padding: 6px 10px;
+  border: 1.5px solid var(--gold);
   border-radius: 9px;
-  font-size: 12px;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.col-tip {
-  position: fixed;
-  display: flex;
-  flex-direction: column;
-  z-index: 3;
-  width: min(253px, 45vw);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  backdrop-filter: blur(18px);
+  font: 600 13px/1 var(--font);
+  color: var(--text);
+  background: var(--surface-solid);
   box-shadow: var(--shadow);
-  animation: pop 0.22s var(--ease) both;
+  white-space: nowrap;
+  translate: calc(50% + 12px) 0; /* beside the door, outside the wall */
 }
 
-.col-tip-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: -4px -6px 6px 0;
-}
-
-.col-tip strong {
-  color: var(--gold);
-}
-
-.col-tip .icon-btn svg {
-  width: 16px;
-  height: 16px;
-}
-
-.col-tip [data-zoom] {
-  background: var(--gold);
-  color: var(--gold-ink);
-  font-size: 13px;
-  font-weight: 650;
-  border-radius: 9px;
-  min-height: 36px;
-  padding: 5px 9px;
-}
-.col-tip [data-zoom]:hover {
-  filter: brightness(1.08);
-}
-.col-tip [data-zoom]:active {
-  scale: 0.97;
-}
-.col-tip ul {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  font-size: 13px;
-}
-
-.col-tip li button {
-  width: 100%;
-  min-height: 40px;
-  color: inherit;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 4px;
-  border-top: 1px solid var(--line);
-}
-.col-tip li button[aria-pressed="true"] {
-  background: rgba(242, 196, 107, 0.14);
-  color: var(--gold);
-  border-radius: 7px;
-}
-@media (max-width: 760px) {
-  .col-tip {
-    inset: auto 10px calc(var(--free-b, 0px) + 8px);
-    width: auto;
-    max-height: clamp(118px, calc((100dvh - var(--free-b, 0px)) * 0.4), 164px);
-    padding: 6px 12px;
-  }
-  .col-tip-head {
-    margin: 0;
-  }
-  .col-tip li button,
-  .col-tip [data-zoom] {
-    min-height: 42px;
-  }
-  body:has(.col-tip:not([hidden])) :is(.nav-tools, .nav-views) {
-    display: none;
-  }
-}
-
-@keyframes pop {
-  from {
-    opacity: 0;
-    scale: 0.94;
-  }
+/* the door itself, at the start of the way */
+.scene-entrance::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: -20px;
+  width: 13px;
+  height: 13px;
+  border: 3px solid var(--gold);
+  border-radius: 50%;
+  background: var(--surface-solid);
+  translate: 0 -50%;
 }
 
 /* ---------------------------------------------------------------- map controls */
@@ -1538,7 +1470,6 @@ button.link {
   .scene,
   .scene-note,
   .nav,
-  .col-tip,
   .guide,
   .toast,
   .boot,

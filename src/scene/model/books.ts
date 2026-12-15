@@ -67,11 +67,17 @@ export async function buildBooks(scene: Scene, columns: Column[], aniso: number,
     await pause();
   }
   // Reference books on the shelf above each desk share the atlas, but have no catalogue IDs.
-  for (const { x, z, yaw, pc } of carrels) {
-    const count = (pc ? 8 : 3) + Math.floor(rand() * 10);
+  for (const { x, z, yaw, w, d, books } of carrels) {
+    const count = books + Math.floor(rand() * (books ? 10 : 4)),
+      back = d / 2 - 0.19;
     for (let i = 0; i < count; i++) {
       const height = 0.21 + rand() * 0.1;
-      book.position.set(x - 0.47 + i * 0.045, 1.32 + height / 2, z - Math.cos(yaw) * 0.19);
+      const u = 0.06 - w / 2 + i * 0.045;
+      book.position.set(
+        x + u * Math.cos(yaw) - back * Math.sin(yaw),
+        1.26 + height / 2,
+        z - u * Math.sin(yaw) - back * Math.cos(yaw),
+      );
       book.rotation.set(0, yaw, 0);
       book.scale.set(0.044, height, 0.22);
       book.updateMatrix();

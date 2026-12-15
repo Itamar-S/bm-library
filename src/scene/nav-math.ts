@@ -14,6 +14,11 @@ export const VIEWS = ["overview", "explore", "plan"] as const;
 export type NavMode = (typeof VIEWS)[number];
 export const nextView = (mode: NavMode): NavMode => VIEWS[(VIEWS.indexOf(mode) + 1) % VIEWS.length]!;
 
+const asView = (v: string | null) => VIEWS.find((mode) => mode === v);
+/** The view the page opens in: the one a link asks for, else the one chosen last time. */
+export const startView = (url: string | null, stored: string | null): NavMode =>
+  asView(url) ?? asView(stored) ?? "overview";
+
 /** Vertical field of view of the overview, in degrees. The camera's zoom narrows or widens it for other views. */
 export const BASE_FOV = 42;
 /** So narrow that walls stand upright: the plan reads as flat, and the camera can still fly into it. */
@@ -210,14 +215,100 @@ export function clearAhead(
 
 type Point = { x: number; z: number };
 
-export type Press = { x: number; y: number; t: number };
-
-export function dragged(start: Press, x: number, y: number) {
+/** Further than a finger trembles: a press has become a drag. */
+export function dragged(start: { x: number; y: number }, x: number, y: number) {
   return Math.hypot(x - start.x, y - start.y) > 6;
 }
 
-export function columnGesture(start: Press | null, end: Press, previous: Press | null, mouse: boolean) {
-  if (!start || dragged(start, end.x, end.y) || end.t - start.t >= 500) return "ignore";
-  if (mouse && previous && end.t - previous.t < 320 && !dragged(previous, end.x, end.y)) return "zoom";
-  return "select";
+/**
+ * Where the plan is looked at so that `points` fill a canvas of `w` by `h` pixels, less `pad` for what stands
+ * on its edges. Never closer than `least` metres across. `m` is metres per pixel.
+ */
+export function planFrame(
+  points: Point[],
+  w: number,
+  h: number,
+  pad: { left: number; right: number; top: number; bottom: number },
+  least = 10,
+) {
+  const xs = points.map((p) => p.x);
+  const zs = points.map((p) => p.z);
+  const [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+  const across = Math.max(80, w - pad.left - pad.right);
+  const down = Math.max(80, h - pad.top - pad.bottom);
+  const m = Math.max((x1 - x0) / across, (z1 - z0) / down, least / Math.min(across, down));
+  return {
+    m,
+    x: (x0 + x1) / 2 - ((pad.left - pad.right) / 2) * m,
+    z: (z0 + z1) / 2 - ((pad.top - pad.bottom) / 2) * m,
+  };
+}
+
+type Pixel = { x: number; y: number };
+/** A box on the screen: its centre and size. */
+export type Box = Pixel & { w: number; h: number };
+
+/** Whether the line from `a` to `b` runs through a box. */
+export function crosses(a: Pixel, b: Pixel, box: Box) {
+  let enter = 0;
+  let exit = 1;
+  for (const [p, d, mid, half] of [
+    [a.x, b.x - a.x, box.x, box.w / 2],
+    [a.y, b.y - a.y, box.y, box.h / 2],
+  ] as const) {
+    if (!d) {
+      if (Math.abs(p - mid) > half) return false;
+      continue;
+    }
+    const t0 = (mid - half - p) / d;
+    const t1 = (mid + half - p) / d;
+    enter = Math.max(enter, Math.min(t0, t1));
+    exit = Math.min(exit, Math.max(t0, t1));
+  }
+  return enter <= exit;
+}
+
+/**
+ * Centre of a label of `w` by `h` pixels for the spot `at`: above it by `gap`, as near as it can be without
+ * lying on the route or on another box, inside a canvas of `width` pixels.
+ */
+export function labelSpot(
+  at: Pixel,
+  { w, h }: { w: number; h: number },
+  gap: number,
+  route: Pixel[],
+  taken: Box[],
+  width: number,
+): Pixel {
+  const within = (x: number) => clamp(x, w / 2 + 8, Math.max(w / 2 + 8, width - w / 2 - 8));
+  const first = { x: within(at.x), y: at.y - gap - h / 2 };
+  const clear = ({ x, y }: Pixel) => {
+    const box = { x, y, w: w + 12, h: h + 12 };
+    return (
+      y - h / 2 > 8 &&
+      !route.some((b, i) => i > 0 && crosses(route[i - 1]!, b, box)) &&
+      !taken.some((t) => Math.abs(t.x - x) < (t.w + box.w) / 2 && Math.abs(t.y - y) < (t.h + box.h) / 2)
+    );
+  };
+  const spots = [0, 40, -40, 80, -80, 120, -120, 160, -160].flatMap((dx) =>
+    Array.from({ length: 10 }, (_, i) => ({ x: within(at.x + dx), y: first.y - i * 16 })),
+  );
+  const far = (p: Pixel) => Math.hypot(p.x - first.x, p.y - first.y);
+  return spots.sort((a, b) => far(a) - far(b)).find(clear) ?? first;
+}
+
+/** The walk grid with every cell marked that cannot be walked to from `start`. */
+export function shutOff(blocked: Uint8Array, cols: number, start: [number, number]) {
+  const shut = new Uint8Array(blocked.length).fill(1);
+  const open = [start[1] * cols + start[0]];
+  while (open.length) {
+    const k = open.pop()!;
+    if (!shut[k] || blocked[k]) continue;
+    shut[k] = 0;
+    if (k % cols > 0) open.push(k - 1);
+    if (k % cols < cols - 1) open.push(k + 1);
+    if (k >= cols) open.push(k - cols);
+    if (k + cols < blocked.length) open.push(k + cols);
+  }
+  return shut;
 }

@@ -3,15 +3,16 @@
 // Three views, one button that goes round them (on the canvas, or O). Esc leads back to the overview:
 //
 //   Overview  The whole floor as a tilted map with north fixed, fitted to the part of the canvas the
-//             search panel leaves free. Drag pans, wheel or pinch zooms, a tap shows shelves. Zooming in far enough walks in too.
+//             search panel leaves free. Drag pans, wheel or pinch zooms. Zooming in far enough walks in too.
 //   Explore   Among the shelves. Drag orbits about what is in the middle of the view, right drag or
 //             two fingers or Shift/Alt drag pan, wheel or pinch zooms. Searching for a book lands here, facing its shelf.
 //   Plan      The floor plan: straight down, north up, through a lens so long that it reads as flat.
-//             Moves like the overview, never tilts or turns.
+//             Moves like the overview, never tilts or turns. A search stays in it: the way from the
+//             entrance to the case is brought into view.
 //
 // Rules every view keeps:
 //   - Zoom and pan hold on to the point under the pointer (or between two fingers): it stays there
-//     while the camera moves. A double click zooms to a case.
+//     while the camera moves.
 //   - The orbit point is put back on what the view centre hits at the start of every orbit, and rests
 //     at shelf height otherwise. It never goes under the floor or out of the building, so neither
 //     does the camera, but for a case seen whole from outside the aisle.
@@ -41,8 +42,6 @@ import {
   columnDistance,
   cutWeight,
   dragged,
-  columnGesture,
-  type Press,
   exitDistance,
   exploreFov,
   fitDistance,
@@ -50,6 +49,7 @@ import {
   lensZoom,
   liftOver,
   pivotDistance,
+  planFrame,
   smoothstep,
   tiltStep,
   wheelFactor,
@@ -118,8 +118,6 @@ export class Navigation<C extends NavCase> {
   onMode: ((mode: NavMode) => void) | null = null;
   /** The case the view rests by while exploring (null: on the map, or out in the open). */
   onWhere: ((col: C | null) => void) | null = null;
-  onTap: ((col: C | null, zoom?: boolean) => void) | null = null;
-  onHover: ((col: C | null) => void) | null = null;
 
   private controls: CameraControls;
   private where: C | null = null;
@@ -245,14 +243,31 @@ export class Navigation<C extends NavCase> {
   /** The floor plan, all of it, in the free part of the canvas. */
   plan(animate = true) {
     this.setMode("plan");
+    const { target, dist } = this.wholePlan();
+    this.fly(this.above(target, dist), target, false, animate, lensZoom(PLAN_FOV));
+    this.refit = () => this.plan(this.started);
+  }
+
+  private wholePlan() {
     const { x: tanX, y } = this.viewTan(PLAN_FOV);
     const tanY = y * Math.max(0.45, 1 - 104 / (this.size.h - this.insets.bottom));
     const target = this.world.floor.getCenter(new Vector3()).setY(PIVOT_Y);
     const points = this.world.outline.map(([x, z]) => ({ x: x - target.x, y: z - target.z, z: 2 }));
     const dist = fitDistance(points, tanX * 0.94, tanY * 0.96);
     this.planFar = dist * 1.05;
+    return { target, dist };
+  }
+
+  /** The part of the floor plan these points are in, with room round it for the labels and the controls. */
+  planTo(points: Vector3[], animate = true) {
+    this.setMode("plan");
+    const { w, h } = this.size;
+    const pad = { left: 24, right: 96, top: 76, bottom: 78 };
+    const { m, x, z } = planFrame(points, w - this.insets.right, h - this.insets.bottom, pad);
+    const target = new Vector3(x, PIVOT_Y, z);
+    const dist = Math.min((m * h) / (2 * halfTan(PLAN_FOV)), this.wholePlan().dist);
     this.fly(this.above(target, dist), target, false, animate, lensZoom(PLAN_FOV));
-    this.refit = () => this.plan(this.started);
+    this.refit = () => this.planTo(points, this.started);
   }
 
   /** Straight above a point, a hair to the south of it: that is what keeps north up. */
@@ -261,7 +276,7 @@ export class Navigation<C extends NavCase> {
   }
 
   /** From the overview or the plan down among the shelves, around the middle of what is in view. */
-  explore() {
+  explore(animate = true) {
     if (this.mode === "explore") return;
     const c = this.controls;
     const target = c.getTarget(new Vector3(), true);
@@ -272,7 +287,7 @@ export class Navigation<C extends NavCase> {
     const polar = 1.05;
     const azimuth = c.azimuthAngle + 0.45; // turned a little: the shelves read as 3D
     const pos = new Vector3(Math.sin(azimuth) * Math.sin(polar), Math.cos(polar), Math.cos(azimuth) * Math.sin(polar));
-    this.fly(pos.multiplyScalar(r).add(target), target, false, true, lens);
+    this.fly(pos.multiplyScalar(r).add(target), target, false, animate, lens);
   }
 
   private exploreLens() {
@@ -280,33 +295,18 @@ export class Navigation<C extends NavCase> {
   }
 
   /**
-   * All of a case, straight on, for comparing its rows with the docked shelf list. What stands between it
-   * and a camera that far back is cut away (see `see`).
+   * All of a case, straight on. What stands between it and a camera that far back is cut away (see `see`).
    */
-  inspectCase(col: C, animate = false, dock = { right: 0, bottom: 0 }, swoop = animate) {
+  inspectCase(col: C, animate = true, swoop = animate) {
     this.setMode("explore");
     const { x: tanX, y: tanY } = this.viewTan(exploreFov(this.size.w / this.size.h));
-    const freeWidth = Math.max(80, this.size.w - this.insets.right);
-    const freeHeight = Math.max(80, this.size.h - this.insets.bottom);
-    const need = columnDistance(
-      col.width,
-      col.height,
-      (tanX * Math.max(80, freeWidth - dock.right)) / freeWidth,
-      (tanY * Math.max(80, freeHeight - dock.bottom)) / freeHeight,
-    );
-    const dist = need + col.depth / 2;
-    // Aim beside the case, so that it stands in the middle of what the list leaves free
-    const aside = (need * tanX * dock.right) / freeWidth;
-    const target = col.center
-      .clone()
-      .setY(Math.max(FLOOR_Y, col.height / 2 - (need * tanY * dock.bottom) / freeHeight));
-    target.x += col.front.z * aside;
-    target.z -= col.front.x * aside;
+    const dist = columnDistance(col.width, col.height, tanX, tanY) + col.depth / 2;
+    const target = col.center.clone().setY(col.height / 2);
     const eye = target.clone().addScaledVector(col.front, dist);
     this.fly(eye, target, swoop, animate, this.exploreLens());
     const others = this.solids.filter((_, i) => this.world.cases[i] !== col);
     this.cut = { col, eye, room: clearAhead(col, dist, others, inside) };
-    this.refit = () => this.inspectCase(col, this.flying, dock, false);
+    this.refit = () => this.inspectCase(col, this.flying, false);
   }
 
   /** Several cases at once, from the side their books face. */
@@ -356,12 +356,7 @@ export class Navigation<C extends NavCase> {
   private locate() {
     let near: C | null = null;
     if (this.mode === "explore") {
-      // An inspected case, as long as it is the one in front of the camera; the view may aim beside it
-      const { cut, controls } = this;
-      const t =
-        cut && controls.getPosition(this.v1, false).distanceTo(cut.eye) < 0.3
-          ? cut.col.center
-          : controls.getTarget(new Vector3(), false);
+      const t = this.controls.getTarget(new Vector3(), false);
       let best = 3.5 ** 2;
       for (const c of this.world.cases) {
         const d = (c.center.x - t.x) ** 2 + (c.center.z - t.z) ** 2;
@@ -416,8 +411,6 @@ export class Navigation<C extends NavCase> {
   private interrupt(dead = false) {
     if (!dead || this.flying) this.refit = null; // a press on a view at rest has changed nothing yet
     this.flyToken++;
-    this.onHover?.(null);
-    if (!dead) this.onTap?.(null); // what a tap showed is about a view that is going away
     if (this.flying || dead) {
       const c = this.controls;
       const p = c.getPosition(this.v1, false);
@@ -632,8 +625,8 @@ export class Navigation<C extends NavCase> {
     /** The world point held under the pointer, or between two fingers, and the case a pinch closes in on. */
     let grab: { point: Vector3; col: C | null } | null = null;
     let spread = 0;
-    let tap: Press | null = null;
-    let previous: { col: C; press: Press } | null = null;
+    /** Where the main button went down, until the press becomes a drag. */
+    let press: { x: number; y: number } | null = null;
 
     const pans = () => {
       const [first] = pts.values();
@@ -673,48 +666,27 @@ export class Navigation<C extends NavCase> {
         y: e.clientY,
         button: e.pointerType === "mouse" ? (e.shiftKey || e.altKey ? 2 : e.button) : 0,
       });
-      // Only the main button taps: a right or middle click is a pan that went nowhere
-      tap =
-        pts.size === 1 && e.button === 0 && !e.shiftKey && !e.altKey
-          ? { x: e.clientX, y: e.clientY, t: performance.now() }
-          : null;
-      if (!tap) this.onTap?.(null);
+      press = pts.size === 1 && e.button === 0 && !e.shiftKey && !e.altKey ? { x: e.clientX, y: e.clientY } : null;
       regrab();
     });
     const lift = (e: PointerEvent) => {
       if (!pts.delete(e.pointerId)) return;
+      press = null;
       regrab();
-      const start = tap;
-      tap = null;
-      const last = previous;
-      previous = null;
-      if (!start || pts.size || e.type !== "pointerup") return;
-      const press = { x: e.clientX, y: e.clientY, t: performance.now() };
-      const { col } = this.pick(press.x, press.y);
-      const mouse = e.pointerType === "mouse";
-      const action = columnGesture(start, press, last && last.col === col ? last.press : null, mouse);
-      if (action === "ignore") return;
-      if (mouse && col && action === "select") previous = { col, press };
-      this.onTap?.(col, action === "zoom");
     };
     el.addEventListener("pointermove", (e) => {
       const p = pts.get(e.pointerId);
-      if (!p) {
-        if (e.pointerType === "mouse" && !e.buttons && !pts.size && !this.flying)
-          this.onHover?.(this.pick(e.clientX, e.clientY).col);
-        return;
-      }
+      if (!p) return;
       // The button came up where the page could not see it (another window took the focus mid-drag)
       if (e.pointerType === "mouse" && !e.buttons) return lift(e);
       p.x = e.clientX;
       p.y = e.clientY;
-      if (tap) {
+      if (press) {
         // camera-controls listens on document. Keep finger jitter out of its orbit gesture.
-        if (!dragged(tap, p.x, p.y)) return e.stopPropagation();
+        if (!dragged(press, p.x, p.y)) return e.stopPropagation();
         if (!pans()) this.repivot();
-        tap = null;
+        press = null;
         this.refit = null;
-        this.onTap?.(null);
       }
       const h = hold();
       if (!h || !grab || !pans()) return;
@@ -725,11 +697,8 @@ export class Navigation<C extends NavCase> {
       }
       this.glide(grab.point, h.x, h.y, k, DRAG_SMOOTH, h.d ? grab.col : null);
     });
-    el.addEventListener("pointerleave", () => this.onHover?.(null));
     el.addEventListener("pointerup", lift);
     el.addEventListener("pointercancel", lift);
-    // Pointerup can open a card under the finger. Do not send the subsequent touch click to its buttons.
-    el.addEventListener("touchend", (e) => e.preventDefault(), { passive: false });
     // Right drag pans and a long press is a hold: neither opens the browser's menu
     el.addEventListener("contextmenu", (e) => e.preventDefault());
     let lastPan = -Infinity;

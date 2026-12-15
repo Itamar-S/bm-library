@@ -44,6 +44,9 @@ import {
 } from "three";
 import CameraControls from "camera-controls";
 import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
+import { Line2 } from "three/addons/lines/Line2.js";
+import { LineGeometry } from "three/addons/lines/LineGeometry.js";
+import { LineMaterial } from "three/addons/lines/LineMaterial.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { findPath } from "./geometry";
 import { buildRoom, arcSlab, floorShape, footprint } from "./model/build";
@@ -61,7 +64,7 @@ import {
   shelfBottom,
   type Column,
 } from "./model/room";
-import { BASE_FOV, type NavMode, type Solid } from "./nav-math";
+import { BASE_FOV, halfTan, labelSpot, type NavMode, type Solid, shutOff } from "./nav-math";
 import { Navigation } from "./navigation";
 import { MotionResolution } from "./resolution";
 import { backdropTexture, roomTextures } from "./textures";
@@ -93,9 +96,11 @@ export function webglAvailable(): boolean {
   }
 }
 
+/** The north end of the light on a case: its top on the plan. */
+const lightTop = (col: Column) => col.center.clone().add(new Vector3(0, 0, -col.width * 0.8));
+
 export class LibraryScene {
   readonly columns = new Map<string, Column>();
-  onColumnClick: ((col: Column | null, zoom?: boolean) => void) | null = null;
   onMode: ((mode: NavMode) => void) | null = null;
   /** The column the view rests by while exploring. */
   onWhere: ((col: { id: string } | null) => void) | null = null;
@@ -109,12 +114,21 @@ export class LibraryScene {
   private floorBox = new Box3();
   private ceiling = new Group();
   private highlight = new Group();
-  /** The found cases from above, where their own tops hide the lit shelves. */
+  /** What the plan shows of a search: the found cases (their tops hide the lit shelves), the way and the entrance. */
   private found = new Group();
-  private preview = new Group();
-  private selection = new Group();
-  private hover = new Group();
-  private hovered: Column | null = null;
+  private foundCols: Column[] = [];
+  /** The way from the entrance to the first found case, corner by corner. */
+  private way: Vector3[] = [];
+  private dots: InstancedMesh | null = null;
+  private label: CSS2DObject | null = null;
+  private entranceTag: CSS2DObject | null = null;
+  private labelPlaced = false;
+  /** Where the label and the entrance were on the screen a frame ago. */
+  private lastEnds = [
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+  ];
+  private insets = { right: 0, bottom: 0 };
   private hitMesh!: InstancedMesh;
   private hitOrder: Column[] = [];
   private pulse: { mat: MeshBasicMaterial; base: number }[] = [];
@@ -126,7 +140,23 @@ export class LibraryScene {
   private obstacles: { c: Vector3; hx: number; hz: number }[] = [];
   private tableSpots: Vector3[] = [];
   private walk: { blocked: Uint8Array; cols: number; rows: number } | null = null;
-  private routeMat = new MeshBasicMaterial({ color: "#ffb84a", toneMapped: false, transparent: true, opacity: 0.9 });
+  private routeMat = new MeshBasicMaterial({ color: "#ffb84a", toneMapped: false, transparent: true, opacity: 0.6 });
+  /** The way on the plan: as wide on the screen from any height, dashes on a dark edge. */
+  private wayEdge = new LineMaterial({
+    color: "#3a2500",
+    linewidth: 3.5,
+    depthTest: false,
+    transparent: true,
+    opacity: 0.35,
+  });
+  private wayDash = new LineMaterial({
+    color: "#ffc044",
+    linewidth: 2,
+    depthTest: false,
+    transparent: true,
+    dashed: true,
+    toneMapped: false,
+  });
   /** The room's opaque meshes, each with the depth-only material that stands in for it in the pre-pass. */
   private solids: { mesh: Mesh; material: Material; depth: Material }[] = [];
   private resolution: MotionResolution;
@@ -188,7 +218,7 @@ export class LibraryScene {
   private async init(shelvesFor: (col: string) => number) {
     await this.build(shelvesFor);
     this.collectSolids();
-    this.scene.add(this.highlight, this.preview, this.selection, this.hover);
+    this.scene.add(this.highlight);
     // The page listens on the container: the canvas under it is stretched while the camera moves
     this.nav = new Navigation(
       this.camera,
@@ -196,8 +226,6 @@ export class LibraryScene {
       { floor: this.floorBox, outline, hitMesh: this.hitMesh, cases: this.hitOrder, furniture: this.furniture() },
       () => (this.needsRender = true),
     );
-    this.nav.onTap = (col, zoom) => this.onColumnClick?.(col, zoom);
-    this.nav.onHover = (col) => this.hoverColumn(col);
     this.nav.onWhere = (col) => this.onWhere?.(col);
     this.nav.onMode = (mode) => this.onMode?.(mode);
     new ResizeObserver(() => this.resize()).observe(this.container);
@@ -229,6 +257,7 @@ export class LibraryScene {
     if (!col || this.hasFocus || this.disposed) return;
     this.addShelfGlow(col, 1, false);
     this.addBeacon(col, 0);
+    this.highlight.add(this.found);
     this.addRoute(col);
     this.renderer.compile(this.highlight, this.camera, this.scene);
     this.clearFocus();
@@ -345,7 +374,10 @@ export class LibraryScene {
     return this.walk;
   }
 
-  /** Amber dots on the floor from the entrance to the aisle in front of the case. */
+  /**
+   * The way from the entrance to the aisle in front of the case: amber dots on the floor, and on the plan a
+   * dashed line. A straight line where the grid knows no way.
+   */
   private addRoute(col: Column) {
     if (!this.entrance) return;
     const CELL = 0.2;
@@ -356,26 +388,35 @@ export class LibraryScene {
       Math.min(rows - 1, Math.max(0, Math.floor((v.z - min.z) / CELL))),
     ];
     // Nearest walkable cell, searching outward ring by ring
-    const near = ([i, j]: [number, number]): [number, number] | null => {
+    const near = ([i, j]: [number, number], shut = blocked): [number, number] | null => {
       for (let r = 0; r < 12; r++)
         for (let di = -r; di <= r; di++)
           for (let dj = -r; dj <= r; dj++) {
             if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
             const a = i + di;
             const b = j + dj;
-            if (a >= 0 && b >= 0 && a < cols && b < rows && !blocked[b * cols + a]) return [a, b];
+            if (a >= 0 && b >= 0 && a < cols && b < rows && !shut[b * cols + a]) return [a, b];
           }
       return null;
     };
     const door = this.entrance.at;
     const start = near(cell(door.clone().addScaledVector(this.entrance.dir, 0.45)));
-    const goal = near(cell(col.center.clone().addScaledVector(col.front, col.depth / 2 + 0.5)));
+    // A pocket between a case and the desks has no way in: end at the nearest spot that has one
+    const shut = start ? shutOff(blocked, cols, start) : blocked;
+    const goal = near(cell(col.center.clone().addScaledVector(col.front, col.depth / 2 + 0.5)), shut);
     const path = start && goal && findPath(blocked, cols, rows, start, goal);
-    if (!path) return;
     const pts = [
       door.clone(),
-      ...path.map(([i, j]) => new Vector3(min.x + (i + 0.5) * CELL, 0, min.z + (j + 0.5) * CELL)),
+      ...(path || []).map(([i, j]) => new Vector3(min.x + (i + 0.5) * CELL, 0, min.z + (j + 0.5) * CELL)),
+      col.center.clone().addScaledVector(col.front, col.depth / 2),
     ];
+    this.way = pts;
+    const line = new LineGeometry().setPositions(pts.flatMap((p) => [p.x, 0.03, p.z]));
+    for (const [i, material] of [this.wayEdge, this.wayDash].entries()) {
+      const way = new Line2(line, material).computeLineDistances();
+      way.renderOrder = 3 + i;
+      this.found.add(way);
+    }
     const dots: Vector3[] = [];
     for (let k = 1; k < pts.length; k++) {
       const a = pts[k - 1]!;
@@ -383,9 +424,10 @@ export class LibraryScene {
       const len = a.distanceTo(b);
       for (let t = dots.length ? 0.3 : 0.25; t < len; t += 0.3) dots.push(a.clone().lerp(b, t / len));
     }
-    const mesh = new InstancedMesh(new CircleGeometry(0.06, 16).rotateX(-Math.PI / 2), this.routeMat, dots.length);
+    const mesh = new InstancedMesh(new CircleGeometry(0.04, 16).rotateX(-Math.PI / 2), this.routeMat, dots.length);
     const m = new Matrix4();
     dots.forEach((p, k) => mesh.setMatrixAt(k, m.makeTranslation(p.x, 0.016, p.z)));
+    this.dots = mesh;
     this.highlight.add(mesh);
   }
 
@@ -505,9 +547,13 @@ export class LibraryScene {
     return this.nav.mode;
   }
 
-  /** Fly to one of the views: each shows the whole library, but for exploring, which goes in from what is in view. */
-  show(mode: NavMode) {
-    this.nav[mode]();
+  /**
+   * Fly to one of the views: each shows the whole library, but for exploring, which goes in from what is in
+   * view. While something is found, the plan shows the way to it and exploring faces it.
+   */
+  show(mode: NavMode, animate = true) {
+    this.nav[mode](animate);
+    if (mode !== "overview" && this.foundCols.length) this.frameFound();
   }
 
   /** One zoom step: below 1 in, above 1 out. */
@@ -538,31 +584,8 @@ export class LibraryScene {
     ];
   }
 
-  inspectColumn(col: Column, dock: { right: number; bottom: number }) {
-    this.nav.inspectCase(col, true, dock);
-  }
-
-  columnPosition(col: Column) {
-    const p = col.center
-      .clone()
-      .setY(col.height / 2)
-      .project(this.camera);
-    return { x: ((p.x + 1) * this.container.clientWidth) / 2, y: ((1 - p.y) * this.container.clientHeight) / 2 };
-  }
-
-  private clearOverlay(group: Group) {
-    group.traverse((o) => {
-      if (o instanceof CSS2DObject) o.element.remove();
-      if (o instanceof Mesh) {
-        o.geometry.dispose();
-        o.material.dispose();
-      }
-    });
-    group.clear();
-    this.needsRender = true;
-  }
-
-  private markColumn(col: Column, group: Group) {
+  /** A case lit up from above. */
+  private markColumn(col: Column) {
     const { arc, width, depth, height } = col;
     const half = arc ? width / (2 * arc.r) : 0;
     const g = arc
@@ -584,53 +607,14 @@ export class LibraryScene {
       new MeshBasicMaterial({
         color: "#ffca62",
         transparent: true,
-        opacity: group === this.hover ? 0.24 : 0.36,
+        opacity: 0.85,
         depthWrite: false,
         depthTest: false,
         toneMapped: false,
       }),
     );
-    group.add(glow);
-  }
-
-  hoverColumn(col: Column | null) {
-    if (col === this.hovered) return;
-    this.hovered = col;
-    this.container.style.cursor = col ? "pointer" : "";
-    this.clearOverlay(this.hover);
-    if (!col) return;
-    this.markColumn(col, this.hover);
-    const tag = document.createElement("span");
-    tag.className = "column-hover";
-    tag.textContent = "עמודה " + col.id.toUpperCase();
-    const label = new CSS2DObject(tag);
-    label.position.copy(col.center).setY(col.height + 0.1);
-    this.hover.add(label);
-  }
-
-  selectColumn(col: Column | null) {
-    this.hoverColumn(null);
-    this.clearOverlay(this.selection);
-    if (col) this.markColumn(col, this.selection);
-    this.previewShelf();
-  }
-
-  previewShelf(col?: Column, shelf?: number) {
-    this.clearOverlay(this.preview);
-    this.highlight.visible = !col;
-    if (col && shelf) {
-      this.addShelfGlow(col, shelf, false, this.preview);
-      // From above, other shelves can hide the selected opening.
-      for (const [i, mesh] of this.preview.children.entries()) {
-        if (!(mesh instanceof Mesh)) continue;
-        mesh.material.depthTest = false;
-        mesh.material.depthWrite = false;
-        mesh.material.transparent = true;
-        mesh.material.opacity = i === 0 ? 0.32 : 1;
-        mesh.renderOrder = 2;
-      }
-    }
-    this.needsRender = true;
+    glow.renderOrder = 2;
+    this.found.add(glow);
   }
 
   /** Highlight the shelves and fly there. */
@@ -645,28 +629,62 @@ export class LibraryScene {
     }
     // Several beams add up to white when seen from above: share the brightness out
     for (const col of cols) this.addBeacon(col, 0.4 / Math.sqrt(cols.length));
-    for (const col of cols) this.markColumn(col, this.found);
+    for (const col of cols) this.markColumn(col);
     this.highlight.add(this.found);
     this.focusedAt = this.timer.getElapsed();
     this.addRoute(cols[0]!);
 
-    if (cols.length === 1) {
-      const col = cols[0]!;
-      this.addLabel(
-        col.center
-          .clone()
-          .addScaledVector(col.front, col.depth / 2)
-          .setY(col.height + 0.025),
-        label,
-      );
-      this.nav.inspectCase(col, true);
-    } else {
-      const col = cols[0]!;
-      this.addLabel(col.center.clone().setY(col.height + 0.35), label);
-      this.nav.frameGroup(cols);
-    }
+    const col = cols[0]!;
+    const at = col.center.clone();
+    if (cols.length === 1) at.addScaledVector(col.front, col.depth / 2).setY(col.height + 0.025);
+    else at.setY(col.height + 0.35);
+    this.label = this.addLabel(at, "scene-label", label);
+    this.entranceTag = this.addLabel(this.entrance!.at, "scene-entrance", "כניסה", this.found);
+    this.foundCols = cols;
+    this.labelPlaced = false;
+    this.frameFound();
     this.needsRender = true;
     return true;
+  }
+
+  /** Brings what was found into view. The plan stays a plan, and takes in the entrance and the way. */
+  private frameFound() {
+    const cols = this.foundCols;
+    if (this.mode === "plan") this.nav.planTo([...this.way, ...cols.flatMap((c) => [c.center, lightTop(c)])]);
+    else if (cols.length === 1) this.nav.inspectCase(cols[0]!);
+    else this.nav.frameGroup(cols);
+  }
+
+  private onScreen(v: Vector3) {
+    const { clientWidth: w, clientHeight: h } = this.container;
+    const p = v.clone().project(this.camera);
+    return { x: ((p.x + 1) * w) / 2, y: ((1 - p.y) * h) / 2 };
+  }
+
+  /** On the plan the label keeps above all that is lit, and off the way and the entrance. */
+  private placeLabel() {
+    const { label, entranceTag } = this;
+    if (!label || !entranceTag) return;
+    const boxOf = (el: HTMLElement) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height };
+    };
+    // The case furthest up the screen: above its light is above all of them
+    const at = this.foundCols.map((c) => this.onScreen(lightTop(c))).reduce((a, b) => (b.y < a.y ? b : a));
+    const { offsetWidth, offsetHeight } = label.element;
+    const spot = labelSpot(
+      at,
+      { w: offsetWidth, h: offsetHeight },
+      10,
+      this.way.map((v) => this.onScreen(v)),
+      [boxOf(entranceTag.element)],
+      this.container.clientWidth - this.insets.right,
+    );
+    const from = this.onScreen(label.position);
+    label.element.style.setProperty("--dx", `${Math.round(spot.x - from.x)}px`);
+    label.element.style.setProperty("--dy", `${Math.round(spot.y - from.y)}px`);
+    void label.element.offsetWidth; // it appears in its place instead of sliding there
+    label.element.classList.add("is-placed");
   }
 
   get hasFocus() {
@@ -680,6 +698,9 @@ export class LibraryScene {
     });
     this.highlight.clear();
     this.found.clear();
+    this.foundCols = [];
+    this.way = [];
+    this.dots = this.label = this.entranceTag = null;
     this.spot.intensity = 0;
     this.pulse = [];
     this.rings = [];
@@ -688,6 +709,7 @@ export class LibraryScene {
 
   /** Room the panel or bottom sheet takes over the canvas, so the view centres in what is visible. */
   setInsets(right: number, bottom: number) {
+    this.insets = { right, bottom };
     this.nav.setInsets(right, bottom);
     this.needsRender = true;
   }
@@ -702,7 +724,7 @@ export class LibraryScene {
 
   // ---------------------------------------------------------------- highlight
 
-  private addShelfGlow(col: Column, shelf: number, lit: boolean, group = this.highlight) {
+  private addShelfGlow(col: Column, shelf: number, lit: boolean) {
     const m = this.placement(col);
     const y = shelfBottom(col, shelf);
     const h = col.gap - BOARD;
@@ -748,12 +770,12 @@ export class LibraryScene {
       depthWrite: false,
       toneMapped: false,
     });
-    group.add(new Mesh(back, backMat));
-    if (group === this.highlight) this.pulse.push({ mat: backMat, base: 0.95 });
+    this.highlight.add(new Mesh(back, backMat));
+    this.pulse.push({ mat: backMat, base: 0.95 });
 
     // Gold frame around the opening: two lit strips and two side posts
     const stripMat = new MeshBasicMaterial({ color: "#ffc95e", toneMapped: false });
-    for (const g of frame) group.add(new Mesh(g, stripMat));
+    for (const g of frame) this.highlight.add(new Mesh(g, stripMat));
 
     if (!lit) return;
     const target = this.shelfCenter(col, shelf);
@@ -810,13 +832,14 @@ export class LibraryScene {
     this.rings.push(ring);
   }
 
-  private addLabel(at: Vector3, text: string) {
+  private addLabel(at: Vector3, className: string, text: string, group = this.highlight) {
     const el = document.createElement("div");
-    el.className = "scene-label";
+    el.className = className;
     el.textContent = text;
     const obj = new CSS2DObject(el);
     obj.position.copy(at);
-    this.highlight.add(obj);
+    group.add(obj);
+    return obj;
   }
 
   // ---------------------------------------------------------------- loop
@@ -873,6 +896,17 @@ export class LibraryScene {
       this.labels.render(this.scene, this.camera);
       this.needsRender = false;
     }
+    if (this.label && this.mode === "plan") {
+      // The end of a flight creeps for seconds: at rest is when the eye sees no more movement
+      const ends = [this.label.position, this.entrance!.at].map((v) => this.onScreen(v));
+      const still = ends.every((p, i) => Math.hypot(p.x - this.lastEnds[i]!.x, p.y - this.lastEnds[i]!.y) < 0.2);
+      this.lastEnds = ends;
+      if (!still) this.labelPlaced = false;
+      else if (!this.labelPlaced) {
+        this.placeLabel();
+        this.labelPlaced = true;
+      }
+    }
   }
 
   /** Full sharpness at rest. In motion, as much of it as the device draws in time. */
@@ -916,7 +950,13 @@ export class LibraryScene {
     const { renderer, scene, camera } = this;
     const { x, y, z } = camera.position;
     this.ceiling.visible = this.mode === "explore" && y < CEILING && (inside(x, z) || this.nav.seesThrough);
-    this.found.visible = this.mode === "plan";
+    const plan = this.mode === "plan";
+    this.found.visible = plan;
+    if (this.dots) this.dots.visible = !plan;
+    // Dashes 11 pixels long whatever the height
+    const metresPerPixel = (2 * y * halfTan(BASE_FOV)) / camera.zoom / this.container.clientHeight;
+    this.wayDash.dashSize = 8 * metresPerPixel;
+    this.wayDash.gapSize = 6 * metresPerPixel;
     // From above little hides anything, and a second pass over the geometry would cost more than it saves
     if (camera.position.y < PREPASS_BELOW) {
       const background = scene.background;

@@ -9,7 +9,6 @@ import {
   outline,
   piers,
   carrels,
-  carrelWidth,
   chairs,
   study,
   vents,
@@ -61,8 +60,8 @@ export function floorPlan(shelvesFor: (id: string) => number) {
     plan.push(
       `<rect x="${x - w / 2}" y="${z - d / 2}" width="${w}" height="${d}" rx="${oval ? d / 2 : 0.06}" fill="${oval ? "#ebebe5" : "#9eb1c5"}"/>`,
     );
-  for (const { x, z, pc } of carrels) {
-    plan.push(rect(x, z, carrelWidth, 0.8));
+  for (const { x, z, yaw, w, d, pc } of carrels) {
+    plan.push(rect(x, z, w, d, yaw));
     if (pc) plan.push(rect(x, z + 0.1, 0.55, 0.12));
   }
   for (const { x, z } of islands) {
