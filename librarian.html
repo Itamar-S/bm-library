@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#0e1014" />
+    <meta name="robots" content="noindex" />
+    <title>ספרן · קטלוג הספרייה</title>
+    <link rel="icon" href="favicon.ico" />
+    <link rel="stylesheet" href="./src/styles/base.css" />
+    <link rel="stylesheet" href="./src/styles/librarian.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <a class="back" href="./" aria-label="חזרה לקטלוג">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+      </a>
+      <h1>ספרן</h1>
+      <button type="button" id="signOut" class="btn small" hidden>יציאה</button>
+    </header>
+
+    <main>
+      <form id="login" class="card login" hidden>
+        <h2>כניסת ספרן</h2>
+        <label>סיסמת הספרן<input type="password" autocomplete="current-password" dir="ltr" required /></label>
+        <p class="access-error" role="alert"></p>
+        <button type="submit" class="btn primary">כניסה</button>
+      </form>
+
+      <div id="desk" hidden>
+        <section class="card">
+          <h2>המחשב הזה</h2>
+          <p id="kioskState" class="muted"></p>
+          <form id="kioskForm" class="row">
+            <label>שם המחשב<input id="kioskName" maxlength="40" value="מחשב הספרייה" required /></label>
+            <button type="submit" class="btn">הגדרה כמחשב ספרייה</button>
+          </form>
+        </section>
+
+        <section class="card">
+          <h2>קודי כניסה</h2>
+          <p class="muted">החלפת קוד הספרייה תדרוש מכל הטלפונים להזין את הקוד החדש. מחשבי הספרייה לא יושפעו.</p>
+          <form class="row" data-code="library">
+            <label>
+              קוד ספרייה חדש
+              <input type="password" autocomplete="new-password" minlength="6" maxlength="36" dir="ltr" required />
+            </label>
+            <button type="submit" class="btn">החלפה</button>
+          </form>
+          <form class="row" data-code="librarian">
+            <label>
+              סיסמת ספרן חדשה
+              <input type="password" autocomplete="new-password" minlength="6" maxlength="36" dir="ltr" required />
+            </label>
+            <button type="submit" class="btn">החלפה</button>
+          </form>
+        </section>
+
+        <section class="card">
+          <h2>מכשירים מחוברים</h2>
+          <ul id="devices" class="list"></ul>
+        </section>
+
+        <section class="card">
+          <h2>יומן פעולות</h2>
+          <ul id="log" class="list"></ul>
+          <button type="button" id="moreLog" class="btn" hidden>פעולות קודמות</button>
+        </section>
+      </div>
+    </main>
+
+    <div id="toast" class="toast" role="status" hidden></div>
+    <script type="module" src="./src/librarian/main.ts"></script>
+  </body>
+</html>

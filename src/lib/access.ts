@@ -1,0 +1,127 @@
+// Who is using this device. The library code is entered once per device and kept; the librarian
+// password lasts for the open tab only, so a shared computer does not stay a librarian's.
+// The server checks the token on every action: nothing here is a lock by itself.
+
+import { STORE } from "../config";
+import { rpc } from "./rest";
+
+export type Role = "library" | "librarian";
+
+const KEY = `${STORE}.access`;
+const memory = new Map<Role, string>(); // when storage is blocked
+const area = (role: Role) => (role === "librarian" ? sessionStorage : localStorage);
+
+function read(role: Role): string | null {
+  try {
+    return area(role).getItem(KEY) ?? memory.get(role) ?? null;
+  } catch {
+    return memory.get(role) ?? null;
+  }
+}
+
+export function keepToken(role: Role, value: string | null) {
+  if (value) memory.set(role, value);
+  else memory.delete(role);
+  try {
+    if (value) area(role).setItem(KEY, value);
+    else area(role).removeItem(KEY);
+  } catch {
+    // stays in memory until the page closes
+  }
+}
+
+export const token = (role?: Role) => (role ? read(role) : (read("librarian") ?? read("library")));
+
+const ERRORS: Record<string, string> = {
+  wrong_code: "הקוד שגוי. נסו שוב.",
+  too_many: "יותר מדי ניסיונות. נסו שוב בעוד רבע שעה.",
+  not_set: "הקוד עדיין לא הוגדר. פנו לספרן.",
+  bad_code: "הקוד צריך להיות באורך 6 תווים לפחות.",
+  bad_request: "הפרטים אינם תקינים. בדקו אותם ונסו שוב.",
+  not_found: "הפריט כבר לא קיים.",
+  already_undone: "הפעולה כבר בוטלה.",
+  newer_change: "יש שינוי חדש יותר באותה עמודה. בטלו אותו קודם.",
+};
+export const errorText = (code?: string) => ERRORS[code ?? ""] ?? "הפעולה נכשלה. נסו שוב.";
+
+export interface Who {
+  role: Role | null;
+  kiosk?: boolean;
+  label?: string;
+}
+
+/** Asks the server who holds the stored token, and forgets a token it no longer knows. */
+export async function whoIs(role: Role): Promise<Who> {
+  const t = read(role);
+  if (!t) return { role: null };
+  const who = await rpc<Who>("whoami", { p_token: t });
+  if (!who.role) keepToken(role, null);
+  return who;
+}
+
+export const hasAccess = async () => !!((await whoIs("librarian")).role || (await whoIs("library")).role);
+
+export function forgetAccess() {
+  keepToken("librarian", null);
+  keepToken("library", null);
+}
+
+const deviceLabel = () => (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "טלפון" : "מחשב");
+
+/** Signs in and keeps the token. Returns what went wrong, or null. */
+export async function signIn(role: Role, code: string): Promise<string | null> {
+  try {
+    const res = await rpc<{ error?: string; token?: string }>("sign_in", {
+      p_kind: role,
+      p_code: code,
+      p_label: deviceLabel(),
+    });
+    if (!res.token) return errorText(res.error);
+    keepToken(role, res.token);
+    return null;
+  } catch {
+    return "אין חיבור כרגע. בדקו את הרשת ונסו שוב.";
+  }
+}
+
+/** Wires a code form: one field, one button, one line for errors. */
+export function codeForm(form: HTMLFormElement, role: Role, done: () => void) {
+  const input = form.querySelector("input")!;
+  const button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
+  const error = form.querySelector<HTMLElement>("[role=alert]")!;
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    if (!input.value.trim() || button.disabled) return;
+    button.disabled = true;
+    const problem = await signIn(role, input.value);
+    button.disabled = false;
+    error.textContent = problem ?? "";
+    if (problem) return input.select();
+    input.value = "";
+    done();
+  });
+}
+
+/** Covers the page until the library code is entered. */
+export function askForCode(): Promise<void> {
+  return new Promise((resolve) => {
+    const dialog = document.createElement("dialog");
+    dialog.className = "access";
+    dialog.setAttribute("aria-labelledby", "accessTitle");
+    dialog.innerHTML = `<form>
+        <h2 id="accessTitle">כניסה לספרייה</h2>
+        <p class="muted">הזינו את קוד הספרייה. במכשיר הזה לא תצטרכו להזין אותו שוב.</p>
+        <label>קוד הספרייה<input type="password" autocomplete="current-password" dir="ltr" required /></label>
+        <p class="access-error" role="alert"></p>
+        <button type="submit" class="btn primary">כניסה</button>
+        <a class="link" href="./">חזרה לקטלוג</a>
+      </form>`;
+    dialog.addEventListener("cancel", (ev) => ev.preventDefault());
+    document.body.append(dialog);
+    codeForm(dialog.querySelector("form")!, "library", () => {
+      dialog.remove();
+      resolve();
+    });
+    dialog.showModal();
+  });
+}

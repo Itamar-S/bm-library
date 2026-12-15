@@ -1,0 +1,85 @@
+// Hebrew dates for people: the day changes at sunset in Jerusalem. Times are stored as ordinary
+// timestamps and only turned into Hebrew dates when shown.
+
+const ZONE = "Asia/Jerusalem";
+const LAT = 31.778,
+  LON = 35.235;
+const RAD = Math.PI / 180;
+
+/** Sunset in Jerusalem on a Gregorian date (NOAA's solar equations), good to about a minute. */
+export function sunset(year: number, month: number, day: number): Date {
+  const noon = Date.UTC(year, month - 1, day, 12);
+  let at = noon;
+  for (let i = 0; i < 2; i++) {
+    const t = (at / 86400000 + 2440587.5 - 2451545) / 36525;
+    const l = (280.46646 + t * (36000.76983 + t * 0.0003032)) % 360;
+    const m = (357.52911 + t * (35999.05029 - 0.0001537 * t)) * RAD;
+    const e = 0.016708634 - t * 0.000042037;
+    const c =
+      Math.sin(m) * (1.914602 - t * 0.004817) +
+      Math.sin(2 * m) * (0.019993 - 0.000101 * t) +
+      Math.sin(3 * m) * 0.000289;
+    const omega = (125.04 - 1934.136 * t) * RAD;
+    const lambda = (l + c - 0.00569 - 0.00478 * Math.sin(omega)) * RAD;
+    const tilt = (23.439291 - 0.0130042 * t + 0.00256 * Math.cos(omega)) * RAD;
+    const decl = Math.asin(Math.sin(tilt) * Math.sin(lambda));
+    const y = Math.tan(tilt / 2) ** 2;
+    const l0 = l * RAD;
+    const equation =
+      (4 / RAD) *
+      (y * Math.sin(2 * l0) -
+        2 * e * Math.sin(m) +
+        4 * e * y * Math.sin(m) * Math.cos(2 * l0) -
+        0.5 * y * y * Math.sin(4 * l0) -
+        1.25 * e * e * Math.sin(2 * m));
+    const hour =
+      Math.acos(
+        Math.cos(90.833 * RAD) / (Math.cos(LAT * RAD) * Math.cos(decl)) - Math.tan(LAT * RAD) * Math.tan(decl),
+      ) / RAD;
+    at = Date.UTC(year, month - 1, day) + (720 - 4 * (LON - hour) - equation) * 60000;
+  }
+  return new Date(at);
+}
+
+const civil = new Intl.DateTimeFormat("en-CA", { timeZone: ZONE, year: "numeric", month: "numeric", day: "numeric" });
+// Always given noon UTC of the wanted day, so the zone cannot move it
+const hebrew = new Intl.DateTimeFormat("he-u-ca-hebrew-nu-latn", {
+  timeZone: "UTC",
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+});
+const clock = new Intl.DateTimeFormat("he", { timeZone: ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+
+const part = (parts: Intl.DateTimeFormatPart[], type: string) => parts.find((p) => p.type === type)?.value ?? "";
+
+/** 15 -> ט״ו, 787 -> תשפ״ז, 5 -> ה׳ */
+export function gematria(n: number): string {
+  let rest = n % 1000;
+  let out = "";
+  for (const [value, letter] of [
+    [400, "ת"],
+    [300, "ש"],
+    [200, "ר"],
+    [100, "ק"],
+  ] as const)
+    while (rest >= value) {
+      out += letter;
+      rest -= value;
+    }
+  if (rest === 15 || rest === 16) out += rest === 15 ? "טו" : "טז";
+  else out += (["", ..."יכלמנסעפצ"][Math.floor(rest / 10)] ?? "") + (["", ..."אבגדהוזחט"][rest % 10] ?? "");
+  return out.length > 1 ? `${out.slice(0, -1)}״${out.slice(-1)}` : `${out}׳`;
+}
+
+/** "ה׳ בטבת תשפ״ז". After sunset it is already the next day. */
+export function hebrewDate(at: Date): string {
+  const parts = civil.formatToParts(at);
+  const [y, m, d] = ["year", "month", "day"].map((t) => Number(part(parts, t))) as [number, number, number];
+  const next = at >= sunset(y, m, d) ? 1 : 0;
+  const day = hebrew.formatToParts(new Date(Date.UTC(y, m - 1, d + next, 12)));
+  const month = part(day, "month").replace(/^ב(?=תשרי|חשוון|כסלו|טבת|שבט|אדר|ניסן|אייר|סיוון|תמוז|אב|אלול)/, "");
+  return `${gematria(Number(part(day, "day")))} ב${month} ${gematria(Number(part(day, "year")))}`;
+}
+
+export const hebrewDateTime = (at: Date) => `${hebrewDate(at)}, ${clock.format(at)}`;
