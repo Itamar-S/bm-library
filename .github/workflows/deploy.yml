@@ -26,6 +26,24 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run build
+      # The dev branch, built against the test database, is published under /test/. If it does not
+      # build, the live site is still published, without it.
+      - uses: actions/checkout@v4
+        id: dev
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        with:
+          ref: dev
+          path: dev
+      - name: Build the test site
+        if: steps.dev.outcome == 'success'
+        continue-on-error: true
+        working-directory: dev
+        env:
+          VITE_SUPABASE_URL: https://lutszgpggxqkvtyhymfy.supabase.co
+          VITE_SUPABASE_KEY: sb_publishable_0-_ANqT7LNrczA14srzDxA_zVMOCF9j
+          VITE_BOOKS_FROM: https://mucdqrhtmyzhwxrtushp.supabase.co
+        run: npm ci && npm run build && mv dist ../dist/test
       - uses: actions/upload-pages-artifact@v3
         if: github.event_name != 'pull_request'
         with:
