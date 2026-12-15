@@ -53,6 +53,7 @@ begin
   assert public.change_code(boss, 'library', '123') ->> 'error' = 'bad_code', 'short code';
   assert public.change_code(boss, 'librarian', '12345') ->> 'error' = 'bad_code', 'short password';
   assert (public.change_code(boss, 'librarian', '123456') ->> 'ok')::boolean, 'six characters are enough';
+  assert (public.change_code(boss, 'library', '4821') ->> 'ok')::boolean and public.sign_in('library', '4821') ->> 'token' is not null, 'four digits';
   assert (public.change_code(boss, 'library', 'lib-code-2') ->> 'ok')::boolean, 'change';
   assert public.whoami(lib) ->> 'role' is null and (public.whoami(kiosk) ->> 'kiosk')::boolean, 'who stays';
   perform public.sign_out(boss); assert public.whoami(boss) ->> 'role' is null, 'sign out';
