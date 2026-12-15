@@ -192,8 +192,8 @@ export const piers = [reception, { x: 5.72, z: -1.55 }, { x: 5.65, z: -8.6 }, ex
 export const copier = { x: 5.07, z: -1.51 };
 export const study = [
   { x: 6.5, z: 3.23, w: 6, d: 1.4, oval: true },
-  { x: 8.1, z: -11.4, w: 2, d: 0.9, oval: false },
-  { x: 8.1, z: -8.3, w: 2, d: 0.9, oval: false },
+  // The study area has a single blue-grey reading table.
+  { x: 8.1, z: -9.85, w: 2, d: 0.9, oval: false },
 ];
 export const carrelWidth = 1.064;
 export const carrels = [
