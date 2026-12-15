@@ -232,7 +232,7 @@ body {
 .nav button.nav-switch {
   color: var(--gold);
 }
-.nav:not([data-mode="explore"]) .nav-switch,
+.nav[data-mode="plan"] .nav-switch,
 .nav[data-tool="pan"] :is(.nav-orbit, .to-pan),
 .nav[data-tool="orbit"] :is(.nav-pan, .to-orbit) {
   display: none;

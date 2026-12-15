@@ -397,14 +397,17 @@ type Input = "touch" | "trackpad" | "mouse";
 let device: Input = matchMedia("(pointer: fine)").matches ? "trackpad" : "touch";
 
 function updateHints(mode: NavMode) {
-  const mouse = device === "mouse";
-  const pan = mouse ? "גררו בלחצן ימני להזזה" : "החליקו בשתי אצבעות להזזה";
-  const zoom = mouse ? "גלגלו לזום" : "צבטו לזום";
-  navHint.textContent = (mode === "explore" ? "גררו לסיבוב, " : "") + pan + ", " + zoom;
+  const [move, zoom, turn] = {
+    mouse: ["גררו להזזה", "גלגלו לזום", "גררו בלחצן ימני לסיבוב"],
+    trackpad: ["החליקו בשתי אצבעות להזזה", "צבטו לזום", "Shift וגרירה לסיבוב"],
+    touch: ["גררו להזזה", "צבטו לזום", "סובבו בשתי אצבעות"],
+  }[device];
+  navHint.textContent = [move, zoom, ...(mode === "plan" ? [] : [turn])].join(", ");
 }
 
 $("scene").addEventListener("mapinput", (ev) => {
-  const next = (ev as CustomEvent).detail === "wheel" ? "mouse" : "trackpad";
+  const { detail } = ev as CustomEvent<"wheel" | "pan" | "pinch" | "touch">;
+  const next = detail === "touch" ? "touch" : detail === "wheel" ? "mouse" : "trackpad";
   if (device === next) return;
   device = next;
   updateHints(scene!.mode);
