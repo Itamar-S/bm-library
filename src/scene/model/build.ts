@@ -641,22 +641,39 @@ export async function buildRoom(
   const board = door.x - 1.24;
   box(wood, 1.24, 0.72, 0.045, board, 1.56, 10.355);
   printed.push(sign("board", 1.14, 0.62).rotateY(Math.PI).translate(board, 1.56, 10.329));
-  // The donation box in the photograph: a white carton against the door wall beside the frame, open at the
-  // top, its brown lid standing up behind with a paper note, and a cup and a mug on the floor in front.
-  const bx = door.x - 0.19,
+  // The lost and found box in the photograph: a white carton against the door wall beside the frame, open at
+  // the top, its brown lid standing up behind with a paper note. Its walls meet without overlapping, and what
+  // was left behind lies inside: two books, a water bottle and a pencil case.
+  const T = 0.012,
+    BH = 0.3,
+    BD = 0.32,
+    BW = 0.42;
+  const bx = door.x - 0.035 - BD / 2,
     bz = 10.15,
-    paper = "#ecebe6",
-    carton = "#a9824f";
+    paper = "#ecebe6";
   for (const side of [-1, 1]) {
-    detail(paper, 0.3, 0.3, 0.012, bx, 0.15, bz + side * 0.194);
-    detail(paper, 0.012, 0.3, 0.4, bx + side * 0.144, 0.15, bz);
+    detail(paper, T, BH, BW, bx + side * (BD / 2 - T / 2), BH / 2, bz);
+    detail(paper, BD - 2 * T, BH, T, bx, BH / 2, bz + side * (BW / 2 - T / 2));
   }
-  detail("#cfccc4", 0.28, 0.012, 0.38, bx, 0.012, bz);
-  tint(new BoxGeometry(0.012, 0.24, 0.4).rotateZ(-0.08).translate(bx + 0.152, 0.41, bz), carton);
-  tint(new BoxGeometry(0.004, 0.1, 0.2).rotateZ(-0.08).translate(bx + 0.143, 0.44, bz), "#f4f3ef");
-  tint(new CylinderGeometry(0.037, 0.032, 0.09, 14).translate(bx - 0.2, 0.045, bz + 0.08), "#eeeae2");
-  tint(new CylinderGeometry(0.042, 0.042, 0.1, 14).translate(bx - 0.17, 0.05, bz + 0.2), "#1d1e22");
-  block(bx, bz, 0.3, 0.4);
+  detail("#d6d2c8", BD - 2 * T, T, BW - 2 * T, bx, T / 2, bz);
+  const lidX = bx + BD / 2 - T / 2;
+  detail("#a9824f", 0.008, 0.22, BW, lidX, BH + 0.11, bz);
+  detail("#f6f5f1", 0.002, 0.13, 0.24, lidX - 0.005, BH + 0.12, bz);
+  // A book: cream pages between two boards, joined by the spine
+  function book(w: number, h: number, d: number, x: number, y: number, z: number, yaw: number, cover: string) {
+    const place = (g: BufferGeometry) => g.rotateY(yaw).translate(x, y, z);
+    tint(place(new BoxGeometry(w - 0.006, h - 0.008, d - 0.008).translate(0.003, 0, 0)), "#e9e2cf");
+    for (const s of [-1, 1]) tint(place(new BoxGeometry(w, 0.004, d).translate(0, s * (h / 2 - 0.002), 0)), cover);
+    tint(place(new BoxGeometry(0.004, h - 0.008, d).translate(-w / 2 + 0.002, 0, 0)), cover);
+  }
+  book(0.17, 0.035, 0.24, bx - 0.03, T + 0.0175, bz - 0.05, 0.15, "#7a2430");
+  book(0.15, 0.03, 0.21, bx - 0.02, T + 0.035 + 0.015, bz - 0.045, -0.2, "#24406b");
+  const bottle = [bx + 0.1, bz + 0.15] as const;
+  tint(new CylinderGeometry(0.034, 0.034, 0.2, 16).translate(bottle[0], T + 0.1, bottle[1]), "#b9d6e3");
+  tint(new CylinderGeometry(0.016, 0.034, 0.035, 16).translate(bottle[0], T + 0.2175, bottle[1]), "#b9d6e3");
+  tint(new CylinderGeometry(0.017, 0.017, 0.022, 12).translate(bottle[0], T + 0.246, bottle[1]), "#2f6fb5");
+  tint(new RoundedBoxGeometry(0.18, 0.05, 0.07, 2, 0.02).translate(bx - 0.05, T + 0.025, bz + 0.14), "#3b4a6b");
+  block(bx, bz, BD, BW);
   for (const x of [px - 0.22, px - 0.63]) {
     // A tapered tub, the liner folded over its rim, and a domed lid with a grey swing flap.
     const dome = (r: number, from: number, sweep: number) =>
