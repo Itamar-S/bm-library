@@ -1,12 +1,15 @@
 // Staff tool: click a column on the plan and record what each of its shelves holds.
 // Every save appends rows to Supabase table shelf_submissions; the newest row per shelf wins.
+// Saving needs the library code, once per device (see lib/access.ts).
 
 import { floorPlan } from "../scene/plan";
 import { createClient } from "@supabase/supabase-js";
 import { SUPABASE_KEY, SUPABASE_URL } from "../config";
+import { askForCode, errorText, forgetAccess, hasAccess, token } from "../lib/access";
 import { shelfIndex } from "../lib/catalog";
 import { loadShelfConfig, syncBooks } from "../lib/data";
-import { fetchAll } from "../lib/rest";
+import { fetchAll, rpc } from "../lib/rest";
+import "../lib/test-banner";
 import {
   COLUMN_ID,
   FALLBACK_SHELF_CONFIG,
@@ -25,16 +28,6 @@ const mapEl = $("map");
 const drawer = $("drawer");
 const shelfList = $("shelfList");
 const footer = $("drawerFooter");
-
-const sessionId = (() => {
-  try {
-    let id = localStorage.getItem("lib_indexer_session");
-    if (!id) localStorage.setItem("lib_indexer_session", (id = crypto.randomUUID()));
-    return id;
-  } catch {
-    return crypto.randomUUID();
-  }
-})();
 
 interface Col {
   id: string;
@@ -404,7 +397,6 @@ async function save(btn: HTMLButtonElement) {
         column_id: id,
         shelf_num: num,
         status,
-        session_id: sessionId,
         start_code: start,
         start_vol: startVol.valueAsNumber || null,
         end_code: end,
@@ -415,7 +407,6 @@ async function save(btn: HTMLButtonElement) {
         column_id: id,
         shelf_num: num,
         status,
-        session_id: sessionId,
         start_code: null,
         start_vol: null,
         end_code: null,
@@ -430,9 +421,19 @@ async function save(btn: HTMLButtonElement) {
   try {
     await reload();
     if (columnRevision(id) !== revision) return toast("העמודה השתנתה מאז הפתיחה. סגרו ופתחו אותה מחדש לפני השמירה.");
-    const { error, data } = await db.from(TABLE).insert(rows).select();
-    if (error) return toast(`שגיאה בשמירה: ${error.message}`);
-    for (const [key, row] of latestByShelf(data)) latest.set(key, row);
+    const res = await rpc<{ error?: string; rows?: Submission[] }>("save_shelves", {
+      p_token: token(),
+      p_column: id,
+      p_rows: rows,
+    });
+    if (res.error === "unauthorized") {
+      // The code was changed meanwhile: enter the new one, the typed shelves stay
+      forgetAccess();
+      await askForCode();
+      return toast("הקוד אומת. לחצו שוב על שמירה.");
+    }
+    if (!res.rows) return toast(errorText(res.error));
+    for (const [key, row] of latestByShelf(res.rows)) latest.set(key, row);
     editing = false;
     refreshMap();
     renderDrawer();
@@ -462,6 +463,7 @@ $("closeBtn").addEventListener("click", closeDrawer);
 document.addEventListener("keydown", (e) => e.key === "Escape" && !drawer.hidden && closeDrawer());
 
 async function init() {
+  if (!(await hasAccess())) await askForCode();
   const cfg = await loadShelfConfig().catch(() => null);
   configLoaded = !!cfg;
   if (cfg) shelfConfig = cfg;
@@ -497,7 +499,7 @@ async function init() {
   await reload();
   mapEl.inert = false;
   db.channel("live")
-    .on("postgres_changes", { event: "INSERT", schema: "public", table: TABLE }, () => {
+    .on("postgres_changes", { event: "*", schema: "public", table: TABLE }, () => {
       if (!saving) void reload().catch(() => toast("עדכון המפה נכשל"));
     })
     .subscribe();

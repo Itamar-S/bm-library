@@ -1,0 +1,172 @@
+// The librarian's desk: codes, library computers, connected devices and the action log.
+
+import { codeForm, errorText, keepToken, token, whoIs } from "../lib/access";
+import { hebrewDateTime } from "../lib/hebrew-date";
+import { rpc } from "../lib/rest";
+import "../lib/test-banner";
+import { escapeHtml as e } from "../lib/text";
+
+interface Device {
+  id: string;
+  label: string;
+  kiosk: boolean;
+  last_seen: string;
+}
+interface Entry {
+  id: number;
+  at: string;
+  role: string;
+  device: string;
+  action: string;
+  detail: { column?: string; kind?: string; label?: string };
+  undone_at: string | null;
+}
+interface Overview {
+  library_code_set: boolean;
+  devices: Device[];
+  log: Entry[];
+}
+
+const LOG_PAGE = 50;
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const login = $<HTMLFormElement>("login");
+const desk = $("desk");
+const when = (iso: string) => e(hebrewDateTime(new Date(iso)));
+const column = (id?: string) => `<bdi dir="ltr">${e((id ?? "").toUpperCase())}</bdi>`;
+
+function show(signedIn: boolean) {
+  login.hidden = signedIn;
+  desk.hidden = !signedIn;
+  $("signOut").hidden = !signedIn;
+  if (!signedIn) login.querySelector("input")!.focus();
+}
+
+/** Runs a librarian function. Null when it failed: the reason was already shown. */
+async function call<T extends object>(name: string, args: Record<string, unknown> = {}): Promise<T | null> {
+  try {
+    const res = await rpc<T & { error?: string }>(name, { p_token: token("librarian"), ...args });
+    if (!res.error) return res;
+    if (res.error === "unauthorized") {
+      keepToken("librarian", null);
+      show(false);
+      toast("החיבור הסתיים. היכנסו שוב.");
+    } else toast(errorText(res.error));
+  } catch {
+    toast("אין חיבור כרגע. בדקו את הרשת ונסו שוב.");
+  }
+  return null;
+}
+
+function describe(a: Entry): string {
+  const label = e(a.detail.label);
+  switch (a.action) {
+    case "save_shelves":
+      return `מיפוי עמודה ${column(a.detail.column)}`;
+    case "undo":
+      return `ביטול מיפוי בעמודה ${column(a.detail.column)}`;
+    case "change_code":
+      return a.detail.kind === "librarian" ? "החלפת סיסמת הספרן" : "החלפת קוד הספרייה";
+    case "register_computer":
+      return `הגדרת מחשב ספרייה: ${label}`;
+    case "remove_device":
+      return `ניתוק מכשיר: ${label}`;
+    default:
+      return e(a.action);
+  }
+}
+
+function entryHtml(a: Entry): string {
+  const who = a.role === "librarian" ? "ספרן" : e(a.device);
+  const undo = a.undone_at
+    ? `<span class="muted">בוטל</span>`
+    : a.action === "save_shelves"
+      ? `<button type="button" class="btn small" data-undo="${a.id}">ביטול</button>`
+      : "";
+  return `<li${a.undone_at ? ` class="is-undone"` : ""}><span><b>${describe(a)}</b><small>${who} · ${when(a.at)}</small></span>${undo}</li>`;
+}
+
+const deviceHtml = (d: Device) =>
+  `<li><span><b>${e(d.label || "מכשיר")}</b><small>${d.kiosk ? "מחשב ספרייה · " : ""}פעילות אחרונה: ${when(d.last_seen)}</small></span>
+    <button type="button" class="btn small" data-remove="${e(d.id)}" data-name="${e(d.label)}">ניתוק</button></li>`;
+
+let lastId = 0;
+async function refresh() {
+  const [data, here] = await Promise.all([
+    call<Overview>("librarian_overview"),
+    whoIs("library").catch(() => ({ role: null, kiosk: false, label: "" })),
+  ]);
+  if (!data) return;
+  show(true);
+  $("kioskState").textContent = here.kiosk
+    ? `מוגדר כמחשב ספרייה בשם "${here.label}". אין צורך להזין בו קוד.`
+    : "אחרי ההגדרה לא יצטרכו להזין במחשב הזה את קוד הספרייה. הגדירו רק מחשב שנמצא בספרייה.";
+  $("kioskForm").hidden = !!here.kiosk;
+  $("devices").innerHTML = data.devices.map(deviceHtml).join("") || `<li class="muted">אין מכשירים מחוברים</li>`;
+  $("log").innerHTML = data.log.map(entryHtml).join("") || `<li class="muted">עדיין אין פעולות</li>`;
+  lastId = data.log.at(-1)?.id ?? 0;
+  $("moreLog").hidden = data.log.length < LOG_PAGE;
+  if (!data.library_code_set) toast("קוד הספרייה עדיין לא הוגדר. אפשר להגדיר אותו כאן.");
+}
+
+codeForm(login, "librarian", () => void refresh());
+
+$("signOut").addEventListener("click", async () => {
+  const t = token("librarian");
+  keepToken("librarian", null);
+  show(false);
+  await rpc("sign_out", { p_token: t }).catch(() => {});
+});
+
+$("kioskForm").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const res = await call<{ token: string }>("register_computer", { p_label: $<HTMLInputElement>("kioskName").value });
+  if (!res) return;
+  const old = token("library");
+  keepToken("library", res.token);
+  if (old) await rpc("sign_out", { p_token: old }).catch(() => {});
+  toast("המחשב הוגדר כמחשב ספרייה");
+  await refresh();
+});
+
+for (const form of document.querySelectorAll<HTMLFormElement>("[data-code]"))
+  form.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const input = form.querySelector("input")!;
+    if (!(await call("change_code", { p_kind: form.dataset.code, p_code: input.value }))) return;
+    input.value = "";
+    toast("הקוד הוחלף");
+    await refresh();
+  });
+
+desk.addEventListener("click", async (ev) => {
+  const b = (ev.target as HTMLElement).closest<HTMLButtonElement>("button");
+  if (!b) return;
+  const { undo, remove, name } = b.dataset;
+  if (undo && confirm("לבטל את המיפוי הזה ולחזור למצב שלפניו?")) {
+    if (await call("undo_action", { p_id: Number(undo) })) toast("הפעולה בוטלה");
+    await refresh();
+  } else if (remove && confirm(`לנתק את "${name}"? כדי לחזור יהיה צריך להזין את הקוד.`)) {
+    if (await call("remove_device", { p_id: remove })) toast("המכשיר נותק");
+    await refresh();
+  }
+});
+
+$("moreLog").addEventListener("click", async () => {
+  const data = await call<Overview>("librarian_overview", { p_before: lastId });
+  if (!data) return;
+  $("log").insertAdjacentHTML("beforeend", data.log.map(entryHtml).join(""));
+  lastId = data.log.at(-1)?.id ?? lastId;
+  $("moreLog").hidden = data.log.length < LOG_PAGE;
+});
+
+let toastTimer = 0;
+function toast(text: string) {
+  const el = $("toast");
+  el.textContent = text;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => (el.hidden = true), 3500);
+}
+
+if (token("librarian")) void refresh();
+else show(false);

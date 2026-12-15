@@ -19,6 +19,7 @@ import type { NavMode } from "../scene/navigation";
 import { CatalogClient } from "./catalog-client";
 import { cardHtml, colName, detailHtml, locHtml, placeHtml, placeText, sectionsHtml, skeletonHtml } from "./render";
 import { initSheet } from "./sheet";
+import "../lib/test-banner";
 
 const PAGE = 40;
 const PLACEHOLDERS: Record<SearchMode, string> = {

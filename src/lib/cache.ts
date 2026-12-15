@@ -1,8 +1,10 @@
 // Tiny IndexedDB key-value store. Every failure (private mode, blocked storage) reads as a miss.
 
+import { STORE } from "../config";
+
 const open = () =>
   new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open("bm-library", 1);
+    const req = indexedDB.open(STORE, 1);
     req.onupgradeneeded = () => req.result.createObjectStore("kv");
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);

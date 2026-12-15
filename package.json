@@ -8,8 +8,8 @@
     "preview": "vite preview",
     "typecheck": "tsc-rs -p tsconfig.json",
     "lint": "oxlint --deny-warnings src",
-    "fmt": "oxfmt src index.html mapping.html",
-    "fmt:check": "oxfmt --check src index.html mapping.html",
+    "fmt": "oxfmt src index.html mapping.html librarian.html",
+    "fmt:check": "oxfmt --check src index.html mapping.html librarian.html",
     "test": "vitest run",
     "check": "npm run fmt:check && npm run lint && npm run typecheck && npm run test"
   },

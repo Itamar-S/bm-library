@@ -143,3 +143,100 @@ svg {
     transition-duration: 0.01ms !important;
   }
 }
+
+.btn {
+  height: 48px;
+  padding-inline: 18px;
+  font-weight: 700;
+  border-radius: 14px;
+  background: var(--raise-hover);
+  border: 1px solid var(--line-strong);
+}
+
+.btn.primary {
+  background: var(--gold);
+  border-color: var(--gold);
+  color: var(--gold-ink);
+}
+
+.btn.small {
+  height: 44px;
+  padding-inline: 14px;
+  font-size: 13px;
+  border-radius: 11px;
+  flex: none;
+}
+
+.btn:disabled {
+  opacity: 0.6;
+}
+
+/* Entering a code, on any page */
+
+.access {
+  width: min(380px, calc(100vw - 32px));
+  padding: 24px;
+  color: var(--text);
+  background: var(--surface-solid);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.access::backdrop {
+  background: rgba(14, 16, 20, 0.86);
+}
+
+.access form,
+.login {
+  display: grid;
+  gap: 14px;
+}
+
+.access :is(h2, p),
+.login :is(h2, p) {
+  margin: 0;
+}
+
+.access .link {
+  justify-self: center;
+}
+
+:is(.access, .card) label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+:is(.access, .card) input {
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  font-size: 16px;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+
+.access-error {
+  min-height: 1.5em;
+  font-size: 14px;
+  color: var(--danger);
+}
+
+.test-banner {
+  position: fixed;
+  z-index: 50;
+  inset-block-end: 10px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 3px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff;
+  background: #a3352b;
+  border-radius: 999px;
+  pointer-events: none;
+}

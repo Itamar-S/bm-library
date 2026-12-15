@@ -1462,3 +1462,9 @@ button.link {
     print-color-adjust: exact;
   }
 }
+
+.head-links {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}

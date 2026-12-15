@@ -22,3 +22,13 @@ The site loads books and shelves once, caches them in IndexedDB and only downloa
 ## Deploy
 
 The *Deploy* workflow builds and publishes to GitHub Pages on every push to `main`. One-time setup: Settings → Pages → Source: **GitHub Actions**.
+
+## Access
+
+- **Library code**: entered once per device before mapping shelves. **Librarian password**: opens `librarian.html`, where both codes are changed, library computers are set up and mapping can be undone.
+- Database changes are in `supabase/migrations`. `supabase/access.test.sql` checks them on a throwaway database.
+- First codes, in the Supabase SQL editor: `select app.set_code('librarian', '...');` and `select app.set_code('library', '...');`
+
+## Test site
+
+Work happens on the `dev` branch. The *Deploy* workflow also publishes it under `/test/`, connected to the separate test database. After a push to `dev`, run *Deploy* on `main`.

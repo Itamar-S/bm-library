@@ -1,4 +1,4 @@
-// Minimal PostgREST reads. Plain fetch keeps supabase-js out of the main bundle.
+// Minimal PostgREST calls. Plain fetch keeps supabase-js out of the main bundle.
 
 import { SUPABASE_KEY, SUPABASE_URL } from "../config";
 
@@ -43,4 +43,16 @@ export async function fetchAll<T>(table: string, select: string, order: string, 
 
 export async function fetchJson<T>(path: string): Promise<T> {
   return (await get(path)).json() as Promise<T>;
+}
+
+/** Calls a database function. */
+export async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers: headers({ "Content-Type": "application/json" }),
+    body: JSON.stringify(args),
+  });
+  if (!res.ok) throw new Error(`${name}: ${res.status} ${(await res.text()).slice(0, 200)}`);
+  const text = await res.text();
+  return (text ? JSON.parse(text) : null) as T;
 }

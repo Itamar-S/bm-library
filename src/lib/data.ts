@@ -5,10 +5,9 @@
 import type { RawBook } from "./types";
 import type { ShelfConfig, Submission } from "./shelves";
 import { cacheGet, cacheSet } from "./cache";
-import { SUPABASE_URL } from "../config";
+import { BOOKS_URL } from "../config";
 import { countRows, fetchAll, fetchJson } from "./rest";
 
-const BOOKS_URL = `${SUPABASE_URL}/storage/v1/object/public/catalog/books.json`;
 const SHELF_FIELDS = "id,column_id,shelf_num,status,start_code,start_vol,end_code,end_vol,created_at";
 
 interface Cached<T> {
