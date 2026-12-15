@@ -158,3 +158,15 @@ export function sightline(x: number, y: number, z: number, dx: number, dz: numbe
   }
   return { free, height };
 }
+
+export type Press = { x: number; y: number; t: number };
+
+export function dragged(start: Press, x: number, y: number) {
+  return Math.hypot(x - start.x, y - start.y) > 6;
+}
+
+export function columnGesture(start: Press | null, end: Press, previous: Press | null, mouse: boolean) {
+  if (!start || dragged(start, end.x, end.y) || end.t - start.t >= 500) return "ignore";
+  if (mouse && previous && end.t - previous.t < 320 && !dragged(previous, end.x, end.y)) return "zoom";
+  return "select";
+}

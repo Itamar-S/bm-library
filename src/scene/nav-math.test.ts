@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  columnGesture,
   FLOOR_Y,
   MIN_RADIUS,
   PIVOT_Y,
@@ -197,5 +198,22 @@ describe("sightline", () => {
   });
   it("ignores what is lower than the point looked at", () => {
     expect(sightline(0, 1.6, 0, 0, 1, 4, [table])).toEqual({ free: 4, height: 1.6 });
+  });
+});
+
+describe("column gestures", () => {
+  const down = { x: 100, y: 150, t: 100 };
+  const up = { x: 102, y: 151, t: 170 };
+  it("opens on one press, only zooming on a nearby second mouse click on the same case", () => {
+    expect(columnGesture(down, up, null, true)).toBe("select");
+    expect(columnGesture(down, up, down, false)).toBe("select");
+    expect(columnGesture(down, up, down, true)).toBe("zoom");
+    expect(columnGesture(down, up, { ...down, x: 80 }, true)).toBe("select");
+    expect(columnGesture(down, up, { ...down, t: -200 }, true)).toBe("select");
+  });
+  it("ignores cancelled gestures, holds and drags even if only the release moved", () => {
+    expect(columnGesture(null, up, null, true)).toBe("ignore");
+    expect(columnGesture(down, { ...up, t: 700 }, null, false)).toBe("ignore");
+    expect(columnGesture(down, { ...up, x: 112 }, down, true)).toBe("ignore");
   });
 });

@@ -13,15 +13,21 @@ export const RADIUS = 2.65,
   PANEL = 0.17;
 export const islands = [new Vector3(0.65, 0, 0.35), new Vector3(0.65, 0, -8.75)];
 
-export const stacks = [15.35, 13.65, 11.95, 9.15, 7.4, 5.65, 3.9, 0.7, -1.1, -2.9, -4.7, -6.5, -9.5];
+export const stacks = [15.35, 13.65, 11.95, 9.15, 7.4, 5.65, 3.9, 0.7, -1.1, -2.9, -4.7, -6.5, -9.57];
 export const vents = [
   { z: 6.9, w: 1.5 },
   { z: -1.3, w: 1.5 },
   { z: -11.35, w: 2.6 },
 ];
 export const divider = -4.86;
-export const stackX = -7.05;
 export const bay = 0.98;
+export const wallDepth = 0.12;
+export const endPanel = 0.03;
+// The west ends open onto the B aisle. The east ends follow the stepped wall behind A.
+export function stackX(z: number) {
+  const end = z > 13.23 ? divider : z > 9.65 ? divider - wallDepth / 2 : divider - 0.23 - wallDepth / 2;
+  return end - endPanel - 1.5 * bay;
+}
 export const roundHeight = 1.36;
 export const builtIn = 2.45;
 export interface Arc {
@@ -75,14 +81,18 @@ export function layout(shelvesFor: (id: string) => number) {
   stacks.forEach((z, row) => {
     const letter = String.fromCharCode(104 + row);
     for (let i = 0; i < 3; i++) {
-      const x = stackX + (i - 1) * bay;
+      const x = stackX(z) + (i - 1) * bay;
       if (letter !== "t") add(letter + (i + 1), x, z - DEPTH / 2, bay, Math.PI, 2.15);
       add(letter + (i + (letter === "t" ? 1 : 4)), x, z + DEPTH / 2, bay, 0, 2.15);
     }
   });
+  const westBack = -WIDTH / 2 + 0.001;
   for (let i = 0; i < 15; i++)
-    add("b" + (i + 1), -9.71, -5.8 + (i + (i >= 11 ? 1 : 0)) * 1.44, 1.44, Math.PI / 2, 2.15);
-  for (let i = 0; i < 5; i++) add("c" + (i + 1), -9.07 + i * 0.93, 17.21, 0.93, Math.PI, 2.15);
+    add("b" + (i + 1), westBack + DEPTH / 2, -5.8 + (i + (i >= 11 ? 1 : 0)) * 1.44, 1.44, Math.PI / 2, 2.15);
+  const corner = westBack + DEPTH,
+    span = (divider - corner - 0.001) / 5;
+  for (let i = 0; i < 5; i++)
+    add("c" + (i + 1), corner + (i + 0.5) * span, LENGTH / 2 - DEPTH / 2 - 0.001, span, Math.PI, 2.15);
   // Three full-height vent panels and two open cross aisles interrupt the long run.
   [9.15, 8.15, 5.65, 4.65, 1.95, 0.95, -0.05, -2.55, -3.55, -4.55, -9.55, -13.15].forEach((z, i) =>
     add("a" + (i + 1), divider, z, 1, Math.PI / 2, builtIn),
@@ -91,7 +101,7 @@ export function layout(shelvesFor: (id: string) => number) {
   const bend = Math.atan2(0.6, 0.8);
   for (let i = 0; i < 2; i++)
     add("a" + (13 + i), divider - 0.6 * (0.6 + i), -13.75 - 0.8 * (0.6 + i), 1, Math.PI / 2 + bend, builtIn);
-  add("a15", -6.18, -16.42, 1.38, Math.PI / 2, builtIn);
+  add("a15", -6.18, -16.564, 1.668, Math.PI / 2, builtIn);
   for (let i = 0; i < 3; i++) {
     add("z" + (4 + i), -1.4 + i, 13, 1, Math.PI, builtIn);
     add("z" + (1 + i), 1.3 + 0.6 * (0.7 + i), 13 - 0.8 * (0.7 + i), 1, -Math.PI / 2 - bend, builtIn);
@@ -126,12 +136,13 @@ const X = WIDTH / 2,
   Z = LENGTH / 2,
   east = Math.PI / 2;
 export const entrance = { x: 7.45, z: 9.05, width: 1.64, yaw: -east };
+export const secondExit = { x: 4.6, z: -Z, width: 1, yaw: 0, hinge: 1, glass: true };
 export const doors = [
   { ...entrance, hinge: -1, glass: true },
   { x: -4.12, z: 13.23, width: 0.92, yaw: Math.PI, hinge: 1, glass: false },
   { x: -9.18, z: -9.57, width: 0.94, yaw: 0, hinge: -1, glass: false },
   { x: -X, z: -8.03, width: 1.2, yaw: east, hinge: 1, glass: true },
-  { x: 4.6, z: -Z, width: 1, yaw: 0, hinge: 1, glass: true },
+  secondExit,
 ];
 export const windows = [
   ...[-3.05, -0.15, 2.72].map((x) => ({ x, z: -Z, width: 2.56, yaw: 0 })),
@@ -159,11 +170,11 @@ export const outline = [
 ] as const;
 // Free-standing partitions, each from one end to the other.
 const partitions = [
-  [divider, 12.02, divider, 13.23],
+  [divider, 11.61, divider, 13.23],
   [4.2, 7.75, entrance.x, 7.75],
   ...(
     [
-      [4.15, 9.65],
+      [3.56, 9.65],
       [-5.05, 2.45],
       [-9.57, -9.05],
     ] as const
@@ -191,37 +202,35 @@ export const exitPier = { x: entrance.x - 2.5, z: 8.08 };
 export const piers = [reception, { x: 5.72, z: -1.55 }, { x: 5.65, z: -8.6 }, exitPier];
 export const copier = { x: 5.07, z: -1.51 };
 export const study = [
-  { x: 6.5, z: 3.23, w: 6, d: 1.4, oval: true },
-  // The study area has a single blue-grey reading table.
-  { x: 8.1, z: -9.85, w: 2, d: 0.9, oval: false },
+  { x: X - 3, z: 3.23, w: 6, d: 1.4, oval: true },
+  { x: X - 0.9, z: -11.4, w: 1.8, d: 0.9, oval: false },
+  { x: X - 0.9, z: -8.3, w: 1.8, d: 0.9, oval: false },
 ];
 export const carrelWidth = 1.064;
 export const carrels = [
   ...Array.from({ length: 5 }, (_, i) => ({
-    x: 4.8 + i * carrelWidth,
+    x: X - (4.5 - i) * carrelWidth,
     z: 7.29,
     yaw: Math.PI,
     pc: i < 4,
     rolling: false,
   })),
-  ...Array.from({ length: 3 }, (_, i) => 6.62 + i * carrelWidth).flatMap((x) =>
+  ...Array.from({ length: 3 }, (_, i) => X - (2.5 - i) * carrelWidth).flatMap((x) =>
     [-1, 1].map((sign) => ({
       x,
-      z: -1.96 + sign * 0.41,
+      z: -1.96 + sign * 0.4,
       yaw: sign === 1 ? 0 : Math.PI,
       pc: false,
       rolling: false,
     })),
   ),
-  ...[-2.8, -0.48, 1.84].flatMap((x) =>
-    [-1, 1].map((sign) => ({
-      x,
-      z: -14.96 + sign * 0.41,
-      yaw: sign === 1 ? 0 : Math.PI,
-      pc: false,
-      rolling: x === -2.8 && sign === 1,
-    })),
-  ),
+  ...Array.from({ length: 6 }, (_, i) => ({
+    x: (i - 2.5) * carrelWidth - 0.48,
+    z: -Z + 0.4,
+    yaw: 0,
+    pc: false,
+    rolling: i === 0,
+  })),
 ];
 export const chairs = [
   ...islands.flatMap(({ x, z }) =>
@@ -234,13 +243,13 @@ export const chairs = [
     [-1, 1].flatMap((s) =>
       (oval ? [-3, -2, -1, 0, 1, 2, 3] : [-0.5, 0.5]).map((i) => ({
         x: x + i * (oval ? 0.77 : 0.9),
-        z: z + s * (d / 2 + 0.32),
+        z: z + s * (d / 2 + (oval ? 0.24 : 0.16)),
         yaw: s > 0 ? 0 : Math.PI,
         rolling: false,
       })),
     ),
   ),
-  ...carrels.map(({ x, z, yaw, rolling }) => ({ x, z: z + 0.74 * Math.cos(yaw), yaw, rolling })),
+  ...carrels.map(({ x, z, yaw, rolling }) => ({ x, z: z + 0.54 * Math.cos(yaw), yaw, rolling })),
   ...[-1, 0, 1].map((i) => ({
     x: reception.x + 1.6 * Math.sin(i),
     z: reception.z + 1.6 * Math.cos(i),

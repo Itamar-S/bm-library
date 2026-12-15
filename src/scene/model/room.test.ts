@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { Vector3 } from "three";
 import {
+  stacks,
+  endPanel,
+  wallDepth,
+  LENGTH,
+  WIDTH,
   carrels,
   carrelWidth,
   chairs,
@@ -60,13 +65,59 @@ describe("library joinery", () => {
     expect(shelfBottom(col, 4)).toBeCloseTo(col.base + BOARD);
     for (let n = 1; n < 4; n++) expect(shelfBottom(col, n) - shelfBottom(col, n + 1)).toBeCloseTo(col.gap);
   });
-  it("seats four inside each island and fourteen at the meeting table", () => {
-    for (const center of islands)
-      expect(chairs.filter((c) => Math.hypot(c.x - center.x, c.z - center.z) < RADIUS - DEPTH)).toHaveLength(4);
-    const table = study.find((t) => t.oval)!;
-    expect(
-      chairs.filter((c) => Math.abs(c.x - table.x) < table.w / 2 && Math.abs(c.z - table.z) < table.d / 2 + 0.5),
-    ).toHaveLength(14);
+  it("fits stack end panels against the divider while leaving the B aisle open", () => {
+    const west = columns.find((c) => c.id === "b1")!;
+    for (const [i, z] of stacks.entries()) {
+      const row = straight.filter((c) => c.id.startsWith(String.fromCharCode(104 + i)));
+      const left = Math.min(...row.map((c) => c.center.x - c.width / 2)) - endPanel;
+      expect(left - west.center.x - DEPTH / 2).toBeGreaterThan(1);
+      // S stands in an open cross aisle.
+      if (z === -6.5) continue;
+      const right = Math.max(...row.map((c) => c.center.x + c.width / 2)) + endPanel;
+      expect(
+        wallRuns.some(
+          (w) =>
+            Math.abs(Math.cos(w.yaw)) < 1e-6 &&
+            Math.abs(w.z - z) <= w.width / 2 + 1e-6 &&
+            Math.abs(right - w.x + (w.outer ? 0 : wallDepth / 2)) < 1e-6,
+        ),
+      ).toBe(true);
+    }
+  });
+  it("seats a straight chair at every desk and puts six desks flush with the north wall", () => {
+    const north = carrels.filter((c) => c.z < -12);
+    expect(north).toHaveLength(6);
+    for (const c of north) {
+      expect(c.z - 0.4).toBeCloseTo(-LENGTH / 2);
+      expect(c.yaw).toBe(0);
+    }
+    for (const { x, z, yaw } of carrels)
+      expect(
+        chairs.filter((c) => c.x === x && c.yaw === yaw && Math.abs(c.z - z - 0.54 * Math.cos(yaw)) < 1e-6),
+      ).toHaveLength(1);
+    expect(study.filter((t) => !t.oval)).toHaveLength(2);
+    for (const t of study) {
+      const seats = chairs.filter((c) => Math.abs(c.x - t.x) < t.w / 2 && Math.abs(c.z - t.z) < t.d / 2 + 0.5);
+      expect(seats).toHaveLength(t.oval ? 14 : 4);
+      for (const c of seats) expect(c.yaw).toBe(c.z > t.z ? 0 : Math.PI);
+    }
+  });
+  it("fits all three table ends and the east desk banks against the window wall", () => {
+    for (const table of study) expect(table.x + table.w / 2).toBeCloseTo(WIDTH / 2);
+    const east = carrels.filter((c) => c.x > 0 && c.z > -12);
+    for (const z of new Set(east.map((c) => c.z)))
+      expect(Math.max(...east.filter((c) => c.z === z).map((c) => c.x)) + carrelWidth / 2).toBeCloseTo(WIDTH / 2);
+  });
+  it("faces the island and reception chairs toward their curved desks", () => {
+    for (const center of [...islands, reception]) {
+      const seats = chairs.filter((c) => Math.hypot(c.x - center.x, c.z - center.z) < RADIUS - DEPTH);
+      expect(seats).toHaveLength(center === reception ? 3 : 4);
+      for (const c of seats) {
+        const distance = Math.hypot(c.x - center.x, c.z - center.z);
+        expect(c.x - distance * Math.sin(c.yaw)).toBeCloseTo(center.x);
+        expect(c.z - distance * Math.cos(c.yaw)).toBeCloseTo(center.z);
+      }
+    }
   });
   it("draws every saved mapping target exactly once", () => {
     const plan = floorPlan((id) => shelfCount(id, cfg));

@@ -353,7 +353,7 @@ document.addEventListener("keydown", (ev) => {
       state.openTop = null;
       void runSearch();
     } else if (scene?.mode === "explore") scene.overview();
-  } else if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && mapHasKeys()) {
+  } else if (!ev.defaultPrevented && !ev.ctrlKey && !ev.metaKey && !ev.altKey && mapHasKeys()) {
     if (ev.code === "KeyO") {
       if (!ev.repeat) toggleMode();
     } else if (scene?.key(ev.code, true)) ev.preventDefault();
@@ -384,7 +384,7 @@ function updateHints(mode: NavMode) {
   const pan = mouse ? "גררו בלחצן ימני להזזה" : "החליקו בשתי אצבעות להזזה";
   const zoom = mouse ? "גלגלו לזום" : "צבטו לזום";
   navHint.textContent =
-    mode === "overview" ? pan + ", " + zoom + ", לחצו על ארון כדי להיכנס" : "גררו לסיבוב, " + pan + ", " + zoom;
+    mode === "overview" ? pan + ", " + zoom + ", לחצו על עמודה להצגת המדפים" : "גררו לסיבוב, " + pan + ", " + zoom;
 }
 
 $("scene").addEventListener("mapinput", (ev) => {
@@ -397,7 +397,7 @@ $("scene").addEventListener("mapinput", (ev) => {
 /** Map keys work while nothing else has the keyboard: the page itself, the map's own buttons, a book's bar. */
 const mapHasKeys = () => {
   const a = document.activeElement;
-  return !a || a === document.body || nav.contains(a) || !!a.closest(".detail-bar");
+  return !a || a === document.body || a === $("scene") || nav.contains(a) || !!a.closest(".detail-bar");
 };
 
 /** What the mode button does next: its words and its tooltip. */
@@ -406,11 +406,15 @@ const MODE_BUTTON: Record<NavMode, [string, string]> = {
   explore: ["חזרה למבט על", "חזרה למפת הספרייה כולה (O או Esc)"],
 };
 
-const toggleMode = () => (scene?.mode === "explore" ? scene.overview() : scene?.explore());
+function toggleMode() {
+  closeColumnTip();
+  if (scene?.mode === "explore") scene.overview();
+  else scene?.explore();
+}
 
 let hintTimer = 0;
 function showMode(mode: NavMode) {
-  closeColumnTip();
+  if (mode === "overview") closeColumnTip();
   nav.dataset.mode = mode;
   const [text, tip] = MODE_BUTTON[mode];
   $("navModeText").textContent = text;
@@ -510,12 +514,8 @@ $("panel").addEventListener("focusin", closeGuide);
 
 // ------------------------------------------------------------------ 3D + shelves
 
-let panelRight = 0,
-  panelBottom = 0;
 const sheet = initSheet($("panel"), $("grabber"), (right, bottom) => {
   closeColumnTip();
-  panelRight = right;
-  panelBottom = bottom;
   scene?.setInsets(right, bottom);
   // the guide centres itself in the canvas left free
   document.documentElement.style.setProperty("--free-r", `${right}px`);
@@ -524,15 +524,15 @@ const sheet = initSheet($("panel"), $("grabber"), (right, bottom) => {
 
 function closeColumnTip() {
   if (colTip.hidden) return;
+  const keyboard = colTip.querySelector(":focus-visible");
   colTip.hidden = true;
-  scene?.inspectColumn(null);
-  scene?.previewShelf();
-  scene?.setInsets(panelRight, panelBottom);
+  scene?.selectColumn(null);
+  if (keyboard) $("scene").focus({ preventScroll: true });
 }
 
-function showColumnTip(col: Column | null) {
+function showColumnTip(col: Column | null, zoom = false) {
   if (!col) return closeColumnTip();
-  scene?.previewShelf();
+  scene?.selectColumn(col);
   const rows = Array.from({ length: col.shelves }, (_, i) => {
     const r = latest.get(`${col.id}|${i + 1}`);
     const text = !r
@@ -542,19 +542,42 @@ function showColumnTip(col: Column | null) {
         : `<span class="muted">${r.status === "empty" ? "ריק" : "לא מקוטלג"}</span>`;
     return `<li><button type="button" data-shelf="${i + 1}" aria-pressed="false"><span>מדף ${i + 1}</span>${text}</button></li>`;
   }).join("");
-  colTip.innerHTML = `<div class="col-tip-head"><strong>עמודה <bdi dir="ltr">${escapeHtml(colName(col.id))}</bdi></strong>
+  colTip.innerHTML = `<div class="col-tip-head"><strong id="column-title">עמודה <bdi dir="ltr">${escapeHtml(colName(col.id))}</bdi></strong>
+    <button type="button" data-zoom>התקרבו לעמודה</button>
     <button type="button" class="icon-btn" data-close aria-label="סגירה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button></div>
     <ul>${rows}</ul>`;
   colTip.hidden = false;
-  const bounds = nav.getBoundingClientRect();
-  const top = bounds.top + 52;
-  const bottom = bounds.bottom - 60;
-  colTip.style.maxHeight = `${Math.max(80, bottom - top)}px`;
-  colTip.style.right = `${innerWidth - bounds.right}px`;
-  colTip.style.top = `${Math.max(top, (top + bottom - colTip.offsetHeight) / 2)}px`;
-  colTip.scrollTop = 0;
-  scene?.setInsets(innerWidth - bounds.right + colTip.offsetWidth + 8, panelBottom);
-  scene?.inspectColumn(col);
+  // Overlay the map without changing its projection or the camera's fitted view.
+  const dock = (centered: boolean) => {
+    colTip.removeAttribute("style");
+    if (!scene || innerWidth <= 760) return;
+    const bounds = nav.getBoundingClientRect();
+    const anchor = scene.columnPosition(col);
+    const top = bounds.top + 50,
+      bottom = bounds.bottom - 56;
+    colTip.style.maxHeight = `${Math.max(100, bottom - top)}px`;
+    const width = colTip.offsetWidth;
+    const x =
+      centered || (scene.mode === "explore" && anchor.x < bounds.right / 2)
+        ? bounds.right - width
+        : anchor.x + width + 36 < bounds.right
+          ? anchor.x + 36
+          : anchor.x - width - 36;
+    const y = centered ? (top + bottom) / 2 : anchor.y;
+    colTip.style.left = `${Math.max(bounds.left, Math.min(x, bounds.right - width))}px`;
+    colTip.style.top = `${Math.max(top, Math.min(y - colTip.offsetHeight / 2, bottom - colTip.offsetHeight))}px`;
+  };
+  const approach = () => {
+    dock(true);
+    const phone = innerWidth <= 760;
+    scene?.inspectColumn(col, {
+      right: phone ? 0 : colTip.offsetWidth + 28,
+      bottom: phone ? colTip.offsetHeight + 8 : 0,
+    });
+  };
+  colTip.querySelector<HTMLButtonElement>("[data-zoom]")!.onclick = approach;
+  if (zoom) approach();
+  else dock(false);
   const buttons = colTip.querySelectorAll<HTMLButtonElement>("[data-shelf]");
   for (const button of buttons) {
     const select = () => {
@@ -584,7 +607,33 @@ async function startScene() {
     return;
   }
   scene = await mod.LibraryScene.create(host, shelvesFor);
-  scene.onColumnClick = showColumnTip;
+  const map = scene;
+  const columns = [...map.columns.values()].sort((a, b) => a.id.localeCompare(b.id, "en", { numeric: true }));
+  let index = 0;
+  map.onColumnClick = (col, zoom) => {
+    if (col) index = columns.indexOf(col);
+    showColumnTip(col, zoom);
+  };
+  const indicate = () => {
+    const col = columns[index]!;
+    map.hoverColumn(col);
+    host.setAttribute("aria-label", `עמודה ${colName(col.id)}. עברו בין עמודות בחצים ולחצו Enter להצגת המדפים`);
+  };
+  host.tabIndex = 0;
+  host.onfocus = () => {
+    if (host.matches(":focus-visible")) indicate();
+  };
+  host.onblur = () => map.hoverColumn(null);
+  host.onkeydown = (ev) => {
+    if (ev.key === "Enter") {
+      showColumnTip(columns[index]!);
+      colTip.querySelector<HTMLButtonElement>("[data-close]")!.focus({ preventScroll: true });
+    } else if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
+      index = (index + (ev.key === "ArrowRight" ? 1 : -1) + columns.length) % columns.length;
+      indicate();
+    } else return;
+    ev.preventDefault();
+  };
   scene.onMode = showMode;
   scene.onWhere = showWhere;
   showMode(scene.mode);

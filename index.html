@@ -12,9 +12,9 @@
     <link rel="stylesheet" href="./src/styles/app.css" />
   </head>
   <body>
-    <div id="scene" class="scene" aria-hidden="true"></div>
+    <div id="scene" class="scene" role="group" aria-label="מפת הספרייה"></div>
     <div id="sceneNote" class="scene-note" hidden></div>
-    <div id="colTip" class="col-tip" role="status" hidden></div>
+    <div id="colTip" class="col-tip" role="region" aria-labelledby="column-title" hidden></div>
     <div id="nav" class="nav" role="group" aria-label="ניווט במפה" data-mode="overview" hidden>
       <button type="button" id="navMode" class="nav-mode" data-nav="mode" aria-keyshortcuts="O">
         <svg class="for-overview" viewBox="0 0 24 24" aria-hidden="true">
@@ -116,7 +116,7 @@
             <circle cx="11" cy="11" r="6.5" />
             <path d="m16 16 4.5 4.5M11 8.5v5M8.5 11h5" />
           </svg>
-          <span>בסיור גררו לסיבוב. להזזה השתמשו בשתי אצבעות או גררו בלחצן הימני</span>
+          <span>לחצו על עמודה להצגת המדפים. כדי לראות אותה מקרוב, בחרו <b>התקרבו לעמודה</b></span>
         </li>
         <li>
           <svg viewBox="0 0 24 24" aria-hidden="true">

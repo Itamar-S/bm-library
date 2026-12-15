@@ -54,10 +54,12 @@ export function floorPlan(shelvesFor: (id: string) => number) {
     );
   }
   plan.push('</g><g fill="#ebebe5" stroke="#a2aaa9" stroke-width=".046">');
-  for (const { x, z, yaw } of chairs) plan.push(rect(x, z, 0.45, 0.44, yaw));
+  for (const { x, z, yaw } of chairs) {
+    plan.push(rect(x, z, 0.45, 0.44, yaw), rect(x + 0.2 * Math.sin(yaw), z + 0.2 * Math.cos(yaw), 0.41, 0.05, yaw));
+  }
   for (const { x, z, w, d, oval } of study)
     plan.push(
-      oval ? `<rect x="${x - w / 2}" y="${z - d / 2}" width="${w}" height="${d}" rx="${d / 2}"/>` : rect(x, z, w, d),
+      `<rect x="${x - w / 2}" y="${z - d / 2}" width="${w}" height="${d}" rx="${oval ? d / 2 : 0.06}" fill="${oval ? "#ebebe5" : "#9eb1c5"}"/>`,
     );
   for (const { x, z, pc } of carrels) {
     plan.push(rect(x, z, carrelWidth, 0.8));

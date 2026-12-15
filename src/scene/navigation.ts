@@ -3,14 +3,13 @@
 // Two modes, one switch (the button on the canvas, O, Esc):
 //
 //   Overview  The whole floor as a tilted map with north fixed, fitted to the part of the canvas the
-//             search panel leaves free. Drag pans, wheel or pinch zooms, a tap on a bookcase walks in
-//             to it. Zooming in far enough walks in too.
+//             search panel leaves free. Drag pans, wheel or pinch zooms, a tap shows shelves. Zooming in far enough walks in too.
 //   Explore   Among the shelves. Drag orbits about what is in the middle of the view, right drag or
 //             two fingers or Shift/Alt drag pan, wheel or pinch zooms. Searching for a book lands here, facing its shelf.
 //
 // Rules both modes keep:
 //   - Zoom and pan hold on to the point under the pointer (or between two fingers): it stays there
-//     while the camera moves. A double tap zooms in on a point.
+//     while the camera moves. A double click zooms to a case.
 //   - The orbit point is put back on what the view centre hits at the start of every orbit, and rests
 //     at shelf height otherwise. It never goes under the floor or out of the building, so neither
 //     does the camera.
@@ -32,6 +31,9 @@ import {
   MIN_RADIUS,
   PIVOT_Y,
   clamp,
+  dragged,
+  columnGesture,
+  type Press,
   exitDistance,
   fitDistance,
   liftOver,
@@ -77,8 +79,6 @@ const MAX_POLAR = (88 * Math.PI) / 180;
 const ZOOM_SMOOTH = 0.18;
 const DRAG_SMOOTH = 0.06;
 const KEY_SMOOTH = 0.14;
-const TAP_SLOP = 6;
-const DOUBLE_TAP_MS = 320;
 const PINCH_MIN = 24; // fingers closer than this (crossing) do not zoom: the ratio explodes
 
 /** Held keys: [right, forward, zoom in, turn, tilt]. Physical keys, so they work in any keyboard layout. */
@@ -108,8 +108,8 @@ export class Navigation<C extends NavCase> {
   onMode: ((mode: NavMode) => void) | null = null;
   /** The case the view rests by while exploring (null: on the map, or out in the open). */
   onWhere: ((col: C | null) => void) | null = null;
-  /** A tap on a case in explore mode (null: on nothing, or a gesture began). */
-  onTap: ((col: C | null) => void) | null = null;
+  onTap: ((col: C | null, zoom?: boolean) => void) | null = null;
+  onHover: ((col: C | null) => void) | null = null;
 
   private controls: CameraControls;
   private where: C | null = null;
@@ -128,7 +128,6 @@ export class Navigation<C extends NavCase> {
   /** Keep a fitted view framed across rotation and sheet changes until the reader takes control. */
   private refit: (() => void) | null = null;
   private started = false;
-  private divedAt = 0;
   /** Height the camera is held above, where it stands inside a case's footprint. */
   private lift = 0;
   private keys = new Set<string>();
@@ -234,18 +233,17 @@ export class Navigation<C extends NavCase> {
 
   /** A straight-on view for comparing the rows with the docked shelf list.
    * In a narrow aisle widen the lens instead of backing through the opposite stack. */
-  inspectCase(col: C | null, animate = false) {
-    this.refit = null;
-    if (!col) {
-      void this.controls.zoomTo(1, false);
-      return;
-    }
+  inspectCase(col: C, animate = false, dock = { right: 0, bottom: 0 }) {
     this.setMode("explore");
     const { x: tanX, y: tanY } = this.viewTan();
     const target = col.center.clone().setY(col.height / 2);
     const freeHeight = this.size.h - this.insets.bottom;
-    const margin = freeHeight < 500 ? 0.92 : 0.77;
-    const need = Math.max((col.width * 0.64) / tanX, (col.height * margin) / tanY);
+    const freeWidth = this.size.w - this.insets.right;
+    const margin = dock.bottom ? 0.69 : freeHeight < 500 ? 0.92 : 0.77;
+    const need = Math.max(
+      (col.width * 0.64 * freeWidth) / (tanX * Math.max(80, freeWidth - dock.right)),
+      (col.height * margin * freeHeight) / (tanY * Math.max(80, freeHeight - dock.bottom)),
+    );
     const others = this.solids.filter((_, i) => this.world.cases[i] !== col);
     const { free } = sightline(
       target.x,
@@ -257,7 +255,12 @@ export class Navigation<C extends NavCase> {
       others,
     );
     const dist = Math.max(NEAR, free - 0.35);
-    void this.controls.zoomTo(Math.min(1, (dist - col.depth / 2) / need), false);
+    // Aim beside the case on explicit approach, without shifting the projection on selection or dismissal.
+    const offset = Math.min(col.width * 0.4, (need * tanX * dock.right) / freeWidth);
+    target.x += col.front.z * offset;
+    target.z -= col.front.x * offset;
+    target.y = Math.max(FLOOR_Y, target.y - (need * tanY * dock.bottom) / freeHeight);
+    void this.controls.zoomTo(Math.min(1, (dist - col.depth / 2) / need), animate && !prefersReducedMotion());
     this.fly(
       target
         .clone()
@@ -267,7 +270,7 @@ export class Navigation<C extends NavCase> {
       animate,
       animate,
     );
-    this.refit = () => this.inspectCase(col);
+    this.refit = () => this.inspectCase(col, false, dock);
   }
 
   /**
@@ -387,6 +390,7 @@ export class Navigation<C extends NavCase> {
   private interrupt(dead = false) {
     this.refit = null;
     this.flyToken++;
+    this.onHover?.(null);
     if (!dead) this.onTap?.(null); // what a tap showed is about a view that is going away
     if (this.flying || dead) {
       const c = this.controls;
@@ -577,8 +581,8 @@ export class Navigation<C extends NavCase> {
     /** The world point held under the pointer, or between two fingers, and the case a pinch closes in on. */
     let grab: { point: Vector3; col: C | null } | null = null;
     let spread = 0;
-    let tap: { x: number; y: number; t: number } | null = null; // a press that may still be a tap
-    let lastTap = { x: 0, y: 0, t: 0 };
+    let tap: Press | null = null;
+    let previous: { col: C; press: Press } | null = null;
 
     const pans = () => {
       const [first] = pts.values();
@@ -598,22 +602,6 @@ export class Navigation<C extends NavCase> {
       spread = h?.d ? Math.max(h.d, PINCH_MIN) : 0;
     };
 
-    const tapAt = (x: number, y: number) => {
-      const now = performance.now();
-      const hit = this.pick(x, y);
-      if (now - lastTap.t < DOUBLE_TAP_MS && Math.hypot(x - lastTap.x, y - lastTap.y) < 30) {
-        lastTap.t = 0;
-        this.onTap?.(null);
-        return this.zoomAt(x, y, 0.4, 0.3);
-      }
-      lastTap = { x, y, t: now };
-      if (this.mode === "overview" && hit.col) {
-        this.divedAt = now;
-        return this.frameCase(hit.col, hit.col.center.clone().setY(Math.min(hit.col.height * 0.55, 1.4)));
-      }
-      this.onTap?.(hit.col);
-    };
-
     // Set the binding before camera-controls reads it, and keep it for the entire drag.
     el.addEventListener(
       "pointerdown",
@@ -627,8 +615,6 @@ export class Navigation<C extends NavCase> {
       true,
     );
     el.addEventListener("pointerdown", (e) => {
-      // The second click of a double click on a case in the overview: let the walk-in finish
-      if (performance.now() - this.divedAt < 400) return;
       el.setPointerCapture(e.pointerId);
       this.interrupt(true);
       pts.set(e.pointerId, {
@@ -637,30 +623,49 @@ export class Navigation<C extends NavCase> {
         button: e.pointerType === "mouse" ? (e.shiftKey || e.altKey ? 2 : e.button) : 0,
       });
       // Only the main button taps: a right or middle click is a pan that went nowhere
-      tap = pts.size === 1 && e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+      tap =
+        pts.size === 1 && e.button === 0 && !e.shiftKey && !e.altKey
+          ? { x: e.clientX, y: e.clientY, t: performance.now() }
+          : null;
       if (!tap) this.onTap?.(null);
-      if (pts.size === 1 && !pans()) this.repivot();
       regrab();
     });
     const lift = (e: PointerEvent) => {
       if (!pts.delete(e.pointerId)) return;
       regrab();
-      if (tap && !pts.size && e.type === "pointerup" && performance.now() - tap.t < 500) tapAt(e.clientX, e.clientY);
+      const start = tap;
       tap = null;
+      const last = previous;
+      previous = null;
+      if (!start || pts.size || e.type !== "pointerup") return;
+      const press = { x: e.clientX, y: e.clientY, t: performance.now() };
+      const { col } = this.pick(press.x, press.y);
+      const mouse = e.pointerType === "mouse";
+      const action = columnGesture(start, press, last && last.col === col ? last.press : null, mouse);
+      if (action === "ignore") return;
+      if (mouse && col && action === "select") previous = { col, press };
+      this.onTap?.(col, action === "zoom");
     };
     el.addEventListener("pointermove", (e) => {
       const p = pts.get(e.pointerId);
-      if (!p) return;
+      if (!p) {
+        if (e.pointerType === "mouse" && !e.buttons && !pts.size && !this.flying)
+          this.onHover?.(this.pick(e.clientX, e.clientY).col);
+        return;
+      }
       // The button came up where the page could not see it (another window took the focus mid-drag)
       if (e.pointerType === "mouse" && !e.buttons) return lift(e);
       p.x = e.clientX;
       p.y = e.clientY;
-      if (tap && Math.hypot(p.x - tap.x, p.y - tap.y) > TAP_SLOP) {
+      if (tap) {
+        // camera-controls listens on document. Keep finger jitter out of its orbit gesture.
+        if (!dragged(tap, p.x, p.y)) return e.stopPropagation();
+        if (!pans()) this.repivot();
         tap = null;
         this.onTap?.(null);
       }
       const h = hold();
-      if (tap || !h || !grab || !pans()) return;
+      if (!h || !grab || !pans()) return;
       let k = 1;
       if (spread && h.d > PINCH_MIN) {
         k = clamp(spread / h.d, 0.5, 2);
@@ -668,8 +673,11 @@ export class Navigation<C extends NavCase> {
       }
       this.glide(grab.point, h.x, h.y, k, DRAG_SMOOTH, h.d ? grab.col : null);
     });
+    el.addEventListener("pointerleave", () => this.onHover?.(null));
     el.addEventListener("pointerup", lift);
     el.addEventListener("pointercancel", lift);
+    // Pointerup can open a card under the finger. Do not send the subsequent touch click to its buttons.
+    el.addEventListener("touchend", (e) => e.preventDefault(), { passive: false });
     // Right drag pans and a long press is a hold: neither opens the browser's menu
     el.addEventListener("contextmenu", (e) => e.preventDefault());
     let lastPan = -Infinity;

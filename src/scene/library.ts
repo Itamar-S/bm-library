@@ -96,7 +96,7 @@ export function webglAvailable(): boolean {
 
 export class LibraryScene {
   readonly columns = new Map<string, Column>();
-  onColumnClick: ((col: Column | null) => void) | null = null;
+  onColumnClick: ((col: Column | null, zoom?: boolean) => void) | null = null;
   onMode: ((mode: NavMode) => void) | null = null;
   /** The column the view rests by while exploring. */
   onWhere: ((col: { id: string } | null) => void) | null = null;
@@ -108,8 +108,12 @@ export class LibraryScene {
   private nav!: Navigation<Column>;
   private timer = new Timer();
   private floorBox = new Box3();
+  private ceiling = new Group();
   private highlight = new Group();
   private preview = new Group();
+  private selection = new Group();
+  private hover = new Group();
+  private hovered: Column | null = null;
   private hitMesh!: InstancedMesh;
   private hitOrder: Column[] = [];
   private pulse: { mat: MeshBasicMaterial; base: number }[] = [];
@@ -185,7 +189,7 @@ export class LibraryScene {
   private async init(shelvesFor: (col: string) => number) {
     await this.build(shelvesFor);
     this.collectSolids();
-    this.scene.add(this.highlight, this.preview);
+    this.scene.add(this.highlight, this.preview, this.selection, this.hover);
     // The page listens on the container: the canvas under it is stretched while the camera moves
     this.nav = new Navigation(
       this.camera,
@@ -193,7 +197,8 @@ export class LibraryScene {
       { floor: this.floorBox, outline, hitMesh: this.hitMesh, cases: this.hitOrder, furniture: this.furniture() },
       () => (this.needsRender = true),
     );
-    this.nav.onTap = (col) => this.onColumnClick?.(col);
+    this.nav.onTap = (col, zoom) => this.onColumnClick?.(col, zoom);
+    this.nav.onHover = (col) => this.hoverColumn(col);
     this.nav.onWhere = (col) => this.onWhere?.(col);
     this.nav.onMode = (mode) => this.onMode?.(mode);
     new ResizeObserver(() => this.resize()).observe(this.container);
@@ -281,7 +286,8 @@ export class LibraryScene {
     const at = new Vector3(entrance.x, 0, entrance.z);
     this.entrance = { at, dir: new Vector3(-1, 0, 0) };
     const contacts: Vector3[] = [];
-    this.obstacles = await buildRoom(this.scene, columns, aniso, at, texture, contacts);
+    this.scene.add(this.ceiling);
+    this.obstacles = await buildRoom(this.scene, this.ceiling, columns, aniso, at, texture, contacts);
     this.tableSpots = islands;
     floorMat.aoMap = this.contactShadows(w, d, contacts);
     this.buildHitBoxes();
@@ -538,20 +544,98 @@ export class LibraryScene {
     ];
   }
 
-  inspectColumn(col: Column | null) {
-    this.nav.inspectCase(col);
+  inspectColumn(col: Column, dock: { right: number; bottom: number }) {
+    this.nav.inspectCase(col, true, dock);
   }
 
-  previewShelf(col?: Column, shelf?: number) {
-    this.preview.traverse((o) => {
+  columnPosition(col: Column) {
+    const p = col.center
+      .clone()
+      .setY(col.height / 2)
+      .project(this.camera);
+    return { x: ((p.x + 1) * this.container.clientWidth) / 2, y: ((1 - p.y) * this.container.clientHeight) / 2 };
+  }
+
+  private clearOverlay(group: Group) {
+    group.traverse((o) => {
+      if (o instanceof CSS2DObject) o.element.remove();
       if (o instanceof Mesh) {
         o.geometry.dispose();
         o.material.dispose();
       }
     });
-    this.preview.clear();
+    group.clear();
+    this.needsRender = true;
+  }
+
+  private markColumn(col: Column, group: Group) {
+    const { arc, width, depth, height } = col;
+    const half = arc ? width / (2 * arc.r) : 0;
+    const g = arc
+      ? arcSlab(
+          arc.c.x,
+          arc.c.z,
+          arc.r - depth / 2 - 0.02,
+          arc.r + depth / 2 + 0.02,
+          arc.phi - half,
+          arc.phi + half,
+          0,
+          height + 0.035,
+        )
+      : new BoxGeometry(width, height + 0.035, depth + 0.04)
+          .translate(0, (height + 0.035) / 2, 0)
+          .applyMatrix4(this.placement(col));
+    const glow = new Mesh(
+      g,
+      new MeshBasicMaterial({
+        color: "#ffca62",
+        transparent: true,
+        opacity: group === this.hover ? 0.24 : 0.36,
+        depthWrite: false,
+        depthTest: false,
+        toneMapped: false,
+      }),
+    );
+    group.add(glow);
+  }
+
+  hoverColumn(col: Column | null) {
+    if (col === this.hovered) return;
+    this.hovered = col;
+    this.container.style.cursor = col ? "pointer" : "";
+    this.clearOverlay(this.hover);
+    if (!col) return;
+    this.markColumn(col, this.hover);
+    const tag = document.createElement("span");
+    tag.className = "column-hover";
+    tag.textContent = "עמודה " + col.id.toUpperCase();
+    const label = new CSS2DObject(tag);
+    label.position.copy(col.center).setY(col.height + 0.1);
+    this.hover.add(label);
+  }
+
+  selectColumn(col: Column | null) {
+    this.hoverColumn(null);
+    this.clearOverlay(this.selection);
+    if (col) this.markColumn(col, this.selection);
+    this.previewShelf();
+  }
+
+  previewShelf(col?: Column, shelf?: number) {
+    this.clearOverlay(this.preview);
     this.highlight.visible = !col;
-    if (col && shelf) this.addShelfGlow(col, shelf, false, this.preview);
+    if (col && shelf) {
+      this.addShelfGlow(col, shelf, false, this.preview);
+      // From above, other shelves can hide the selected opening.
+      for (const [i, mesh] of this.preview.children.entries()) {
+        if (!(mesh instanceof Mesh)) continue;
+        mesh.material.depthTest = false;
+        mesh.material.depthWrite = false;
+        mesh.material.transparent = true;
+        mesh.material.opacity = i === 0 ? 0.32 : 1;
+        mesh.renderOrder = 2;
+      }
+    }
     this.needsRender = true;
   }
 
@@ -833,6 +917,8 @@ export class LibraryScene {
 
   private draw() {
     const { renderer, scene, camera } = this;
+    const { x, y, z } = camera.position;
+    this.ceiling.visible = this.mode === "explore" && y < CEILING && inside(x, z);
     // From above little hides anything, and a second pass over the geometry would cost more than it saves
     if (camera.position.y < PREPASS_BELOW) {
       const background = scene.background;
