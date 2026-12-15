@@ -517,8 +517,7 @@ nav.addEventListener("click", (ev) => {
     if (menuOpened && ev.detail) return; // the click that ends a long press
     closeViewMenu();
     if (scene) showView(nextView(scene.mode));
-  } else if (action === "reset") showView(scene?.mode === "plan" ? "plan" : "overview");
-  else if (action === "tool") setTool(nav.dataset.tool === "pan" ? "orbit" : "pan");
+  } else if (action === "tool") setTool(nav.dataset.tool === "pan" ? "orbit" : "pan");
   else if (key && (!ev.detail || !repeating)) {
     if (key === "Equal" || key === "Minus") scene?.zoom(key === "Equal" ? 0.6 : 1 / 0.6);
     else {

@@ -148,7 +148,6 @@ body {
 }
 
 .nav-where,
-.nav-reset,
 .nav-view,
 .nav-menu,
 .nav-tools {
@@ -221,7 +220,6 @@ body {
   height: var(--size);
 }
 .nav-tools button:hover,
-.nav-reset:hover,
 .nav-view:hover {
   background: var(--raise-hover);
 }
@@ -251,7 +249,7 @@ body {
   height: 17px;
 }
 
-/* The round button that changes the view, with the way home above it */
+/* The round button that changes the view */
 .nav-views {
   position: absolute;
   right: 0;
@@ -262,14 +260,8 @@ body {
   user-select: none;
   -webkit-touch-callout: none;
 }
-.nav button.nav-reset,
 .nav button.nav-view {
   border-radius: 50%;
-}
-.nav button.nav-reset {
-  width: 40px;
-  height: 40px;
-  margin-bottom: 8px;
 }
 .nav button.nav-view {
   position: relative;

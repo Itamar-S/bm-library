@@ -641,13 +641,22 @@ export async function buildRoom(
   const board = door.x - 1.24;
   box(wood, 1.24, 0.72, 0.045, board, 1.56, 10.355);
   printed.push(sign("board", 1.14, 0.62).rotateY(Math.PI).translate(board, 1.56, 10.329));
-  const carton = "#bd9968";
+  // The donation box in the photograph: a white carton against the door wall beside the frame, open at the
+  // top, its brown lid standing up behind with a paper note, and a cup and a mug on the floor in front.
+  const bx = door.x - 0.19,
+    bz = 10.15,
+    paper = "#ecebe6",
+    carton = "#a9824f";
   for (const side of [-1, 1]) {
-    detail(carton, 0.014, 0.36, 0.43, 6.94 + side * 0.22, 0.18, 10.07);
-    detail(carton, 0.44, 0.36, 0.014, 6.94, 0.18, 10.07 + side * 0.21);
+    detail(paper, 0.3, 0.3, 0.012, bx, 0.15, bz + side * 0.194);
+    detail(paper, 0.012, 0.3, 0.4, bx + side * 0.144, 0.15, bz);
   }
-  tint(new BoxGeometry(0.014, 0.21, 0.43).rotateZ(-0.32).translate(7.2, 0.455, 10.07), carton);
-  block(6.94, 10.07, 0.45, 0.44);
+  detail("#cfccc4", 0.28, 0.012, 0.38, bx, 0.012, bz);
+  tint(new BoxGeometry(0.012, 0.24, 0.4).rotateZ(-0.08).translate(bx + 0.152, 0.41, bz), carton);
+  tint(new BoxGeometry(0.004, 0.1, 0.2).rotateZ(-0.08).translate(bx + 0.143, 0.44, bz), "#f4f3ef");
+  tint(new CylinderGeometry(0.037, 0.032, 0.09, 14).translate(bx - 0.2, 0.045, bz + 0.08), "#eeeae2");
+  tint(new CylinderGeometry(0.042, 0.042, 0.1, 14).translate(bx - 0.17, 0.05, bz + 0.2), "#1d1e22");
+  block(bx, bz, 0.3, 0.4);
   for (const x of [px - 0.22, px - 0.63]) {
     // A tapered tub, the liner folded over its rim, and a domed lid with a grey swing flap.
     const dome = (r: number, from: number, sweep: number) =>
