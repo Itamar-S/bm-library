@@ -15,7 +15,6 @@ import {
   CylinderGeometry,
   DirectionalLight,
   DoubleSide,
-  Fog,
   Group,
   HemisphereLight,
   InstancedMesh,
@@ -62,8 +61,8 @@ import {
   shelfBottom,
   type Column,
 } from "./model/room";
-import type { Solid } from "./nav-math";
-import { Navigation, type NavMode } from "./navigation";
+import { BASE_FOV, type NavMode, type Solid } from "./nav-math";
+import { Navigation } from "./navigation";
 import { MotionResolution } from "./resolution";
 import { backdropTexture, roomTextures } from "./textures";
 
@@ -104,12 +103,14 @@ export class LibraryScene {
   private renderer: WebGLRenderer;
   private labels: CSS2DRenderer;
   private scene = new Scene();
-  private camera = new PerspectiveCamera(42, 1, 0.05, 400);
+  private camera = new PerspectiveCamera(BASE_FOV, 1, 0.05, 400);
   private nav!: Navigation<Column>;
   private timer = new Timer();
   private floorBox = new Box3();
   private ceiling = new Group();
   private highlight = new Group();
+  /** The found cases from above, where their own tops hide the lit shelves. */
+  private found = new Group();
   private preview = new Group();
   private selection = new Group();
   private hover = new Group();
@@ -165,9 +166,7 @@ export class LibraryScene {
     this.labels.domElement.className = "scene-labels";
     container.appendChild(this.labels.domElement);
 
-    const bg = new Color("#0e1014");
     this.scene.background = backdropTexture();
-    this.scene.fog = new Fog(bg, 90, 165);
     this.scene.environmentIntensity = 0.51;
     this.buildEnvironment();
     this.renderer.domElement.addEventListener("webglcontextrestored", this.restoreContext);
@@ -214,7 +213,7 @@ export class LibraryScene {
       );
     watchDensity();
     this.resize();
-    this.overview(false);
+    this.nav.overview(false);
     await this.compile();
     this.renderer.shadowMap.needsUpdate = true;
     this.renderer.setAnimationLoop(() => this.tick());
@@ -506,14 +505,9 @@ export class LibraryScene {
     return this.nav.mode;
   }
 
-  /** The whole library, fitted to the free part of the canvas. */
-  overview(animate = true) {
-    this.nav.overview(animate);
-  }
-
-  /** Down among the shelves. */
-  explore() {
-    this.nav.explore();
+  /** Fly to one of the views: each shows the whole library, but for exploring, which goes in from what is in view. */
+  show(mode: NavMode) {
+    this.nav[mode]();
   }
 
   /** One zoom step: below 1 in, above 1 out. */
@@ -651,6 +645,8 @@ export class LibraryScene {
     }
     // Several beams add up to white when seen from above: share the brightness out
     for (const col of cols) this.addBeacon(col, 0.4 / Math.sqrt(cols.length));
+    for (const col of cols) this.markColumn(col, this.found);
+    this.highlight.add(this.found);
     this.focusedAt = this.timer.getElapsed();
     this.addRoute(cols[0]!);
 
@@ -683,6 +679,7 @@ export class LibraryScene {
       if (o instanceof Mesh) o.geometry.dispose();
     });
     this.highlight.clear();
+    this.found.clear();
     this.spot.intensity = 0;
     this.pulse = [];
     this.rings = [];
@@ -918,7 +915,8 @@ export class LibraryScene {
   private draw() {
     const { renderer, scene, camera } = this;
     const { x, y, z } = camera.position;
-    this.ceiling.visible = this.mode === "explore" && y < CEILING && inside(x, z);
+    this.ceiling.visible = this.mode === "explore" && y < CEILING && (inside(x, z) || this.nav.seesThrough);
+    this.found.visible = this.mode === "plan";
     // From above little hides anything, and a second pass over the geometry would cost more than it saves
     if (camera.position.y < PREPASS_BELOW) {
       const background = scene.background;

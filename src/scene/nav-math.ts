@@ -9,6 +9,36 @@ export const MIN_RADIUS = 0.5;
 /** A view within this angle of a case's front counts as facing its shelves. */
 export const FACING = 75 * RAD;
 
+/** The views, in the order the button on the map goes through them. */
+export const VIEWS = ["overview", "explore", "plan"] as const;
+export type NavMode = (typeof VIEWS)[number];
+export const nextView = (mode: NavMode): NavMode => VIEWS[(VIEWS.indexOf(mode) + 1) % VIEWS.length]!;
+
+/** Vertical field of view of the overview, in degrees. The camera's zoom narrows or widens it for other views. */
+export const BASE_FOV = 42;
+/** So narrow that walls stand upright: the plan reads as flat, and the camera can still fly into it. */
+export const PLAN_FOV = 10;
+/** Among the shelves: about what an eye takes in. A tall phone gets a little more, its view is so thin. */
+export const exploreFov = (aspect: number) => (aspect < 0.62 ? 56 : 47);
+
+export const halfTan = (fov: number) => Math.tan((fov * RAD) / 2);
+/** Camera zoom that turns the overview's field of view into `fov`. */
+export const lensZoom = (fov: number) => halfTan(BASE_FOV) / halfTan(fov);
+
+/** How far from the face of a case the camera sees all of it, with a margin round it. */
+export function columnDistance(width: number, height: number, tanX: number, tanY: number, fill = 0.84) {
+  return Math.max(width / tanX, height / tanY) / (2 * fill);
+}
+
+/**
+ * How much (0 to 1) of what stands between the camera and an inspected case is cut away. All of it when the
+ * view is square to the case (`facing`: cosine of the angle off it), none once the camera turns, backs
+ * further off (`back` metres) or slides well away along the aisle (`side` metres).
+ */
+export function cutWeight(facing: number, back: number, side: number) {
+  return smoothstep(0.9, 0.985, facing) * (1 - smoothstep(0.5, 1.5, back)) * (1 - smoothstep(2.5, 4, side));
+}
+
 export const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), hi);
 
 export function smoothstep(a: number, b: number, x: number) {
@@ -142,22 +172,43 @@ export function liftOver(x: number, z: number, solids: Solid[], margin = 0.15, s
 }
 
 /**
- * Looking back from a point on a shelf at (x, y, z) along (dx, dz), where a reader would stand: how far
- * the floor is free of anything that tall (`free`), and how high a camera `dist` away has to be for its
- * line of sight to the point to pass over everything in between and under itself (`height`).
+ * Looking back from a point on a shelf at (x, y, z) along (dx, dz), where a reader would stand: how far,
+ * up to `dist`, the floor is free of anything that tall.
  */
 export function sightline(x: number, y: number, z: number, dx: number, dz: number, dist: number, solids: Solid[]) {
-  let free = dist;
-  let height = y;
   for (let t = 0.2; t < dist + 0.1; t += 0.1) {
     const reach = Math.min(t, dist);
-    const top = liftOver(x + dx * reach, z + dz * reach, solids, 0, 0.05);
-    if (top <= y) continue;
-    free = Math.min(free, reach);
-    height = Math.max(height, y + ((top - y) * dist) / reach);
+    if (liftOver(x + dx * reach, z + dz * reach, solids, 0, 0.05) > y) return reach;
   }
-  return { free, height };
+  return dist;
 }
+
+/**
+ * How far out from the centre of a case, up to `dist`, nothing stands before its shelves or their neighbours:
+ * no furniture, no other case, no wall. What lies beyond is in the way of a camera at `dist`.
+ */
+export function clearAhead(
+  col: { center: Point; front: Point; width: number; depth: number; height: number },
+  dist: number,
+  others: Solid[],
+  inside: (x: number, z: number) => boolean,
+) {
+  const { center, front } = col;
+  let free = dist;
+  for (const across of [0, -0.35, 0.35, -0.9, 0.9, -1.4, 1.4, -1.9, 1.9]) {
+    // To the sides, start out in the aisle: the cases next to this one are no obstacle
+    const start = Math.abs(across) < 0.5 ? 0 : 0.9;
+    if (free <= start) continue;
+    const x = center.x + front.z * across + front.x * start;
+    const z = center.z - front.x * across + front.z * start;
+    free = start + sightline(x, col.height / 2, z, front.x, front.z, free - start, others);
+    for (let t = col.depth; start + t < free; t += 0.1) if (!inside(x + front.x * t, z + front.z * t)) free = start + t;
+  }
+  // Trim and end panels stick out of the boxes the cases are taken for
+  return free < dist ? Math.max(free - 0.3, col.depth / 2 + 0.4) : dist;
+}
+
+type Point = { x: number; z: number };
 
 export type Press = { x: number; y: number; t: number };
 

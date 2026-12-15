@@ -1,54 +1,64 @@
 // Getting around the library.
 //
-// Two modes, one switch (the button on the canvas, O, Esc):
+// Three views, one button that goes round them (on the canvas, or O). Esc leads back to the overview:
 //
 //   Overview  The whole floor as a tilted map with north fixed, fitted to the part of the canvas the
 //             search panel leaves free. Drag pans, wheel or pinch zooms, a tap shows shelves. Zooming in far enough walks in too.
 //   Explore   Among the shelves. Drag orbits about what is in the middle of the view, right drag or
 //             two fingers or Shift/Alt drag pan, wheel or pinch zooms. Searching for a book lands here, facing its shelf.
+//   Plan      The floor plan: straight down, north up, through a lens so long that it reads as flat.
+//             Moves like the overview, never tilts or turns.
 //
-// Rules both modes keep:
+// Rules every view keeps:
 //   - Zoom and pan hold on to the point under the pointer (or between two fingers): it stays there
 //     while the camera moves. A double click zooms to a case.
 //   - The orbit point is put back on what the view centre hits at the start of every orbit, and rests
 //     at shelf height otherwise. It never goes under the floor or out of the building, so neither
-//     does the camera.
+//     does the camera, but for a case seen whole from outside the aisle.
 //   - Zooming steers the view: level with the books and square to their case up close (tiltBand,
 //     yawStep), looking down on the room from afar.
 //   - A camera that would pass through a bookcase, a table or a partition glides over it instead
-//     (liftOver). Flights land where nothing stands between the camera and the shelf (sightline).
+//     (liftOver). A case is seen whole through a natural lens: where a desk or a narrow aisle leaves no
+//     room for that, the camera stands behind what is in the way, and that is cut away (clearAhead, cutWeight).
 //   - Limits clamp: the last step always lands on the limit, then further input does nothing.
 //   - A gesture takes over from a flight in progress from where the picture is, without a jump:
 //     a grab stops it dead, a zoom or a key lets it coast to a halt.
 //
-// Keys (when not typing): arrows or WASD pan, + and - zoom, Q and E turn, O overview, Esc back.
+// Keys (when not typing): arrows or WASD pan, + and - zoom, Q and E turn, O next view, Esc back.
 
 import CameraControls from "camera-controls";
 import { Box3, type InstancedMesh, type PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from "three";
+import { inside } from "./model/room";
 import {
+  BASE_FOV,
   FACING,
   FLOOR_Y,
   MIN_RADIUS,
   PIVOT_Y,
+  PLAN_FOV,
   clamp,
+  clearAhead,
+  columnDistance,
+  cutWeight,
   dragged,
   columnGesture,
   type Press,
   exitDistance,
+  exploreFov,
   fitDistance,
+  halfTan,
+  lensZoom,
   liftOver,
   pivotDistance,
-  sightline,
   smoothstep,
   tiltStep,
   wheelFactor,
   wheelInput,
   yawStep,
   zoomDistance,
+  type NavMode,
   type Solid,
 } from "./nav-math";
-
-export type NavMode = "overview" | "explore";
 
 /** What navigation needs to know about a bookcase. */
 export interface NavCase {
@@ -70,11 +80,11 @@ interface World<C> {
   furniture: Solid[];
 }
 
-const BASE_FOV = 42;
 const UP = new Vector3(0, 1, 0);
 const SHELF_PLANE = new Plane(UP, -PIVOT_Y);
 const NEAR = 0.55; // closest the camera comes to what it zooms on
 const OVERVIEW_NEAR = 7; // zooming closer than this in the overview walks in among the shelves
+const PLAN_NEAR = 24; // closest the plan's long lens comes: about two cases across
 const MAX_POLAR = (88 * Math.PI) / 180;
 const ZOOM_SMOOTH = 0.18;
 const DRAG_SMOOTH = 0.06;
@@ -121,8 +131,18 @@ export class Navigation<C extends NavCase> {
   /** Where the canvas is on the page, read when it is resized: never in the middle of a gesture. */
   private rect = { left: 0, top: 0, width: 1, height: 1 };
   private insets = { right: 0, bottom: 0 };
-  /** Furthest the camera backs away from what it zooms on: a little past the overview. */
+  /** Furthest the camera backs away from what it zooms on: a little past the overview, and past the plan. */
   private far = 100;
+  private planFar = 300;
+  /** The camera zoom the view has, or is on its way to. */
+  private lens = 1;
+  /** The case seen whole: from `eye`, past whatever stands further than `room` from its centre. */
+  private cut: { col: C; eye: Vector3; room: number } | null = null;
+  /** How far the cut is open (0 to 1), and how deep it goes. Both ease, so shelves never blink in or out. */
+  private cutOpen = 0;
+  private cutDepth = 0;
+  /** The building with its labels: the camera's near plane stays short of it. */
+  private hull: Box3;
   private flyToken = 0;
   private flying = false;
   /** Keep a fitted view framed across rotation and sheet changes until the reader takes control. */
@@ -155,12 +175,17 @@ export class Navigation<C extends NavCase> {
     c.minPolarAngle = 0.05;
     c.maxPolarAngle = MAX_POLAR;
     c.addEventListener("update", onChange);
-    c.addEventListener("rest", () => (this.flying = false));
+    c.addEventListener("rest", () => {
+      this.flying = false;
+      this.locate();
+    });
 
     this.bounds = world.floor.clone().expandByScalar(1.5);
     this.bounds.min.y = FLOOR_Y;
     this.bounds.max.y = 3;
     c.setBoundary(this.bounds);
+    this.hull = this.bounds.clone();
+    this.hull.max.y = 8;
     this.solids = world.cases.map((col) => ({
       x: col.center.x,
       z: col.center.z,
@@ -178,13 +203,12 @@ export class Navigation<C extends NavCase> {
 
   /** The whole library, long side along the long side of the free canvas. */
   overview(animate = true) {
-    void this.controls.zoomTo(1, false);
     this.setMode("overview");
     const { floor } = this.world;
-    // Keep the model between the mode buttons above and the movement controls below.
-    const { x: tanX, y } = this.viewTan();
+    // Keep the model clear of the controls below, and as far from the top.
+    const { x: tanX, y } = this.viewTan(BASE_FOV);
     const height = this.size.h - this.insets.bottom;
-    const tanY = y * Math.max(0.45, 1 - 128 / height);
+    const tanY = y * Math.max(0.45, 1 - 104 / height);
     const aspect = tanX / tanY;
     const back = (
       aspect > 1.55 ? new Vector3(1, 1.55, 0.16) : new Vector3(0.15, clamp(0.82 / aspect, 0.47, 1.65), 1)
@@ -214,94 +238,79 @@ export class Navigation<C extends NavCase> {
       tanY * 0.96,
     );
     this.far = dist * 1.05;
-    this.fly(target.clone().addScaledVector(back, dist), target, false, animate);
+    this.fly(target.clone().addScaledVector(back, dist), target, false, animate, 1);
     this.refit = () => this.overview(this.started);
   }
 
-  /** From the map down among the shelves, around the middle of what is in view. */
+  /** The floor plan, all of it, in the free part of the canvas. */
+  plan(animate = true) {
+    this.setMode("plan");
+    const { x: tanX, y } = this.viewTan(PLAN_FOV);
+    const tanY = y * Math.max(0.45, 1 - 104 / (this.size.h - this.insets.bottom));
+    const target = this.world.floor.getCenter(new Vector3()).setY(PIVOT_Y);
+    const points = this.world.outline.map(([x, z]) => ({ x: x - target.x, y: z - target.z, z: 2 }));
+    const dist = fitDistance(points, tanX * 0.94, tanY * 0.96);
+    this.planFar = dist * 1.05;
+    this.fly(this.above(target, dist), target, false, animate, lensZoom(PLAN_FOV));
+    this.refit = () => this.plan(this.started);
+  }
+
+  /** Straight above a point, a hair to the south of it: that is what keeps north up. */
+  private above(target: Vector3, dist: number) {
+    return target.clone().add(new Vector3(0, dist, dist * 1e-4));
+  }
+
+  /** From the overview or the plan down among the shelves, around the middle of what is in view. */
   explore() {
     if (this.mode === "explore") return;
-    this.setMode("explore");
     const c = this.controls;
     const target = c.getTarget(new Vector3(), true);
-    const r = Math.min(c.getPosition(this.v1, true).distanceTo(target), 16);
+    // As much of the floor as the view shows now, but near enough to stand inside the walls
+    const lens = this.exploreLens();
+    const r = Math.min((c.getPosition(this.v1, true).distanceTo(target) * lens) / this.lens, 11);
+    this.setMode("explore");
     const polar = 1.05;
     const azimuth = c.azimuthAngle + 0.45; // turned a little: the shelves read as 3D
     const pos = new Vector3(Math.sin(azimuth) * Math.sin(polar), Math.cos(polar), Math.cos(azimuth) * Math.sin(polar));
-    this.fly(pos.multiplyScalar(r).add(target), target, false);
+    this.fly(pos.multiplyScalar(r).add(target), target, false, true, lens);
   }
 
-  /** A straight-on view for comparing the rows with the docked shelf list.
-   * In a narrow aisle widen the lens instead of backing through the opposite stack. */
-  inspectCase(col: C, animate = false, dock = { right: 0, bottom: 0 }) {
-    this.setMode("explore");
-    const { x: tanX, y: tanY } = this.viewTan();
-    const target = col.center.clone().setY(col.height / 2);
-    const freeHeight = this.size.h - this.insets.bottom;
-    const freeWidth = this.size.w - this.insets.right;
-    const margin = dock.bottom ? 0.69 : freeHeight < 500 ? 0.92 : 0.77;
-    const need = Math.max(
-      (col.width * 0.64 * freeWidth) / (tanX * Math.max(80, freeWidth - dock.right)),
-      (col.height * margin * freeHeight) / (tanY * Math.max(80, freeHeight - dock.bottom)),
-    );
-    const others = this.solids.filter((_, i) => this.world.cases[i] !== col);
-    const { free } = sightline(
-      target.x,
-      target.y,
-      target.z,
-      col.front.x,
-      col.front.z,
-      need + col.depth / 2 + 0.35,
-      others,
-    );
-    const dist = Math.max(NEAR, free - 0.35);
-    // Aim beside the case on explicit approach, without shifting the projection on selection or dismissal.
-    const offset = Math.min(col.width * 0.4, (need * tanX * dock.right) / freeWidth);
-    target.x += col.front.z * offset;
-    target.z -= col.front.x * offset;
-    target.y = Math.max(FLOOR_Y, target.y - (need * tanY * dock.bottom) / freeHeight);
-    void this.controls.zoomTo(Math.min(1, (dist - col.depth / 2) / need), animate && !prefersReducedMotion());
-    this.fly(
-      target
-        .clone()
-        .addScaledVector(col.front, dist)
-        .setY(target.y + 0.03),
-      target,
-      animate,
-      animate,
-    );
-    this.refit = () => this.inspectCase(col, false, dock);
+  private exploreLens() {
+    return lensZoom(exploreFov(this.size.w / this.size.h));
   }
 
   /**
-   * Stand where a reader would, looking at `target` on a case: straight in front and far enough back to
-   * see all of it if the floor is free that far, else along the aisle to one side, as far as it is free.
-   * With no room to stand at all, back off and rise until the view passes over what is in the way.
+   * All of a case, straight on, for comparing its rows with the docked shelf list. What stands between it
+   * and a camera that far back is cut away (see `see`).
    */
-  frameCase(col: C, target: Vector3, swoop = true) {
+  inspectCase(col: C, animate = false, dock = { right: 0, bottom: 0 }, swoop = animate) {
     this.setMode("explore");
-    const { x: tanX, y: tanY } = this.viewTan();
-    const want = Math.min(9, Math.max((col.width * 0.85) / tanX, 0.6 / tanY));
+    const { x: tanX, y: tanY } = this.viewTan(exploreFov(this.size.w / this.size.h));
+    const freeWidth = Math.max(80, this.size.w - this.insets.right);
+    const freeHeight = Math.max(80, this.size.h - this.insets.bottom);
+    const need = columnDistance(
+      col.width,
+      col.height,
+      (tanX * Math.max(80, freeWidth - dock.right)) / freeWidth,
+      (tanY * Math.max(80, freeHeight - dock.bottom)) / freeHeight,
+    );
+    const dist = need + col.depth / 2;
+    // Aim beside the case, so that it stands in the middle of what the list leaves free
+    const aside = (need * tanX * dock.right) / freeWidth;
+    const target = col.center
+      .clone()
+      .setY(Math.max(FLOOR_Y, col.height / 2 - (need * tanY * dock.bottom) / freeHeight));
+    target.x += col.front.z * aside;
+    target.z -= col.front.x * aside;
+    const eye = target.clone().addScaledVector(col.front, dist);
+    this.fly(eye, target, swoop, animate, this.exploreLens());
     const others = this.solids.filter((_, i) => this.world.cases[i] !== col);
-    const side = new Vector3(-col.front.z, 0, col.front.x);
-    const sight = (back: Vector3, dist: number) =>
-      sightline(target.x, target.y, target.z, back.x, back.z, dist, others);
-    // A slight angle reads as 3D; steeper ones look along the aisle
-    const ways = [0.12, -0.6, 0.6, -0.95, 0.95, -1.2, 1.2].map((a) => {
-      const back = col.front.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a));
-      return { back, free: sight(back, want).free };
-    });
-    const open = ways.find((w) => w.free >= Math.min(want, 2)) ?? ways.reduce((a, b) => (b.free > a.free ? b : a));
-    const { back, free } = open.free >= 1.4 ? open : ways[0]!;
-    const dist = free >= 1.4 && free < want ? free - 0.3 : want;
-    const y = Math.max(target.y + 0.35, 1, sight(back, dist).height); // low shelves are looked down on, not crawled to
-    this.fly(target.clone().addScaledVector(back, dist).setY(y), target, swoop);
-    this.refit = () => this.frameCase(col, target, false);
+    this.cut = { col, eye, room: clearAhead(col, dist, others, inside) };
+    this.refit = () => this.inspectCase(col, this.flying, dock, false);
   }
 
   /** Several cases at once, from the side their books face. */
-  frameGroup(cols: C[], swoop = true) {
-    void this.controls.zoomTo(1, false);
+  frameGroup(cols: C[], animate = true, swoop = animate) {
     this.setMode("explore");
     const box = new Box3();
     for (const col of cols) {
@@ -314,10 +323,16 @@ export class Navigation<C extends NavCase> {
     // Low enough to look into the shelves rather than onto the counter tops
     const dir = avgFront.lengthSq() > 0.1 ? avgFront.setY(0.7).normalize() : new Vector3(0.3, 1, 0.6).normalize();
     // Fit the group into the free canvas, in whichever direction is narrower (portrait phones)
-    const { x: tanX, y: tanY } = this.viewTan();
+    const { x: tanX, y: tanY } = this.viewTan(exploreFov(this.size.w / this.size.h));
     const dist = (r / Math.sin(Math.atan(Math.min(tanX, tanY)))) * 0.9;
-    this.fly(c.clone().addScaledVector(dir, dist), c.setY(Math.max(c.y * 0.5, FLOOR_Y)), swoop);
-    this.refit = () => this.frameGroup(cols, false);
+    this.fly(
+      c.clone().addScaledVector(dir, dist),
+      c.setY(Math.max(c.y * 0.5, FLOOR_Y)),
+      swoop,
+      animate,
+      this.exploreLens(),
+    );
+    this.refit = () => this.frameGroup(cols, this.flying, false);
   }
 
   /** One step in (k below 1) or out, on the middle of the free canvas. */
@@ -334,14 +349,19 @@ export class Navigation<C extends NavCase> {
     if (mode === this.mode) return;
     this.mode = mode;
     this.onMode?.(mode);
-    if (mode === "overview") this.locate();
+    if (mode !== "explore") this.locate();
   }
 
   /** Names the case nearest the point the view turns about, once the camera settles. */
   private locate() {
     let near: C | null = null;
     if (this.mode === "explore") {
-      const t = this.controls.getTarget(new Vector3(), false);
+      // An inspected case, as long as it is the one in front of the camera; the view may aim beside it
+      const { cut, controls } = this;
+      const t =
+        cut && controls.getPosition(this.v1, false).distanceTo(cut.eye) < 0.3
+          ? cut.col.center
+          : controls.getTarget(new Vector3(), false);
       let best = 3.5 ** 2;
       for (const c of this.world.cases) {
         const d = (c.center.x - t.x) ** 2 + (c.center.z - t.z) ** 2;
@@ -354,16 +374,20 @@ export class Navigation<C extends NavCase> {
   }
 
   /** A programmed move. `swoop` lifts up and over the shelves, then dives in, rather than sliding through them. */
-  private fly(pos: Vector3, target: Vector3, swoop: boolean, animate = true) {
+  private fly(pos: Vector3, target: Vector3, swoop: boolean, animate: boolean, lens: number) {
     const token = ++this.flyToken;
     const c = this.controls;
+    this.anchor = this.cut = null;
+    this.lens = lens;
     const set = (p: Vector3, t: Vector3, smooth: boolean) => {
       void c.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, smooth);
+      void c.zoomTo(lens, smooth);
       c.normalizeRotations(); // turn the short way round
     };
     this.flying = animate && !prefersReducedMotion();
     if (!this.flying) return set(pos, target, false);
-    if (!swoop) {
+    // From high above the plan there is nothing to lift over: it is a dive already
+    if (!swoop || this.camera.zoom > 1.5) {
       c.smoothTime = 0.5;
       return set(pos, target, true);
     }
@@ -378,6 +402,7 @@ export class Navigation<C extends NavCase> {
     set(mid, midTarget, true);
     setTimeout(() => {
       if (token !== this.flyToken) return;
+      this.flying = true; // a slow first leg may have come to rest
       c.smoothTime = 0.42;
       set(pos, target, true);
     }, 240);
@@ -385,10 +410,11 @@ export class Navigation<C extends NavCase> {
 
   /**
    * A gesture takes over: whatever is in motion ends where the picture is now. A grab (`dead`) stops it
-   * dead, anything else lets a flight coast to a halt.
+   * dead, anything else lets a flight coast to a halt. The lens goes on to the one of the view, from as
+   * much nearer or further as keeps the picture the same size. The plan still ends up flat.
    */
   private interrupt(dead = false) {
-    this.refit = null;
+    if (!dead || this.flying) this.refit = null; // a press on a view at rest has changed nothing yet
     this.flyToken++;
     this.onHover?.(null);
     if (!dead) this.onTap?.(null); // what a tap showed is about a view that is going away
@@ -396,8 +422,13 @@ export class Navigation<C extends NavCase> {
       const c = this.controls;
       const p = c.getPosition(this.v1, false);
       const t = c.getTarget(this.v2, false);
+      p.sub(t).multiplyScalar(this.lens / this.camera.zoom);
+      if (this.mode === "plan") p.copy(this.above(t, p.length()));
+      else p.add(t);
+      const smooth = !dead || (this.mode === "plan" && this.flying);
       c.smoothTime = 0.2;
-      void c.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, !dead);
+      void c.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, smooth);
+      void c.zoomTo(this.lens, smooth);
       c.normalizeRotations();
     }
     this.flying = false;
@@ -424,7 +455,7 @@ export class Navigation<C extends NavCase> {
     // A virtual frame wider/taller than the canvas, cropped so its centre is the free area's centre.
     const fw = w + right;
     const fh = h + bottom;
-    this.camera.fov = (2 * Math.atan(Math.tan((BASE_FOV * Math.PI) / 360) * (fh / h)) * 180) / Math.PI;
+    this.camera.fov = (2 * Math.atan(halfTan(BASE_FOV) * (fh / h)) * 180) / Math.PI;
     this.camera.aspect = fw / fh;
     if (right || bottom) this.camera.setViewOffset(fw, fh, right, bottom, w, h);
     else this.camera.clearViewOffset();
@@ -432,9 +463,9 @@ export class Navigation<C extends NavCase> {
     this.refit?.();
   }
 
-  /** Half-view tangents of the free part of the canvas. */
-  private viewTan() {
-    const tan = Math.tan((BASE_FOV * Math.PI) / 360) / this.size.h;
+  /** Half-view tangents of the free part of the canvas, through a lens of `fov` degrees. */
+  private viewTan(fov: number) {
+    const tan = halfTan(fov) / this.size.h;
     return {
       x: tan * Math.max(this.size.w - this.insets.right, 80),
       y: tan * Math.max(this.size.h - this.insets.bottom, 80),
@@ -455,6 +486,8 @@ export class Navigation<C extends NavCase> {
   /** What is under a pixel: a point on a case, else at shelf height, else out along the ray. */
   private pick(x: number, y: number): { point: Vector3; col: C | null } {
     this.ray.setFromCamera(this.ndc(x, y), this.camera);
+    // Only what is drawn can be hit: not the shelves cut away in front of an inspected case
+    this.ray.near = this.camera.near / this.ray.ray.direction.dot(this.camera.getWorldDirection(this.v1));
     const hit = this.ray.intersectObject(this.world.hitMesh)[0];
     if (hit) return { point: hit.point, col: this.world.cases[hit.instanceId!] ?? null };
     const eye = this.camera.position;
@@ -486,7 +519,7 @@ export class Navigation<C extends NavCase> {
    */
   private aim(hit: { point: Vector3; col: C | null }) {
     const { point } = hit;
-    if (!hit.col) return hit;
+    if (!hit.col || this.mode === "plan") return { point, col: null };
     const far = smoothstep(5, 10, this.camera.position.distanceTo(point));
     const heading = this.camera.getWorldDirection(this.v1).setY(0).normalize();
     let col: C | null = null;
@@ -520,7 +553,7 @@ export class Navigation<C extends NavCase> {
     const radius = dir.length();
     dir.divideScalar(radius);
     const d = Math.max(pos.distanceTo(g), 1e-3);
-    let s = zoomDistance(d, k, NEAR, this.far);
+    let s = this.mode === "plan" ? zoomDistance(d, k, PLAN_NEAR, this.planFar) : zoomDistance(d, k, NEAR, this.far);
     if (this.mode === "overview" && s < Math.min(d, OVERVIEW_NEAR)) this.setMode("explore");
     if (this.mode === "explore" && s !== d) {
       const polar = Math.acos(clamp(-dir.y, -1, 1));
@@ -529,12 +562,17 @@ export class Navigation<C extends NavCase> {
       if (col) heading += yawStep(heading, Math.atan2(-col.front.x, -col.front.z), s, s / d);
       dir.set(Math.sin(heading) * Math.sin(tilted), -Math.cos(tilted), Math.cos(heading) * Math.sin(tilted));
     }
-    // The pixel's ray in the view as it will be
+    // The pixel's ray in the view as it will be, its lens included
     const right = this.v3.crossVectors(dir, UP).normalize();
     const up = this.v4.crossVectors(right, dir);
     const n = this.ndc(x, y);
     const px = this.v5.set(n.x, n.y, 0.5).applyMatrix4(this.camera.projectionMatrixInverse);
-    const u = right.multiplyScalar(px.x).addScaledVector(up, px.y).addScaledVector(dir, -px.z).normalize();
+    const wider = this.camera.zoom / this.lens;
+    const u = right
+      .multiplyScalar(px.x * wider)
+      .addScaledVector(up, px.y * wider)
+      .addScaledVector(dir, -px.z)
+      .normalize();
     // A plain pan keeps the camera's height, like sliding a map, where the ray meets the point's level cleanly
     if (k === 1 && Math.abs(u.y) > 0.05) {
       const level = (pos.y - g.y) / -u.y;
@@ -567,11 +605,24 @@ export class Navigation<C extends NavCase> {
     const dir = target.sub(pos).divideScalar(radius);
     const reach = Math.max(10, pos.y * 3);
     this.ray.set(pos, dir);
+    this.ray.near = this.camera.near;
     const hit = this.ray.intersectObject(this.world.hitMesh)[0];
     const r =
       hit && hit.distance < reach ? Math.max(hit.distance, MIN_RADIUS) : pivotDistance(pos.y, dir.y, radius, reach);
     const pivot = dir.multiplyScalar(r).add(pos);
     if (this.bounds.containsPoint(pivot)) void c.setLookAt(pos.x, pos.y, pos.z, pivot.x, pivot.y, pivot.z, false);
+    this.stepIn();
+  }
+
+  /** Turning round a case seen from behind the next one: come into the aisle first, where it stays in sight. */
+  private stepIn() {
+    if (!this.cut) return;
+    const { col, room } = this.cut;
+    const c = this.controls;
+    const out = (p: Vector3) => p.sub(col.center).dot(col.front);
+    if (out(c.getPosition(this.v1, true)) < room + 0.01) return;
+    c.smoothTime = 0.15;
+    void c.dollyTo(room - 0.15 - out(c.getTarget(this.v1, true)), true); // held at MIN_RADIUS by the controls
   }
 
   private bindPointer() {
@@ -586,7 +637,7 @@ export class Navigation<C extends NavCase> {
 
     const pans = () => {
       const [first] = pts.values();
-      return !!first && (pts.size > 1 || this.mode === "overview" || first.button !== 0);
+      return !!first && (pts.size > 1 || this.mode !== "explore" || first.button !== 0);
     };
     const hold = () => {
       const [a, b] = [...pts.values()];
@@ -662,6 +713,7 @@ export class Navigation<C extends NavCase> {
         if (!dragged(tap, p.x, p.y)) return e.stopPropagation();
         if (!pans()) this.repivot();
         tap = null;
+        this.refit = null;
         this.onTap?.(null);
       }
       const h = hold();
@@ -749,7 +801,7 @@ export class Navigation<C extends NavCase> {
     this.anchor = null;
     const pos = c.getPosition(this.v1, true);
     const target = c.getTarget(this.v2, true);
-    const step = Math.max(pos.distanceTo(target), 3);
+    const step = Math.max(pos.distanceTo(target), 3) / this.lens;
     const fwd = this.v3.subVectors(target, pos).setY(0).normalize();
     target.addScaledVector(fwd, dz * step).addScaledVector(this.v4.crossVectors(fwd, UP), dx * step);
     void c.moveTo(target.x, target.y, target.z, true);
@@ -774,7 +826,10 @@ export class Navigation<C extends NavCase> {
     const c = this.controls;
     c.smoothTime = KEY_SMOOTH;
     if (dx || dz) this.pan(dx * 0.9 * dt, dz * 0.9 * dt);
-    if ((turn || tilt) && this.mode === "explore") void c.rotate(turn * 1.5 * dt, tilt * dt, true);
+    if ((turn || tilt) && this.mode === "explore") {
+      this.stepIn();
+      void c.rotate(turn * 1.5 * dt, tilt * dt, true);
+    }
     if (zoom) {
       const m = this.middle();
       this.zoomAt(m.x, m.y, Math.exp(-zoom * 1.5 * dt), KEY_SMOOTH);
@@ -788,16 +843,56 @@ export class Navigation<C extends NavCase> {
     if (this.keys.size) this.stepKeys(dt);
     const moved = this.controls.update(dt);
     // settled (a cut under reduced motion moves for one frame, and fires no rest event)
-    if (this.moving && !moved) this.locate();
+    if (this.moving && !moved) {
+      this.flying = false;
+      this.locate();
+    }
     this.moving = moved;
+    const cutting = this.see(dt);
     // The controls write the camera every frame, moved or not, so the lift is put back every frame too
     const eye = this.camera.position;
     if (moved) this.lift = liftOver(eye.x, eye.z, this.solids);
-    if (eye.y < this.lift) {
-      eye.y = this.lift;
+    const lift = this.lift * (1 - this.cutOpen);
+    if (eye.y < lift) {
+      eye.y = lift;
       this.camera.lookAt(this.controls.getTarget(this.v1, false));
     }
-    return moved;
+    return moved || cutting;
+  }
+
+  /** What the camera sees through is cut away: it has come to look at a case from behind the next one. */
+  get seesThrough() {
+    return this.cutOpen > 0.5;
+  }
+
+  /**
+   * Sets the near plane: as deep as the cut before an inspected case goes, and otherwise just short of the
+   * building, which keeps depth precise from as high up as the plan is seen. True while the cut opens or closes.
+   */
+  private see(dt: number) {
+    const eye = this.camera.position;
+    let open = 0;
+    let depth = 0;
+    if (this.cut) {
+      const { col, eye: stand, room } = this.cut;
+      const { front } = col;
+      const dir = this.controls.getTarget(this.v1, false).sub(eye).normalize();
+      const off = this.v2.subVectors(eye, stand);
+      open = cutWeight(-dir.dot(front), off.dot(front), Math.abs(off.x * front.z - off.z * front.x));
+      depth = open * Math.max(0, this.v2.subVectors(eye, col.center).dot(front) - room);
+    }
+    const ease = prefersReducedMotion() ? 1 : 1 - Math.exp(-12 * dt);
+    const easing = Math.abs(open - this.cutOpen) > 1e-3 || Math.abs(depth - this.cutDepth) > 1e-3;
+    this.cutOpen = easing ? this.cutOpen + (open - this.cutOpen) * ease : open;
+    this.cutDepth = easing ? this.cutDepth + (depth - this.cutDepth) * ease : depth;
+    const away = this.hull.distanceToPoint(eye);
+    const near = Math.max(0.05, this.cutDepth, away / 2);
+    if (near !== this.camera.near) {
+      this.camera.near = near;
+      this.camera.far = Math.max(400, away + 100);
+      this.camera.updateProjectionMatrix();
+    }
+    return easing;
   }
 
   dispose() {

@@ -13,6 +13,9 @@ import {
   entrance,
   piers,
   reception,
+  runs,
+  secondExit,
+  vents,
   study,
   doors,
   wallRuns,
@@ -71,8 +74,6 @@ describe("library joinery", () => {
       const row = straight.filter((c) => c.id.startsWith(String.fromCharCode(104 + i)));
       const left = Math.min(...row.map((c) => c.center.x - c.width / 2)) - endPanel;
       expect(left - west.center.x - DEPTH / 2).toBeGreaterThan(1);
-      // S stands in an open cross aisle.
-      if (z === -6.5) continue;
       const right = Math.max(...row.map((c) => c.center.x + c.width / 2)) + endPanel;
       expect(
         wallRuns.some(
@@ -83,6 +84,50 @@ describe("library joinery", () => {
         ),
       ).toBe(true);
     }
+  });
+  it("ends the shelves of both long A runs where the wall behind them ends", () => {
+    for (const [i, ids] of [
+      ["a1", "a4"],
+      ["a5", "a10"],
+    ].entries()) {
+      const [first, last] = ids.map((id) => columns.find((c) => c.id === id)!);
+      const [lo, hi] = runs[i]!;
+      expect(first!.center.z + first!.width / 2).toBeCloseTo(hi);
+      expect(last!.center.z - last!.width / 2).toBeCloseTo(lo);
+      // Shelves and vent panels fill the run without a gap or an overlap.
+      const parts = [
+        ...columns.filter((c) => c.id[0] === "a").map((c) => ({ z: c.center.z, w: c.width })),
+        ...vents,
+      ].filter(({ z }) => z > lo && z < hi);
+      expect(parts.reduce((sum, { w }) => sum + w, 0)).toBeCloseTo(hi - lo);
+    }
+    // Neither run leaves bare wall past the end panels of the stacks it backs, on either side.
+    for (const [lo, hi] of runs) {
+      const backed = stacks.filter((z) => z > lo && z < hi);
+      expect(Math.max(...backed) + DEPTH + 0.01).toBeCloseTo(hi);
+      expect(Math.min(...backed) - DEPTH - 0.01).toBeCloseTo(lo);
+    }
+  });
+  it("puts the second exit in the inside corner, on the wall square to the window wall", () => {
+    const wall = wallRuns.filter((w) => w.outer && Math.abs(w.x - secondExit.x) < 1e-6 && w.yaw === secondExit.yaw);
+    expect(wall).toHaveLength(2);
+    expect(Math.min(...wall.map((w) => w.z - w.width / 2))).toBeCloseTo(-LENGTH / 2);
+    expect(secondExit.z - secondExit.width / 2 + LENGTH / 2).toBeLessThan(0.5);
+    expect(inside(secondExit.x - 0.5, secondExit.z)).toBe(true);
+    expect(inside(secondExit.x + 0.5, secondExit.z)).toBe(false);
+  });
+  it("hangs every window on a wall", () => {
+    for (const { x, z, width, yaw } of windows)
+      expect(
+        wallRuns.some((w) => {
+          const along = (x - w.x) * Math.cos(yaw) - (z - w.z) * Math.sin(yaw),
+            off = (x - w.x) * Math.sin(yaw) + (z - w.z) * Math.cos(yaw);
+          return (
+            Math.abs(Math.sin(w.yaw - yaw)) < 1e-6 && Math.abs(off) < 1e-6 && Math.abs(along) + width / 2 <= w.width / 2
+          );
+        }),
+        x + ", " + z,
+      ).toBe(true);
   });
   it("seats a straight chair at every desk and puts six desks flush with the north wall", () => {
     const north = carrels.filter((c) => c.z < -12);
@@ -100,10 +145,20 @@ describe("library joinery", () => {
       const seats = chairs.filter((c) => Math.abs(c.x - t.x) < t.w / 2 && Math.abs(c.z - t.z) < t.d / 2 + 0.5);
       expect(seats).toHaveLength(t.oval ? 14 : 4);
       for (const c of seats) expect(c.yaw).toBe(c.z > t.z ? 0 : Math.PI);
+      for (const side of [-1, 1])
+        expect(seats.filter((c) => Math.sign(c.z - t.z) === side)).toHaveLength(seats.length / 2);
     }
   });
-  it("fits all three table ends and the east desk banks against the window wall", () => {
-    for (const table of study) expect(table.x + table.w / 2).toBeCloseTo(WIDTH / 2);
+  it("stands the two blue tables in one line out from the window wall, south of the column", () => {
+    const [near, far] = study.filter((t) => !t.oval);
+    expect(near!.z).toBe(far!.z);
+    const gap = near!.x - near!.w / 2 - (far!.x + far!.w / 2);
+    expect(gap).toBeGreaterThan(0.5);
+    expect(gap).toBeLessThan(1);
+    for (const t of [near!, far!]) expect(t.z - t.d / 2).toBeGreaterThan(piers[2]!.z + 1);
+  });
+  it("fits the table ends and the east desk banks against the window wall", () => {
+    for (const table of study.slice(0, 2)) expect(table.x + table.w / 2).toBeCloseTo(WIDTH / 2);
     const east = carrels.filter((c) => c.x > 0 && c.z > -12);
     for (const z of new Set(east.map((c) => c.z)))
       expect(Math.max(...east.filter((c) => c.z === z).map((c) => c.x)) + carrelWidth / 2).toBeCloseTo(WIDTH / 2);

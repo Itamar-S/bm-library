@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  BASE_FOV,
+  PLAN_FOV,
+  clearAhead,
+  columnDistance,
   columnGesture,
+  cutWeight,
+  exploreFov,
+  halfTan,
+  lensZoom,
+  nextView,
+  type NavMode,
   FLOOR_Y,
   MIN_RADIUS,
   PIVOT_Y,
@@ -179,25 +189,97 @@ describe("liftOver", () => {
 });
 
 describe("sightline", () => {
-  // a table 2 m in front of the shelf, 1 m deep, to be cleared at 1.3 m
+  // a table 2 m in front of the shelf, 1 m deep, 1.3 m high
   const table = { x: 0, z: 2.5, cos: 1, sin: 0, hw: 1, hd: 0.5, top: 1.3 };
   it("is clear when nothing stands in the way", () => {
-    expect(sightline(0, 1, 0, 0, 1, 1.5, [table])).toEqual({ free: 1.5, height: 1 });
-    expect(sightline(0, 1, 0, 1, 0, 6, [table])).toEqual({ free: 6, height: 1 });
+    expect(sightline(0, 1, 0, 0, 1, 1.5, [table])).toBe(1.5);
+    expect(sightline(0, 1, 0, 1, 0, 6, [table])).toBe(6);
   });
-  it("tells how far the floor is free and how high to look over what is not", () => {
-    const { free, height } = sightline(0, 0.3, 0, 0, 1, 4, [table]);
+  it("tells how far the floor is free", () => {
+    const free = sightline(0, 0.3, 0, 0, 1, 4, [table]);
     expect(free).toBeGreaterThan(1.8);
     expect(free).toBeLessThan(2.1);
-    // over the near edge of the table: (1.3 - 0.3) * 4 / 2
-    expect(height).toBeGreaterThan(2.2);
-    expect(height).toBeLessThan(2.5);
-  });
-  it("lifts a camera that would stand inside something", () => {
-    expect(sightline(0, 0.3, 0, 0, 1, 2.5, [table]).height).toBeGreaterThanOrEqual(1.3);
   });
   it("ignores what is lower than the point looked at", () => {
-    expect(sightline(0, 1.6, 0, 0, 1, 4, [table])).toEqual({ free: 4, height: 1.6 });
+    expect(sightline(0, 1.6, 0, 0, 1, 4, [table])).toBe(4);
+  });
+});
+
+describe("clearAhead", () => {
+  const col = { center: { x: 0, z: 0 }, front: { x: 0, z: 1 }, width: 1, depth: 0.33, height: 2.15 };
+  const desk = { x: 0, z: 1.6, cos: 1, sin: 0, hw: 0.8, hd: 0.4, top: 1.5 };
+  const open = () => true;
+  it("has the whole way free with nothing in front", () => {
+    expect(clearAhead(col, 3, [], open)).toBe(3);
+    expect(clearAhead(col, 3, [{ ...desk, z: -1.6 }], open)).toBe(3);
+  });
+  it("ends short of a desk, so that all of the desk is cut away and none of the case", () => {
+    const room = clearAhead(col, 3, [desk], open);
+    expect(room).toBeLessThanOrEqual(desk.z - desk.hd);
+    expect(room).toBeGreaterThan(col.depth / 2 + 0.3);
+    // right up against the shelves
+    expect(clearAhead(col, 3, [{ ...desk, z: 0.7 }], open)).toBeGreaterThan(col.depth / 2 + 0.3);
+  });
+  it("sees a desk that only covers the next case, but not that case itself", () => {
+    expect(clearAhead(col, 3, [{ ...desk, x: 2.5 }], open)).toBeLessThanOrEqual(1.2);
+    expect(clearAhead(col, 3, [{ ...desk, x: 1, z: 0, hw: 0.5, hd: 0.165, top: 2.45 }], open)).toBe(3);
+  });
+  it("ends at a wall", () => {
+    expect(clearAhead(col, 3, [], (_, z) => z < 2)).toBeLessThanOrEqual(2);
+  });
+  it("works whichever way the case faces", () => {
+    const east = { ...col, front: { x: 1, z: 0 } };
+    const turned = { ...desk, x: 1.6, z: 0, hw: 0.4, hd: 0.8 };
+    expect(clearAhead(east, 3, [turned], open)).toBeCloseTo(clearAhead(col, 3, [desk], open));
+  });
+});
+
+describe("views", () => {
+  it("cycles overview, explore, plan and back", () => {
+    const seen: NavMode[] = ["overview"];
+    for (let i = 0; i < 3; i++) seen.push(nextView(seen.at(-1)!));
+    expect(seen).toEqual(["overview", "explore", "plan", "overview"]);
+  });
+});
+
+describe("lens", () => {
+  const fovAt = (zoom: number) => (2 * Math.atan(halfTan(BASE_FOV) / zoom) * 180) / Math.PI;
+  it("turns a field of view into the zoom that gives it", () => {
+    expect(lensZoom(BASE_FOV)).toBe(1);
+    for (const fov of [PLAN_FOV, 47, 56]) expect(fovAt(lensZoom(fov))).toBeCloseTo(fov);
+  });
+  it("stays natural among the shelves, a little wider only on a tall phone", () => {
+    for (const [w, h] of [
+      [1280, 800],
+      [1920, 1080],
+      [844, 390],
+      [760, 1000],
+    ] as const)
+      expect(exploreFov(w / h)).toBe(47);
+    for (const aspect of [390 / 760, 320 / 640]) expect(exploreFov(aspect)).toBeLessThanOrEqual(56);
+  });
+});
+
+describe("columnDistance", () => {
+  it("shows the whole case with a margin, whichever side is the tighter fit", () => {
+    for (const [tanX, tanY] of [
+      [0.7, 0.43],
+      [0.2, 0.28],
+    ] as const) {
+      const d = columnDistance(1, 2.15, tanX, tanY);
+      const filled = Math.max(0.5 / (d * tanX), 1.075 / (d * tanY));
+      expect(filled).toBeCloseTo(0.84);
+    }
+  });
+});
+
+describe("cutWeight", () => {
+  it("cuts away what is in between only for a view square to the case", () => {
+    expect(cutWeight(1, 0, 0)).toBe(1);
+    expect(cutWeight(1, -2, 1)).toBe(1); // zooming in, or over to the next case
+    expect(cutWeight(0.85, 0, 0)).toBe(0);
+    expect(cutWeight(1, 2, 0)).toBe(0);
+    expect(cutWeight(1, 0, 5)).toBe(0);
   });
 });
 

@@ -21,7 +21,7 @@ import {
 } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { exitTexture, chairMeshTexture, uprightTexture, type roomTextures } from "../textures";
+import { signs, signsTexture, chairBackTexture, uprightTexture, type roomTextures } from "../textures";
 import {
   BOARD,
   shelfBottom,
@@ -46,6 +46,9 @@ import {
   wallDepth,
   endPanel,
   secondExit,
+  stripedPanel,
+  sockets,
+  runs,
   outline,
   inside,
   doors,
@@ -208,9 +211,19 @@ export async function buildRoom(
   function detail(hex: string, w: number, h: number, d: number, x: number, y: number, z: number) {
     tint(new BoxGeometry(w, h, d).translate(x, y, z), hex);
   }
-  const graphite = "#505660",
+  // Everything printed or lit shares one drawing, so it costs a single draw call.
+  const printed: BufferGeometry[] = [];
+  function sign(name: keyof typeof signs, w: number, h: number) {
+    const g = new PlaneGeometry(w, h),
+      uv = g.getAttribute("uv"),
+      [x, y, width, height] = signs[name];
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, x + uv.getX(i) * width, y + uv.getY(i) * height);
+    return g;
+  }
+  const ink = "#202125",
+    graphite = "#505660",
     silver = "#b8bbbd",
-    skirting = "#815d43";
+    skirting = "#7d6a5a";
   const obstacles: { c: Vector3; hx: number; hz: number }[] = [];
   const pause = slices();
   function block(x: number, z: number, w: number, d: number) {
@@ -338,10 +351,16 @@ export async function buildRoom(
     for (const s of [-1, 1]) {
       const edge = stackX(z) + s * (1.5 * bay + endPanel / 2);
       box(wood, endPanel, 2.15, single ? depth : depth + 0.02, edge, 1.075, mid);
-      if (s === 1 && z !== -6.5) continue;
+      if (s === 1) continue; // against the wall
       for (const y of [...bands, 1.92]) box(trim, 0.005, 0.047, depth - 0.03, edge + s * 0.0175, y, mid);
     }
   }
+  // One panel closes the shelves and the wall behind them, so both stop on the same line.
+  const runBack = divider - 0.23 - wallDepth / 2,
+    runFront = divider + DEPTH / 2;
+  for (const [lo, hi] of runs)
+    for (const z of [lo - 0.01, hi + 0.01])
+      box(wood, runFront - runBack, CEILING, 0.02, (runFront + runBack) / 2, CEILING / 2, z);
   for (const c of islands)
     for (const mid of [Math.PI / 2, (3 * Math.PI) / 2]) {
       const H = roundHeight - TOP;
@@ -404,7 +423,7 @@ export async function buildRoom(
       for (let i = 0; i < pos.count; i++) {
         const u = Math.abs(Math.cos(yaw)) > 0.7 ? pos.getX(i) + X : pos.getZ(i) + Z - 0.6;
         const falloff = Math.max(0, 1 - Math.abs(pos.getY(i) - 2.4) / 1.4);
-        const brightness = 0.72 + falloff * (0.42 + 0.26 * Math.cos(((u - 0.9) * Math.PI) / 1.2));
+        const brightness = 0.7 + falloff * (0.22 + 0.14 * Math.cos(((u - 0.9) * Math.PI) / 1.2));
         shades.push(brightness, brightness, brightness);
       }
       wall.setAttribute("color", new Float32BufferAttribute(shades, 3));
@@ -413,7 +432,7 @@ export async function buildRoom(
     for (const side of outer ? [1] : [-1, 1]) {
       const inset = side * (outer ? 0.009 : 0.069);
       tint(
-        new PlaneGeometry(width, 0.095)
+        new PlaneGeometry(width + (outer ? 0.018 : 0), 0.095) // long enough to meet round an outside corner
           .rotateY(yaw + (side < 0 ? Math.PI : 0))
           .translate(x + inset * Math.sin(yaw), 0.0475, z + inset * Math.cos(yaw)),
         skirting,
@@ -429,25 +448,27 @@ export async function buildRoom(
     face(white, width, CEILING - 2.23, x, (CEILING + 2.23) / 2, z, yaw);
     if (x === door.x && z === door.z) continue;
     if (x === secondExit.x && z === secondExit.z) {
-      const ivory = "#ede5ce";
-      detail(ivory, width, 2.23, 0.08, x, 1.115, z);
-      scene.add(
-        new Mesh(
-          new PlaneGeometry(0.82, 2.02).translate(x, 1.085, z + 0.06),
-          new MeshBasicMaterial({ map: texture("stairs", "#999999"), color: "#817e78", toneMapped: false }),
-        ),
-      );
-      for (let i = 1; i < 5; i++) detail(ivory, 0.82, 0.074, 0.04, x, 0.075 + i * 0.404, z + 0.065);
-      for (const side of [-1, 1]) detail(ivory, 0.055, 2.23, 0.065, x + side * 0.473, 1.115, z + 0.06);
-      box(dark, 0.039, 0.144, 0.036, x + 0.426, 1.04, z + 0.068);
-      box(dark, 0.147, 0.024, 0.04, x + 0.375, 1.09, z + 0.102);
-      box(dark, 0.18, 0.055, 0.075, x - 0.31, 2.137, z + 0.085);
-      box(dark, 0.31, 0.015, 0.022, x - 0.36, 2.172, z + 0.164, 0.58);
-      detail("#b0322b", 0.116, 0.126, 0.056, x + 0.73, 1.64, z + 0.028);
-      detail(ivory, 0.072, 0.045, 0.012, x + 0.73, 1.64, z + 0.06);
-      detail(ivory, 0.098, 0.088, 0.024, x + 0.73, 1.12, z + 0.012);
-      detail("#d4ccb8", 0.05, 0.056, 0.013, x + 0.73, 1.12, z + 0.03);
-      block(x, z, width, 0.08);
+      // Laid out as seen from the room, then turned onto its wall.
+      const ivory = "#ddd5be";
+      const place = (g: BufferGeometry) => g.rotateY(yaw).translate(x, 0, z);
+      const part = (color: string, w: number, h: number, d: number, u: number, y: number, out: number) =>
+        tint(place(new BoxGeometry(w, h, d).translate(u, y, out)), color);
+      const glass = width - 0.18;
+      part(ivory, width, 2.23, 0.08, 0, 1.115, 0);
+      printed.push(place(sign("yard", glass, 2.02).translate(0, 1.085, 0.06)));
+      for (let i = 1; i < 5; i++) part(ivory, glass, 0.074, 0.04, 0, 0.075 + i * 0.404, 0.065);
+      for (const side of [-1, 1]) part(ivory, 0.055, 2.23, 0.065, side * (width / 2 - 0.027), 1.115, 0.06);
+      part(ink, 0.039, 0.144, 0.036, 0.476, 1.04, 0.068);
+      part(ink, 0.147, 0.024, 0.04, 0.425, 1.09, 0.102);
+      part(ink, 0.18, 0.055, 0.075, -0.36, 2.137, 0.085);
+      tint(place(new BoxGeometry(0.31, 0.015, 0.022).rotateY(0.58).translate(-0.41, 2.172, 0.164)), ink);
+      // Call point and light switch on the wall to the right.
+      part("#b0322b", 0.116, 0.126, 0.056, 0.79, 1.64, 0.028);
+      part(ivory, 0.072, 0.045, 0.012, 0.79, 1.64, 0.06);
+      part(ivory, 0.098, 0.088, 0.024, 0.79, 1.12, 0.012);
+      part("#c4bca8", 0.05, 0.056, 0.013, 0.79, 1.12, 0.03);
+      printed.push(place(sign("exit", 0.51, 0.2).translate(0, 2.39, 0.05)));
+      block(x, z, 0.08, width);
       continue;
     }
     box(wood, width, 2.23, 0.08, x, 1.115, z, yaw);
@@ -466,6 +487,14 @@ export async function buildRoom(
     detail(skirting, 0.555, 0.095, 0.555, x, 0.0475, z);
     block(x, z, 0.54, 0.54);
   }
+  {
+    const { x, z, width } = stripedPanel;
+    box(wood, 0.03, CEILING, width - 0.04, x - 0.015, CEILING / 2, z - 0.02);
+    for (const y of [0.26, 0.4, 0.54]) box(trim, 0.005, 0.047, width - 0.04, x - 0.0325, y, z - 0.02);
+  }
+  for (const { x, z, yaw } of sockets)
+    for (const side of [-0.07, 0.07])
+      tint(new BoxGeometry(0.11, 0.085, 0.016).translate(side, 1.1, 0.008).rotateY(yaw).translate(x, 0, z), "#dedbd2");
   const tiles = texture("ceiling", "#b7b3ad");
   tiles.repeat.set(WIDTH / 4.8, LENGTH / 4.8);
   ceiling.add(
@@ -501,8 +530,8 @@ export async function buildRoom(
     for (let i = -8; i <= 8; i++) fitting(down(0.6, 0.021, x, 3.052, z + i * 0.034), "#747472");
   }
   for (const [x, z, w, d] of [
-    [-0.4, -12.5, 9, 0.76],
-    [5.65, -9, 0.84, 10.8],
+    [0.07, -14.75, 9.94, 0.84],
+    [5.75, -9.385, 1.42, 11.57],
     [5.85, 9.065, 3.2, 2.63],
   ] as const) {
     fitting(down(w, d, x, 2.84, z), "#eae7de");
@@ -536,7 +565,31 @@ export async function buildRoom(
       );
     }
   }
-  for (const { x, z, yaw, width } of windows) {
+  for (const { x, z, yaw, width, tall } of windows) {
+    if (tall) {
+      const place = (g: BufferGeometry) => g.rotateY(yaw).translate(x, 0, z);
+      const bar = (list: BufferGeometry[], w: number, h: number, d: number, u: number, y: number, out: number) =>
+        list.push(place(new BoxGeometry(w, h, d).translate(u, y, out)));
+      for (const [y, h] of [
+        [1.57, 1.1],
+        [0.71, 0.36],
+      ] as const) {
+        const pane = new PlaneGeometry(width - 0.14, h).translate(0, y, 0.03),
+          uv = pane.getAttribute("uv");
+        // A narrow slice of the same view, bars and all.
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.62 + uv.getX(i) * 0.24, (uv.getY(i) * h) / 1.1);
+        glazing.push(place(pane));
+      }
+      for (const side of [-1, 1]) bar(steel, 0.08, 1.7, 0.06, side * (width / 2 - 0.04), 1.35, 0.03);
+      for (const [y, h] of [
+        [2.16, 0.08],
+        [0.955, 0.13],
+        [0.515, 0.04],
+      ] as const)
+        bar(steel, width, h, 0.07, 0, y, 0.035);
+      bar(dark, 0.022, 0.15, 0.04, width / 2 - 0.05, 1.5, 0.08);
+      continue;
+    }
     const internal = Math.abs(x) < X && Math.abs(z) < Z;
     const pane = (list: BufferGeometry[], w: number, h: number, along: number, inset: number) =>
       face(
@@ -577,20 +630,17 @@ export async function buildRoom(
   box(wood, 0.075, 2.12, 0.13, door.x - 0.075, 1.095, door.z + 0.265);
   box(trim, 0.07, 0.17, 0.034, door.x - 0.14, 1.03, door.z + 0.235);
   box(trim, 0.04, 0.027, 0.16, door.x - 0.19, 1.08, door.z + 0.18);
-  scene.add(
-    new Mesh(
-      mergeGeometries([
-        new PlaneGeometry(0.51, 0.2).rotateY(-Math.PI / 2).translate(door.x - 0.13, 2.43, door.z),
-        new PlaneGeometry(0.51, 0.2).translate(secondExit.x, 2.39, secondExit.z + 0.05),
-      ]),
-      new MeshBasicMaterial({ map: exitTexture(), toneMapped: false }),
-    ),
+  printed.push(
+    sign("exit", 0.51, 0.2)
+      .rotateY(-Math.PI / 2)
+      .translate(door.x - 0.13, 2.43, door.z),
   );
   const px = exitPier.x - 0.28,
     pz = exitPier.z;
   photo("plaque", 0.39, 0.55, px, 1.7, pz);
-  detail("#a3754a", 1.24, 0.68, 0.045, door.x - 1.24, 1.56, 10.35);
-  for (let i = 0; i < 4; i++) face(white, 0.208, 0.29, door.x - 1.66 + i * 0.28, 1.62 - (i % 2) * 0.1, 10.318, Math.PI);
+  const board = door.x - 1.24;
+  box(wood, 1.24, 0.72, 0.045, board, 1.56, 10.355);
+  printed.push(sign("board", 1.14, 0.62).rotateY(Math.PI).translate(board, 1.56, 10.329));
   const carton = "#bd9968";
   for (const side of [-1, 1]) {
     detail(carton, 0.014, 0.36, 0.43, 6.94 + side * 0.22, 0.18, 10.07);
@@ -599,19 +649,25 @@ export async function buildRoom(
   tint(new BoxGeometry(0.014, 0.21, 0.43).rotateZ(-0.32).translate(7.2, 0.455, 10.07), carton);
   block(6.94, 10.07, 0.45, 0.44);
   for (const x of [px - 0.22, px - 0.63]) {
-    box(white, 0.36, 0.56, 0.37, x, 0.28, pz);
-    box(dark, 0.38, 0.07, 0.39, x, 0.59, pz);
-    trim.push(
-      new CylinderGeometry(0.182, 0.182, 0.28, 8, 1, true, 0.45, 1.02)
-        .rotateZ(Math.PI / 2)
+    // A tapered tub, the liner folded over its rim, and a domed lid with a grey swing flap.
+    const dome = (r: number, from: number, sweep: number) =>
+      new CylinderGeometry(r, r, 0.38, 14, 1, false, from, sweep).scale(1, 1, 0.8).rotateZ(Math.PI / 2);
+    const shell = "#b3b5b4";
+    tint(new CylinderGeometry(0.25, 0.2, 0.56, 4, 1).rotateY(Math.PI / 4).translate(x, 0.28, pz), shell);
+    tint(new CylinderGeometry(0.268, 0.258, 0.13, 4, 1).rotateY(Math.PI / 4).translate(x, 0.525, pz), ink);
+    tint(new BoxGeometry(0.42, 0.028, 0.42).translate(x, 0.602, pz), shell);
+    tint(
+      dome(0.2, 0, Math.PI)
         .rotateY(Math.PI / 2)
-        .translate(x, 0.625, pz),
+        .translate(x, 0.612, pz),
+      shell,
     );
-    white.push(
-      new CylinderGeometry(0.18, 0.18, 0.37, 12, 1, false, 0, Math.PI)
-        .rotateZ(Math.PI / 2)
+    tint(
+      dome(0.206, 0.45, 1.5)
+        .scale(0.8, 1, 1)
         .rotateY(Math.PI / 2)
-        .translate(x, 0.625, pz),
+        .translate(x, 0.612, pz),
+      "#5f636a",
     );
   }
   const plant = px - 1.09;
@@ -634,8 +690,8 @@ export async function buildRoom(
   function chair(x: number, z: number, yaw: number, rolling: boolean) {
     contacts.push(new Vector3(x, 0, z));
     const part = (g: BufferGeometry, list = dark) => list.push(g.rotateY(yaw).translate(x, 0, z));
-    part(new RoundedBoxGeometry(0.46, 0.065, 0.44, 1, 0.03).translate(0, 0.45, 0), cushions);
     if (rolling) {
+      part(new RoundedBoxGeometry(0.46, 0.065, 0.44, 1, 0.03).translate(0, 0.45, 0), cushions);
       part(new CylinderGeometry(0.038, 0.05, 0.33, 8).translate(0, 0.253, 0));
       for (let i = 0; i < 5; i++) {
         const a = (i * 2 * Math.PI) / 5;
@@ -648,19 +704,41 @@ export async function buildRoom(
       }
       part(new RoundedBoxGeometry(0.46, 0.55, 0.077, 1, 0.038).rotateX(0.11).translate(0, 0.755, 0.234), cushions);
     } else {
-      for (const s of [-1, 1]) {
-        for (const t of [-1, 1]) part(new CylinderGeometry(0.012, 0.012, 0.418, 6).translate(s * 0.2, 0.209, t * 0.18));
-        part(new BoxGeometry(0.022, 0.36, 0.022).translate(s * 0.2, 0.66, 0.2));
-      }
-      const rest = new PlaneGeometry(0.4, 0.275, 6);
-      const p = rest.getAttribute("position");
+      // The stacking chair of the photos: a thin moulded seat on splayed tubes, its perforated back leaning out.
+      const seat = new BoxGeometry(0.44, 0.02, 0.43, 2, 1, 4);
+      const p = seat.getAttribute("position");
       for (let i = 0; i < p.count; i++) {
-        const bend = 0.04 - p.getX(i) ** 2;
-        p.setZ(i, bend);
-        if (p.getY(i) > 0) p.setY(i, p.getY(i) + bend * 0.65);
+        const across = p.getX(i) / 0.22,
+          along = p.getZ(i) / 0.215;
+        p.setY(i, p.getY(i) + 0.445 + 0.014 * across ** 2 - 0.03 * Math.max(0, -along) ** 2);
+      }
+      seat.computeVertexNormals();
+      part(seat);
+      const tube = (from: Vector3, to: Vector3) =>
+        part(
+          new CylinderGeometry(0.011, 0.011, from.distanceTo(to), 5, 1, true)
+            .rotateX(Math.PI / 2)
+            .lookAt(to.clone().sub(from))
+            .translate((from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2),
+        );
+      for (const s of [-1, 1]) {
+        const front = new Vector3(s * 0.2, 0.43, -0.15),
+          rear = new Vector3(s * 0.21, 0.43, 0.15);
+        tube(new Vector3(s * 0.21, 0, -0.21), front);
+        tube(front, rear);
+        tube(new Vector3(s * 0.23, 0, 0.27), rear);
+        tube(rear, new Vector3(s * 0.212, 0.7, 0.232));
+      }
+      const rest = new PlaneGeometry(1, 1, 6, 2);
+      const q = rest.getAttribute("position");
+      for (let i = 0; i < q.count; i++) {
+        const x = q.getX(i),
+          up = q.getY(i) + 0.5;
+        // Wider towards the top, hollow towards the sitter.
+        q.setXYZ(i, x * (0.45 + 0.06 * up), 0.55 + 0.29 * up, 0.205 + 0.105 * up - 0.2 * x * x);
       }
       rest.computeVertexNormals();
-      part(rest.translate(0, 0.7, 0.2), fabric);
+      part(rest, fabric);
     }
   }
   function pedestal(x: number, z: number) {
@@ -695,11 +773,15 @@ export async function buildRoom(
         detail("#696f79", 0.4, 0.055, 0.59, leg, 0.0275, z);
       }
     } else {
-      const slate = "#7f93a8";
+      const slate = "#4f5d6b";
       tint(new RoundedBoxGeometry(w, 0.066, d, 3, 0.033).translate(x, 0.717, z), slate);
-      detail(slate, 0.54, 0.64, 0.32, x, 0.364, z);
-      detail(slate, 0.72, 0.044, 0.53, x, 0.022, z);
-      contacts.push(new Vector3(x, 0, z));
+      detail(slate, 1.2, 0.4, 0.03, x, 0.48, z);
+      for (const sign of [-1, 1]) {
+        const leg = x + sign * 0.66;
+        detail(slate, 0.2, 0.66, 0.3, leg, 0.354, z);
+        detail(slate, 0.28, 0.05, 0.56, leg, 0.025, z);
+        contacts.push(new Vector3(leg, 0, z));
+      }
     }
     block(x, z, w, d + 0.96);
   }
@@ -768,7 +850,11 @@ export async function buildRoom(
       if (i < 3) detail("#393a40", 0.2, 0.047, 0.012, x - 0.09, 0.17 + i * 0.116, z + 0.327);
     }
     dark.push(new BoxGeometry(0.26, 0.05, 0.16).rotateX(0.4).translate(x + 0.19, 1.067, z + 0.36));
-    tint(new BoxGeometry(0.224, 0.004, 0.126).rotateX(0.4).translate(x + 0.19, 1.094, z + 0.372), "#7095bd");
+    printed.push(
+      sign("screen", 0.224, 0.126)
+        .rotateX(0.4 - Math.PI / 2)
+        .translate(x + 0.19, 1.096, z + 0.372),
+    );
     detail("#c6c4be", 0.155, 0.087, 0.006, x - 0.21, 0.55, z + 0.328);
     detail("#b33e37", 0.09, 0.025, 0.006, x - 0.23, 0.64, z + 0.328);
     detail("#227976", 0.27, 0.062, 0.21, x - 0.11, 0.781, z + 0.2);
@@ -802,8 +888,11 @@ export async function buildRoom(
     [slots, new MeshStandardMaterial({ map: slotsMap, bumpMap: slotsMap, bumpScale: 0.0015 })],
     [steel, new MeshStandardMaterial({ map: texture("steel", "#c0b298"), roughness: 0.47, vertexColors: true })],
     [dark, new MeshStandardMaterial({ color: "#202125", roughness: 0.62 })],
-    [white, new MeshStandardMaterial({ map: texture("paint", "#e1e1df"), vertexColors: true })],
-    [fabric, new MeshStandardMaterial({ map: chairMeshTexture(), color: "#272729", alphaTest: 0.5, side: DoubleSide })],
+    [white, new MeshStandardMaterial({ map: texture("paint", "#e1e1df"), color: "#eeeff2", vertexColors: true })],
+    [
+      fabric,
+      new MeshStandardMaterial({ map: chairBackTexture(aniso), color: "#2a2a2c", alphaTest: 0.5, side: DoubleSide }),
+    ],
     [fittings, new MeshStandardMaterial({ vertexColors: true })],
     [accents, new MeshStandardMaterial({ vertexColors: true, roughness: 0.57 })],
     [glazing, new MeshBasicMaterial({ map: texture("window", "#dbecff"), toneMapped: false })],
@@ -816,6 +905,7 @@ export async function buildRoom(
         toneMapped: false,
       }),
     ],
+    [printed, new MeshBasicMaterial({ map: signsTexture(aniso), toneMapped: false })],
     [lights, new MeshBasicMaterial({ color: "#fffefa", toneMapped: false })],
   ] as const) {
     const cells = new Map<string, BufferGeometry[]>();
@@ -829,6 +919,7 @@ export async function buildRoom(
         parts === dark ||
         parts === accents ||
         parts === glazing ||
+        parts === printed ||
         parts === lamps ||
         parts === slots ||
         parts === cushions ||

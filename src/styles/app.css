@@ -175,7 +175,7 @@ body {
   .col-tip [data-zoom] {
     min-height: 42px;
   }
-  body:has(.col-tip:not([hidden])) .nav-tools {
+  body:has(.col-tip:not([hidden])) :is(.nav-tools, .nav-views) {
     display: none;
   }
 }
@@ -204,8 +204,7 @@ body {
   animation: nav-in 0.6s var(--ease) 0.4s both;
 }
 
-.nav > div,
-.nav > button {
+.nav > div {
   pointer-events: auto;
 }
 
@@ -216,11 +215,12 @@ body {
   }
 }
 
-.nav-mode,
 .nav-where,
 .nav-reset,
+.nav-view,
+.nav-menu,
 .nav-tools {
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--surface);
   border: 1px solid var(--line);
   backdrop-filter: blur(18px) saturate(1.3);
@@ -246,30 +246,6 @@ body {
   color: var(--text);
 }
 
-/* One button that always says what it does: walk in, or (the light, obvious one) back to the whole map */
-.nav button.nav-mode {
-  grid-auto-flow: column;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 16px;
-  border-radius: 14px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-}
-
-.nav[data-mode="explore"] button.nav-mode {
-  background: var(--text);
-  border-color: var(--text);
-  color: var(--bg);
-}
-
-.nav[data-mode="overview"] .for-explore,
-.nav[data-mode="explore"] .for-overview {
-  display: none;
-}
-
 /* Where the view rests while exploring */
 .nav-where {
   margin: 0;
@@ -286,19 +262,21 @@ body {
 }
 
 .nav-tools {
+  --size: 34px;
   position: absolute;
   bottom: 0;
   left: 50%;
   translate: -50% 0;
   display: flex;
   align-items: center;
-  padding: 3px;
+  padding: 2px;
   touch-action: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
 .nav-tools > div {
   display: flex;
+  height: 100%;
   align-items: center;
   direction: ltr;
 }
@@ -306,40 +284,162 @@ body {
 .nav-orbit {
   border-right: 1px solid var(--line-strong);
 }
-.nav-tools span {
-  padding-inline: 8px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--gold);
-}
-.nav-tools button,
-.nav button.nav-reset {
-  min-width: 44px;
-  height: 44px;
+.nav-tools button {
+  width: var(--size);
+  height: var(--size);
 }
 .nav-tools button:hover,
-.nav-reset:hover {
+.nav-reset:hover,
+.nav-view:hover {
   background: var(--raise-hover);
 }
 .nav-tools button:active {
   background: var(--gold-soft);
   color: var(--gold);
 }
-.nav button.nav-switch,
-.nav[data-mode="overview"] .nav-orbit,
-.nav[data-tool="pan"] .to-pan,
-.nav[data-tool="orbit"] .to-orbit {
+.nav button.nav-switch {
+  color: var(--gold);
+}
+.nav:not([data-mode="explore"]) .nav-switch,
+.nav[data-tool="pan"] :is(.nav-orbit, .to-pan),
+.nav[data-tool="orbit"] :is(.nav-pan, .to-orbit) {
   display: none;
+}
+/* A finger needs more than it sees: the bar stays slim, its buttons reach past it */
+@media (pointer: coarse) {
+  .nav-tools {
+    --size: 40px;
+    height: 36px;
+    padding: 0;
+  }
 }
 
 .nav svg {
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
+}
+
+/* The round button that changes the view, with the way home above it */
+.nav-views {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: 48px;
+  justify-items: center;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.nav button.nav-reset,
+.nav button.nav-view {
+  border-radius: 50%;
+}
+.nav button.nav-reset {
+  width: 40px;
+  height: 40px;
+  margin-bottom: 8px;
+}
+.nav button.nav-view {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  color: var(--gold);
+  background: var(--surface-solid);
+  border-color: var(--line-strong);
+  touch-action: manipulation;
+}
+.nav-view svg {
+  grid-area: 1 / 1;
+  width: 23px;
+  height: 23px;
+  transition:
+    opacity 0.25s,
+    scale 0.35s var(--ease),
+    rotate 0.35s var(--ease);
+}
+.nav[data-mode="overview"] .nav-view svg:not([data-for="overview"]),
+.nav[data-mode="explore"] .nav-view svg:not([data-for="explore"]),
+.nav[data-mode="plan"] .nav-view svg:not([data-for="plan"]) {
+  opacity: 0;
+  scale: 0.5;
+  rotate: -60deg;
+}
+.nav-view-text {
+  margin-top: 4px;
+  padding: 1px 7px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  white-space: nowrap;
+  color: var(--text);
+  background: rgba(14, 16, 20, 0.7);
+  pointer-events: none;
+}
+.nav-menu {
+  position: absolute;
+  right: 56px;
+  bottom: 18px;
+  display: flex;
+  padding: 3px;
+  background: var(--surface-solid);
+  visibility: hidden;
+  opacity: 0;
+  translate: 8px 0;
+  transition:
+    opacity 0.18s,
+    translate 0.25s var(--ease),
+    visibility 0.18s;
+}
+/* keeps the pointer on the way from the button to the menu */
+.nav-menu::after {
+  content: "";
+  position: absolute;
+  inset: 0 -9px 0 auto;
+  width: 9px;
+}
+.nav-menu button {
+  gap: 2px;
+  min-width: 58px;
+  height: 48px;
+  font-size: 11px;
+  font-weight: 500;
+}
+.nav-menu button:hover {
+  background: var(--raise-hover);
+}
+.nav-menu button[aria-pressed="true"] {
+  color: var(--gold);
+  background: var(--gold-soft);
+}
+.nav-views[data-open] .nav-menu,
+.nav-views:has(.nav-view:focus-visible, .nav-menu :focus-visible) .nav-menu {
+  visibility: visible;
+  opacity: 1;
+  translate: 0;
+}
+@media (hover: hover) {
+  .nav-views:has(.nav-view:hover, .nav-menu:hover) .nav-menu {
+    visibility: visible;
+    opacity: 1;
+    translate: 0;
+    transition-delay: 0.25s;
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .nav-hint {
   position: absolute;
-  top: 52px;
+  top: 0;
   left: 0;
   margin: 0;
   padding: 7px 12px;
@@ -359,6 +459,9 @@ body {
 .nav-hint.is-on {
   opacity: 1;
   translate: 0;
+}
+.nav-where:not([hidden]) ~ .nav-hint {
+  top: 46px;
 }
 
 /* ---------------------------------------------------------------- first-visit guide */
@@ -1226,17 +1329,8 @@ button.link {
   :root {
     --panel-w: 360px;
   }
-  .nav[data-mode="explore"] button.nav-switch {
-    display: grid;
-  }
-  .nav[data-tool="pan"] .nav-orbit,
-  .nav[data-tool="orbit"] .nav-pan,
-  .nav-tools > div span,
   .nav-hint {
     display: none;
-  }
-  .nav-switch {
-    background: var(--gold-soft);
   }
   .nav-where {
     padding-inline: 8px;
@@ -1331,11 +1425,10 @@ button.link {
     right: max(10px, env(safe-area-inset-right));
     bottom: calc(var(--free-b, 0px) + 8px);
   }
-  .nav button.nav-mode {
-    padding: 0 10px;
-    gap: 5px;
-    font-size: 12px;
-    border-radius: 11px;
+  /* at the far end from the view button, which it must leave room for */
+  .nav-tools {
+    left: 0;
+    translate: none;
   }
   .nav-where {
     font-size: 12px;
@@ -1345,9 +1438,9 @@ button.link {
     display: none;
   }
 
-  /* between the mode button and the sheet */
+  /* between the top of the screen and the sheet */
   .guide {
-    --top: calc(max(10px, env(safe-area-inset-top)) + 54px);
+    --top: max(10px, env(safe-area-inset-top));
     top: calc(var(--top) + (100dvh - var(--free-b, 0px) - var(--top)) / 2);
     max-height: calc(100dvh - var(--free-b, 0px) - var(--top) - 12px);
     padding: 16px;
@@ -1394,13 +1487,10 @@ button.link {
   }
 }
 
-@media (max-width: 316px) {
-  .nav[data-mode="explore"] .nav-switch {
-    position: absolute;
-    left: 4px;
-    bottom: calc(100% + 6px);
-    background: var(--surface-solid);
-    border: 1px solid var(--line);
+/* Too narrow for the bar and the view button side by side */
+@media (max-width: 359px) {
+  .nav-views {
+    bottom: 46px;
   }
 }
 

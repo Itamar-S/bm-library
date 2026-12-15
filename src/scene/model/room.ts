@@ -15,14 +15,19 @@ export const islands = [new Vector3(0.65, 0, 0.35), new Vector3(0.65, 0, -8.75)]
 
 export const stacks = [15.35, 13.65, 11.95, 9.15, 7.4, 5.65, 3.9, 0.7, -1.1, -2.9, -4.7, -6.5, -9.57];
 export const vents = [
-  { z: 6.9, w: 1.5 },
-  { z: -1.3, w: 1.5 },
+  { z: 6.525, w: 1.73 },
+  { z: -2.9, w: 1.58 },
   { z: -11.35, w: 2.6 },
 ];
 export const divider = -4.86;
 export const bay = 0.98;
 export const wallDepth = 0.12;
 export const endPanel = 0.03;
+// The two long runs of A. Shelves and wall both stop at the outer faces of the first and last stack behind them.
+export const runs = [
+  [3.56, 9.49],
+  [-6.84, 1.04],
+] as const;
 // The west ends open onto the B aisle. The east ends follow the stepped wall behind A.
 export function stackX(z: number) {
   const end = z > 13.23 ? divider : z > 9.65 ? divider - wallDepth / 2 : divider - 0.23 - wallDepth / 2;
@@ -94,8 +99,8 @@ export function layout(shelvesFor: (id: string) => number) {
   for (let i = 0; i < 5; i++)
     add("c" + (i + 1), corner + (i + 0.5) * span, LENGTH / 2 - DEPTH / 2 - 0.001, span, Math.PI, 2.15);
   // Three full-height vent panels and two open cross aisles interrupt the long run.
-  [9.15, 8.15, 5.65, 4.65, 1.95, 0.95, -0.05, -2.55, -3.55, -4.55, -9.55, -13.15].forEach((z, i) =>
-    add("a" + (i + 1), divider, z, 1, Math.PI / 2, builtIn),
+  [8.965, 7.915, 5.135, 4.085, 0.515, -0.535, -1.585, -4.215, -5.265, -6.315, -9.55, -13.15].forEach((z, i) =>
+    add("a" + (i + 1), divider, z, i < 10 ? 1.05 : 1, Math.PI / 2, builtIn),
   );
   // The bevels stop short of the bend. Solid corner posts close the mitres.
   const bend = Math.atan2(0.6, 0.8);
@@ -136,7 +141,18 @@ const X = WIDTH / 2,
   Z = LENGTH / 2,
   east = Math.PI / 2;
 export const entrance = { x: 7.45, z: 9.05, width: 1.64, yaw: -east };
-export const secondExit = { x: 4.6, z: -Z, width: 1, yaw: 0, hinge: 1, glass: true };
+// The north-east corner steps in three times. Solved from the two wide photos of it, within a few pixels.
+const exitWall = 5.04,
+  alcove = { west: 6.46, east: 8.63, north: -14.36, south: -12.76 };
+const recess = -15.17;
+export const secondExit = { x: exitWall, z: -16.45, width: 1.1, yaw: -east, hinge: 1, glass: true };
+/** The maple panel with grey stripes that closes the step beside the alcove. */
+export const stripedPanel = { x: alcove.west, z: (recess + alcove.north) / 2, width: alcove.north - recess };
+/** Pairs of wall sockets in the alcove and by the tables. */
+export const sockets = [
+  { x: 7.44, z: alcove.north, yaw: 0 },
+  { x: X, z: -10.12, yaw: -east },
+];
 export const doors = [
   { ...entrance, hinge: -1, glass: true },
   { x: -4.12, z: 13.23, width: 0.92, yaw: Math.PI, hinge: 1, glass: false },
@@ -145,16 +161,23 @@ export const doors = [
   secondExit,
 ];
 export const windows = [
-  ...[-3.05, -0.15, 2.72].map((x) => ({ x, z: -Z, width: 2.56, yaw: 0 })),
-  ...[-10.8, -7.8, -3.9, -0.9, 3.22].map((z) => ({ x: X, z, width: 2.58, yaw: -east })),
-  { x: -2.85, z: 13.23, width: 1.28, yaw: Math.PI },
+  ...[-3.05, -0.15, 2.72].map((x) => ({ x, z: -Z, width: 2.56, yaw: 0, tall: false })),
+  ...[-8.8, -6.4, -3.9, -0.9, 3.22].map((z) => ({ x: X, z, width: 2.3, yaw: -east, tall: false })),
+  { x: -2.85, z: 13.23, width: 1.28, yaw: Math.PI, tall: false },
+  // Two narrow casements, each over a fixed lower light.
+  { x: 6.01, z: recess, width: 0.8, yaw: 0, tall: true },
+  { x: alcove.east, z: -13.93, width: 0.8, yaw: -east, tall: true },
 ];
 // The floor the survey videos show, clockwise on the plan. Empty and unfilmed rooms lie outside it.
 export const outline = [
   [-6.49, -Z],
-  [5.55, -Z],
-  [5.55, -14.64],
-  [X, -14.64],
+  [exitWall, -Z],
+  [exitWall, recess],
+  [alcove.west, recess],
+  [alcove.west, alcove.north],
+  [alcove.east, alcove.north],
+  [alcove.east, alcove.south],
+  [X, alcove.south],
   [X, 7.75],
   [entrance.x, 7.75],
   [entrance.x, 10.38],
@@ -172,13 +195,7 @@ export const outline = [
 const partitions = [
   [divider, 11.61, divider, 13.23],
   [4.2, 7.75, entrance.x, 7.75],
-  ...(
-    [
-      [3.56, 9.65],
-      [-5.05, 2.45],
-      [-9.57, -9.05],
-    ] as const
-  ).map(([lo, hi]) => [divider - 0.23, lo, divider - 0.23, hi] as const),
+  ...[...runs, [-9.57, -9.05] as const].map(([lo, hi]) => [divider - 0.23, lo, divider - 0.23, hi] as const),
 ] as const;
 export function inside(x: number, z: number) {
   let hit = false;
@@ -199,12 +216,13 @@ export const areas = [
 export const reception = { x: 0.75, z: 7.88 };
 // The last pier stands beside the exit and carries its sign.
 export const exitPier = { x: entrance.x - 2.5, z: 8.08 };
-export const piers = [reception, { x: 5.72, z: -1.55 }, { x: 5.65, z: -8.6 }, exitPier];
+export const piers = [reception, { x: 5.72, z: -1.55 }, { x: 5.55, z: -11 }, exitPier];
 export const copier = { x: 5.07, z: -1.51 };
 export const study = [
   { x: X - 3, z: 3.23, w: 6, d: 1.4, oval: true },
-  { x: X - 0.9, z: -11.4, w: 1.8, d: 0.9, oval: false },
-  { x: X - 0.9, z: -8.3, w: 1.8, d: 0.9, oval: false },
+  // One behind the other, out from the window wall.
+  { x: X - 0.9, z: -8.2, w: 1.8, d: 0.9, oval: false },
+  { x: X - 3.42, z: -8.2, w: 1.8, d: 0.9, oval: false },
 ];
 export const carrelWidth = 1.064;
 export const carrels = [
@@ -241,9 +259,10 @@ export const chairs = [
   ),
   ...study.flatMap(({ x, z, d, oval }) =>
     [-1, 1].flatMap((s) =>
+      // The blue tables seat two on each long side, pushed in until the backs meet the edge.
       (oval ? [-3, -2, -1, 0, 1, 2, 3] : [-0.5, 0.5]).map((i) => ({
-        x: x + i * (oval ? 0.77 : 0.9),
-        z: z + s * (d / 2 + (oval ? 0.24 : 0.16)),
+        x: x + i * (oval ? 0.77 : 0.62),
+        z: z + s * (d / 2 + (oval ? 0.24 : -0.1)),
         yaw: s > 0 ? 0 : Math.PI,
         rolling: false,
       })),
