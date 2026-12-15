@@ -1468,3 +1468,11 @@ button.link {
   flex: none;
   gap: 6px;
 }
+
+.head-links .ghost-link {
+  padding-inline: 9px;
+}
+
+.brand :is(h1, p) {
+  white-space: nowrap;
+}

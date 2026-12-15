@@ -51,6 +51,8 @@ begin
   -- changing the code signs phones out, not library computers
   kiosk := public.register_computer(boss, 'desk') ->> 'token';
   assert public.change_code(boss, 'library', '123') ->> 'error' = 'bad_code', 'short code';
+  assert public.change_code(boss, 'librarian', '12345') ->> 'error' = 'bad_code', 'short password';
+  assert (public.change_code(boss, 'librarian', '123456') ->> 'ok')::boolean, 'six characters are enough';
   assert (public.change_code(boss, 'library', 'lib-code-2') ->> 'ok')::boolean, 'change';
   assert public.whoami(lib) ->> 'role' is null and (public.whoami(kiosk) ->> 'kiosk')::boolean, 'who stays';
   perform public.sign_out(boss); assert public.whoami(boss) ->> 'role' is null, 'sign out';
@@ -58,7 +60,7 @@ begin
   for i in 1..8 loop perform public.sign_in('library', 'guess'); end loop;
   assert public.sign_in('library', 'lib-code-2') ->> 'error' = 'too_many', 'blocked';
   perform set_config('request.headers', '{"cf-connecting-ip":"192.0.2.2"}', true);
-  boss := public.sign_in('librarian', 'librarian-pass-1') ->> 'token'; assert boss is not null, 'others are not';
+  boss := public.sign_in('librarian', '123456') ->> 'token'; assert boss is not null, 'others are not';
   reset role;
   update app.sessions set last_seen = now() - interval '31 minutes' where role = 'librarian';
   assert public.whoami(boss) ->> 'role' is null, 'idle librarian';
