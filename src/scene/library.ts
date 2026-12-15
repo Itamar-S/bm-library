@@ -1,0 +1,898 @@
+// The 3D library: built from the floor plan, lit like a reading room, and able to fly to a shelf.
+//
+// World axes: x = SVG x, z = SVG y, y = up. Shelf 1 is the top shelf.
+
+import {
+  ACESFilmicToneMapping,
+  AdditiveBlending,
+  Box3,
+  BoxGeometry,
+  ExtrudeGeometry,
+  CircleGeometry,
+  BufferGeometry,
+  CanvasTexture,
+  Color,
+  CylinderGeometry,
+  DirectionalLight,
+  DoubleSide,
+  Fog,
+  Group,
+  HemisphereLight,
+  InstancedMesh,
+  type Material,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Object3D,
+  PCFShadowMap,
+  PerspectiveCamera,
+  PlaneGeometry,
+  PMREMGenerator,
+  Quaternion,
+  Raycaster,
+  RingGeometry,
+  Scene,
+  Sphere,
+  Spherical,
+  SpotLight,
+  SRGBColorSpace,
+  Timer,
+  Vector2,
+  Vector3,
+  Vector4,
+  WebGLRenderer,
+} from "three";
+import CameraControls from "camera-controls";
+import { CSS2DObject, CSS2DRenderer } from "three/addons/renderers/CSS2DRenderer.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { findPath } from "./geometry";
+import { buildRoom, arcSlab, floorShape, footprint } from "./model/build";
+import {
+  layout,
+  inside,
+  WIDTH,
+  LENGTH,
+  CEILING,
+  BOARD,
+  DEPTH,
+  islands,
+  entrance,
+  areas,
+  type Column,
+} from "./model/room";
+import type { Solid } from "./nav-math";
+import { Navigation, type NavMode } from "./navigation";
+import { MotionResolution } from "./resolution";
+import { backdropTexture, roomTextures } from "./textures";
+
+CameraControls.install({
+  THREE: { Vector2, Vector3, Vector4, Quaternion, Matrix4, Spherical, Box3, Sphere, Raycaster },
+});
+
+const GOLD = new Color("#f2c46b");
+const PULSE_SECONDS = 4.5;
+/** The layer the depth pre-pass draws: every solid, unmoving mesh is on it as well as on layer 0. */
+const SOLID_LAYER = 1;
+/** Camera height under which the pre-pass pays for itself. */
+const PREPASS_BELOW = 6;
+/** Seconds the camera must hold still before the sharp frame: a pause mid-gesture stays soft. */
+const SHARPEN_AFTER = 0.12;
+/** The fade of the map's labels in app.css, in milliseconds. */
+const MAP_LABEL_FADE = 400;
+
+interface FocusHit {
+  col: string;
+  shelf: number;
+}
+
+const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+export function webglAvailable(): boolean {
+  try {
+    return !!document.createElement("canvas").getContext("webgl2");
+  } catch {
+    return false;
+  }
+}
+
+export class LibraryScene {
+  readonly columns = new Map<string, Column>();
+  onColumnClick: ((col: Column | null, screen: { x: number; y: number }) => void) | null = null;
+  onMode: ((mode: NavMode) => void) | null = null;
+  /** The column the view rests by while exploring. */
+  onWhere: ((col: { id: string } | null) => void) | null = null;
+
+  private renderer: WebGLRenderer;
+  private labels: CSS2DRenderer;
+  private scene = new Scene();
+  private camera = new PerspectiveCamera(42, 1, 0.05, 400);
+  private nav!: Navigation<Column>;
+  private timer = new Timer();
+  private floorBox = new Box3();
+  private highlight = new Group();
+  private hitMesh!: InstancedMesh;
+  private hitOrder: Column[] = [];
+  private pulse: { mat: MeshBasicMaterial; base: number }[] = [];
+  private rings: Mesh[] = [];
+  /** Lit only while a shelf is found. Always in the scene: adding a light later recompiles every shader. */
+  private spot = new SpotLight("#ffd9a0", 0, 4.5, Math.PI / 7, 0.6, 1.2);
+  private focusedAt = 0;
+  private entrance: { at: Vector3; dir: Vector3 } | null = null;
+  private obstacles: { c: Vector3; hx: number; hz: number }[] = [];
+  private tableSpots: Vector3[] = [];
+  private walk: { blocked: Uint8Array; cols: number; rows: number } | null = null;
+  private routeMat = new MeshBasicMaterial({ color: "#ffb84a", toneMapped: false, transparent: true, opacity: 0.9 });
+  /** The room's opaque meshes, each with the depth-only material that stands in for it in the pre-pass. */
+  private solids: { mesh: Mesh; material: Material; depth: Material }[] = [];
+  private resolution: MotionResolution;
+  /** The part of the canvas, along each side, that the frame is drawn into. */
+  private scale = 1;
+  /** Row letters and area names: shown over the map only. */
+  private mapLabels: CSS2DObject[] = [];
+  private hideMapLabels = 0;
+  private still = 0;
+  private coarse = matchMedia("(pointer: coarse)").matches;
+  private needsRender = true;
+  private disposed = false;
+
+  /**
+   * The room is built in slices and its shaders compiled off the main thread, so the page (the search box
+   * above all) stays responsive until the first frame.
+   */
+  static async create(container: HTMLElement, shelvesFor: (col: string) => number) {
+    const library = new LibraryScene(container);
+    await library.init(shelvesFor);
+    return library;
+  }
+
+  private constructor(private container: HTMLElement) {
+    this.renderer = new WebGLRenderer({
+      antialias: true,
+      powerPreference: "high-performance",
+    });
+    this.resolution = new MotionResolution(this.fullRatio());
+    this.renderer.setPixelRatio(this.resolution.full);
+    this.renderer.outputColorSpace = SRGBColorSpace;
+    this.renderer.toneMapping = ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 0.71;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false; // the room never moves: draw shadows once
+    container.appendChild(this.renderer.domElement);
+
+    this.labels = new CSS2DRenderer();
+    this.labels.domElement.className = "scene-labels";
+    container.appendChild(this.labels.domElement);
+
+    const bg = new Color("#0e1014");
+    this.scene.background = backdropTexture();
+    this.scene.fog = new Fog(bg, 90, 165);
+    this.scene.environmentIntensity = 0.51;
+    this.buildEnvironment();
+    this.renderer.domElement.addEventListener("webglcontextrestored", this.restoreContext);
+  }
+
+  private buildEnvironment() {
+    const pmrem = new PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+  }
+
+  // Three restores its renderer, but the generated lighting and cached shadows were GPU-only.
+  private restoreContext = () => {
+    this.buildEnvironment();
+    this.renderer.shadowMap.needsUpdate = true;
+    this.needsRender = true;
+  };
+
+  private async init(shelvesFor: (col: string) => number) {
+    await this.build(shelvesFor);
+    this.collectSolids();
+    this.scene.add(this.highlight);
+    this.buildRowLabels();
+    // The page listens on the container: the canvas under it is stretched while the camera moves
+    this.nav = new Navigation(
+      this.camera,
+      this.container,
+      { floor: this.floorBox, hitMesh: this.hitMesh, cases: this.hitOrder, furniture: this.furniture() },
+      () => (this.needsRender = true),
+    );
+    this.nav.onTap = (col, at) => this.onColumnClick?.(col, at);
+    this.nav.onWhere = (col) => this.onWhere?.(col);
+    this.nav.onMode = (mode) => {
+      this.showMapLabels(mode);
+      this.onMode?.(mode);
+    };
+    this.showMapLabels(this.nav.mode);
+
+    new ResizeObserver(() => this.resize()).observe(this.container);
+    // A window dragged to a screen of another density keeps its size: nothing else reports it
+    const watchDensity = () =>
+      matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener(
+        "change",
+        () => {
+          this.resize();
+          watchDensity();
+        },
+        { once: true },
+      );
+    watchDensity();
+    this.resize();
+    this.overview(false);
+    await this.compile();
+    this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.setAnimationLoop(() => this.tick());
+    (window.requestIdleCallback ?? setTimeout)(() => this.warmUp());
+  }
+
+  /**
+   * The first search used to stutter mid-flight: the glow, beam and route compiled their shaders and the
+   * walking grid was laid out as the camera took off. Do all of that once, unseen, while the page is idle.
+   */
+  private warmUp() {
+    const col = this.hitOrder[0];
+    if (!col || this.hasFocus || this.disposed) return;
+    this.addShelfGlow(col, 1, false);
+    this.addBeacon(col, 0);
+    this.addRoute(col);
+    this.renderer.compile(this.highlight, this.camera, this.scene);
+    this.clearFocus();
+  }
+
+  /** Every shader the room needs, linked by the driver in the background rather than in the first frame. */
+  private async compile() {
+    const { renderer, scene, camera } = this;
+    this.swapSolids(true);
+    renderer.compile(scene, camera);
+    this.swapSolids(false);
+    await renderer.compileAsync(scene, camera);
+  }
+
+  // ---------------------------------------------------------------- building
+
+  private async build(shelvesFor: (col: string) => number) {
+    const { coarse } = this;
+    const aniso = Math.min(coarse ? 4 : 8, this.renderer.capabilities.getMaxAnisotropy());
+    const w = WIDTH,
+      d = LENGTH;
+    this.floorBox.set(new Vector3(-w / 2, 0, -d / 2), new Vector3(w / 2, 2.45, d / 2));
+
+    // Floor
+    const texture = roomTextures(aniso, () => (this.needsRender = true));
+    const planks = texture("oak", "#978979");
+    const detail = texture("oak-detail", "#82bc00", false);
+    planks.repeat.set(w / 2.4, d / 2.4);
+    detail.repeat.copy(planks.repeat);
+    const floorMat = new MeshStandardMaterial({
+      map: planks,
+      color: "#c4c3c4",
+      bumpMap: detail,
+      bumpScale: 0.0015,
+      roughnessMap: detail,
+      roughness: 0.68,
+      metalness: 0,
+      envMapIntensity: 0.38,
+    });
+    const floor = new Mesh(footprint(true), floorMat);
+    floor.receiveShadow = true;
+    this.scene.add(floor);
+    // The model stands on a dark base, like an architect's maquette
+    const base = new Mesh(
+      new ExtrudeGeometry(floorShape(1, 0.6), { depth: 0.3, bevelEnabled: false }).rotateX(Math.PI / 2),
+      new MeshStandardMaterial({ color: "#1d2026", roughness: 0.8 }),
+    );
+    base.position.y = -0.02; // top 2 cm under the floor: closer z-fights at overview distance
+    base.receiveShadow = true;
+    this.scene.add(base);
+
+    const columns = layout(shelvesFor);
+    for (const col of columns) this.columns.set(col.id, col);
+    const at = new Vector3(entrance.x, 0, entrance.z);
+    this.entrance = { at, dir: new Vector3(-1, 0, 0) };
+    const contacts: Vector3[] = [];
+    this.obstacles = await buildRoom(this.scene, columns, aniso, at, texture, contacts);
+    this.tableSpots = islands;
+    floorMat.aoMap = this.contactShadows(w, d, contacts);
+    const el = document.createElement("div");
+    el.className = "scene-label scene-label-entry";
+    el.textContent = "כניסה";
+    const tag = new CSS2DObject(el);
+    tag.position.copy(at).setY(2.5);
+    this.scene.add(tag);
+    this.buildHitBoxes();
+    this.buildLights(w, d);
+  }
+
+  private placement(col: Column) {
+    return new Matrix4().compose(
+      col.center,
+      new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), col.angle),
+      new Vector3(1, 1, 1),
+    );
+  }
+
+  /** Walkable floor at 20 cm cells: cases, tables, the desk and walls are in the way. */
+  private walkGrid() {
+    if (this.walk) return this.walk;
+    const CELL = 0.2;
+    const { min, max } = this.floorBox;
+    const cols = Math.ceil((max.x - min.x) / CELL);
+    const rows = Math.ceil((max.z - min.z) / CELL);
+    // Nothing outside the cut outline is floor.
+    const blocked = Uint8Array.from({ length: cols * rows }, (_, k) =>
+      inside(min.x + ((k % cols) + 0.5) * CELL, min.z + (Math.floor(k / cols) + 0.5) * CELL) ? 0 : 1,
+    );
+    // Mark the cells inside each obstacle's reach, testing only its bounding box
+    const mark = (cx: number, cz: number, reach: number, inside: (x: number, z: number) => boolean) => {
+      const i0 = Math.max(0, Math.floor((cx - reach - min.x) / CELL));
+      const i1 = Math.min(cols - 1, Math.floor((cx + reach - min.x) / CELL));
+      const j0 = Math.max(0, Math.floor((cz - reach - min.z) / CELL));
+      const j1 = Math.min(rows - 1, Math.floor((cz + reach - min.z) / CELL));
+      for (let j = j0; j <= j1; j++)
+        for (let i = i0; i <= i1; i++)
+          if (inside(min.x + (i + 0.5) * CELL, min.z + (j + 0.5) * CELL)) blocked[j * cols + i] = 1;
+    };
+    for (const col of this.columns.values()) {
+      const cos = Math.cos(col.angle);
+      const sin = Math.sin(col.angle);
+      const hw = col.width / 2 + 0.25;
+      const hd = col.depth / 2 + 0.25;
+      mark(col.center.x, col.center.z, Math.hypot(hw, hd), (x, z) => {
+        const dx = x - col.center.x;
+        const dz = z - col.center.z;
+        return Math.abs(dx * cos - dz * sin) < hw && Math.abs(dx * sin + dz * cos) < hd;
+      });
+    }
+    for (const t of this.tableSpots) mark(t.x, t.z, 1.2, (x, z) => Math.hypot(x - t.x, z - t.z) < 1.2);
+    for (const o of this.obstacles)
+      mark(
+        o.c.x,
+        o.c.z,
+        Math.max(o.hx, o.hz) + 0.2,
+        (x, z) => Math.abs(x - o.c.x) < o.hx + 0.2 && Math.abs(z - o.c.z) < o.hz + 0.2,
+      );
+    this.walk = { blocked, cols, rows };
+    return this.walk;
+  }
+
+  /** Amber dots on the floor from the entrance to the aisle in front of the case. */
+  private addRoute(col: Column) {
+    if (!this.entrance) return;
+    const CELL = 0.2;
+    const { min } = this.floorBox;
+    const { blocked, cols, rows } = this.walkGrid();
+    const cell = (v: Vector3): [number, number] => [
+      Math.min(cols - 1, Math.max(0, Math.floor((v.x - min.x) / CELL))),
+      Math.min(rows - 1, Math.max(0, Math.floor((v.z - min.z) / CELL))),
+    ];
+    // Nearest walkable cell, searching outward ring by ring
+    const near = ([i, j]: [number, number]): [number, number] | null => {
+      for (let r = 0; r < 12; r++)
+        for (let di = -r; di <= r; di++)
+          for (let dj = -r; dj <= r; dj++) {
+            if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+            const a = i + di;
+            const b = j + dj;
+            if (a >= 0 && b >= 0 && a < cols && b < rows && !blocked[b * cols + a]) return [a, b];
+          }
+      return null;
+    };
+    const door = this.entrance.at;
+    const start = near(cell(door.clone().addScaledVector(this.entrance.dir, 0.45)));
+    const goal = near(cell(col.center.clone().addScaledVector(col.front, col.depth / 2 + 0.5)));
+    const path = start && goal && findPath(blocked, cols, rows, start, goal);
+    if (!path) return;
+    const pts = [
+      door.clone(),
+      ...path.map(([i, j]) => new Vector3(min.x + (i + 0.5) * CELL, 0, min.z + (j + 0.5) * CELL)),
+    ];
+    const dots: Vector3[] = [];
+    for (let k = 1; k < pts.length; k++) {
+      const a = pts[k - 1]!;
+      const b = pts[k]!;
+      const len = a.distanceTo(b);
+      for (let t = dots.length ? 0.3 : 0.25; t < len; t += 0.3) dots.push(a.clone().lerp(b, t / len));
+    }
+    const mesh = new InstancedMesh(new CircleGeometry(0.06, 16).rotateX(-Math.PI / 2), this.routeMat, dots.length);
+    const m = new Matrix4();
+    dots.forEach((p, k) => mesh.setMatrixAt(k, m.makeTranslation(p.x, 0.016, p.z)));
+    this.highlight.add(mesh);
+  }
+
+  /** Soft dark footprints under cases and tables, baked once into the floor's ambient occlusion. */
+  private contactShadows(w: number, d: number, contacts: Vector3[]): CanvasTexture {
+    const ppm = Math.min(24, 1024 / Math.max(w, d)); // pixels per metre
+    const c = document.createElement("canvas");
+    c.width = Math.ceil(w * ppm);
+    c.height = Math.ceil(d * ppm);
+    const ctx = c.getContext("2d")!;
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    // Blur via the shadow of shapes drawn off canvas: works in every browser, unlike ctx.filter
+    const off = c.width + 100;
+    ctx.shadowOffsetX = off;
+    ctx.shadowBlur = 10;
+    ctx.shadowColor = "rgba(0,0,0,.7)";
+    for (const col of this.columns.values()) {
+      ctx.save();
+      ctx.translate((col.center.x + w / 2) * ppm - off, (col.center.z + d / 2) * ppm);
+      ctx.rotate(-col.angle);
+      ctx.fillRect(
+        (-col.width / 2 - 0.08) * ppm,
+        (-col.depth / 2 - 0.08) * ppm,
+        (col.width + 0.16) * ppm,
+        (col.depth + 0.16) * ppm,
+      );
+      ctx.restore();
+    }
+    ctx.shadowColor = "rgba(0,0,0,.65)";
+    ctx.shadowBlur = 6;
+    for (const t of contacts) {
+      ctx.beginPath();
+      ctx.arc((t.x + w / 2) * ppm - off, (t.z + d / 2) * ppm, 0.32 * ppm, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return new CanvasTexture(c); // linear data, not colour
+  }
+
+  private buildHitBoxes() {
+    this.hitOrder = [...this.columns.values()];
+    this.hitMesh = new InstancedMesh(
+      new BoxGeometry(1, 1, 1),
+      new MeshBasicMaterial({ visible: false }),
+      this.hitOrder.length,
+    );
+    const tmp = new Object3D();
+    this.hitOrder.forEach((col, i) => {
+      tmp.position.set(col.center.x, col.height / 2, col.center.z);
+      tmp.rotation.set(0, col.angle, 0);
+      tmp.scale.set(col.width, col.height, col.depth);
+      tmp.updateMatrix();
+      this.hitMesh.setMatrixAt(i, tmp.matrix);
+    });
+    this.hitMesh.computeBoundingSphere();
+    this.scene.add(this.hitMesh);
+  }
+
+  /**
+   * Inside the room most of what is drawn ends up behind something else, and every hidden pixel still
+   * paid for its lighting. Drawing depth alone first lets the GPU throw those pixels away unlit.
+   */
+  private collectSolids() {
+    const depths = new Map<string, Material>();
+    this.scene.traverse((o) => {
+      if (!(o instanceof Mesh)) return;
+      const m = o.material as Material;
+      if (!m.visible || m.transparent || m.alphaTest > 0 || !m.depthWrite) return;
+      const instanced = o instanceof InstancedMesh;
+      const key = `${m.side},${m.polygonOffsetFactor},${instanced}`;
+      let depth = depths.get(key);
+      if (!depth) {
+        // A hair behind the real surface, so the lit pass never loses a depth tie to its own pre-pass
+        depth = new MeshBasicMaterial({
+          colorWrite: false,
+          side: m.side,
+          polygonOffset: true,
+          polygonOffsetFactor: m.polygonOffsetFactor + 1,
+          polygonOffsetUnits: 2,
+        });
+        depths.set(key, depth);
+      }
+      o.layers.enable(SOLID_LAYER);
+      o.updateMatrix();
+      o.matrixAutoUpdate = false; // it never moves: no matrix to rebuild each frame
+      this.solids.push({ mesh: o, material: m, depth });
+    });
+  }
+
+  private buildLights(w: number, d: number) {
+    const sky = new HemisphereLight("#f6f9ff", "#bcb3ab", 1.24);
+    this.scene.add(sky);
+    const sun = new DirectionalLight("#fffaf4", 0.86);
+    sun.position.set(-w * 0.22, 26, -d * 0.08);
+    sun.castShadow = true;
+    const size = this.coarse ? 768 : 1024;
+    sun.shadow.mapSize.set(size, size);
+    const cam = sun.shadow.camera;
+    const r = Math.hypot(w, d) / 2 + 1;
+    cam.left = cam.bottom = -r;
+    cam.right = cam.top = r;
+    cam.near = 1;
+    cam.far = 80;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.02;
+    sun.shadow.radius = 3;
+    this.scene.add(sun, sun.target, this.spot, this.spot.target);
+    // Lights count in both passes: a pass without them would rebuild every material's light setup
+    for (const light of [sky, sun, this.spot]) light.layers.enable(SOLID_LAYER);
+  }
+
+  // ---------------------------------------------------------------- camera
+
+  // How the camera moves is in navigation.ts. This is what the page asks of it.
+
+  get mode(): NavMode {
+    return this.nav.mode;
+  }
+
+  /** The whole library, fitted to the free part of the canvas. */
+  overview(animate = true) {
+    this.nav.overview(animate);
+  }
+
+  /** Down among the shelves. */
+  explore() {
+    this.nav.explore();
+  }
+
+  /** One zoom step: below 1 in, above 1 out. */
+  zoom(k: number) {
+    this.nav.zoomBy(k);
+  }
+
+  /** A key went down or up. True when it is one that moves the camera. */
+  key(code: string, down: boolean) {
+    return this.nav.key(code, down);
+  }
+
+  releaseKeys() {
+    this.nav.releaseKeys();
+  }
+
+  /**
+   * What stands on the floor besides bookcases, for the camera to keep clear of: partitions, counters,
+   * tables with their chairs.
+   * The model's obstacles carry no height, so thin ones are taken for walls and the rest for
+   * furniture a seated person high. Read real heights here once the model records them.
+   */
+  private furniture(): Solid[] {
+    const box = (c: Vector3, hw: number, hd: number, top: number) => ({ x: c.x, z: c.z, cos: 1, sin: 0, hw, hd, top });
+    return [
+      ...this.obstacles.map((o) => box(o.c, o.hx, o.hz, Math.min(o.hx, o.hz) < 0.2 ? CEILING + 0.25 : 1.5)),
+      ...this.tableSpots.map((t) => box(t, 1.45, 1.45, 1.45)),
+    ];
+  }
+
+  /**
+   * The map's labels fade out on the way down among the shelves. Once gone they are dropped from the
+   * label pass: placing an unseen label costs the page a style and layout round every frame.
+   */
+  private showMapLabels(mode: NavMode) {
+    this.labels.domElement.dataset.mode = mode;
+    clearTimeout(this.hideMapLabels);
+    const show = (visible: boolean) => {
+      for (const tag of this.mapLabels) tag.visible = visible;
+      this.needsRender = true;
+    };
+    if (mode === "overview") show(true);
+    else this.hideMapLabels = window.setTimeout(show, MAP_LABEL_FADE, false);
+  }
+
+  /** The plan's area names and a letter over each row of cases, for the overview. */
+  private buildRowLabels() {
+    for (const { x, z, name } of areas) {
+      const el = document.createElement("div");
+      el.className = "scene-label scene-label-row scene-label-area";
+      el.textContent = name;
+      const tag = new CSS2DObject(el);
+      tag.position.set(x, 1, z);
+      this.mapLabels.push(tag);
+      this.scene.add(tag);
+    }
+    const rows = new Map<string, Column[]>();
+    for (const col of this.columns.values()) {
+      const letter = col.id[0]!;
+      rows.set(letter, [...(rows.get(letter) ?? []), col]);
+    }
+    for (const [letter, cols] of rows) {
+      const el = document.createElement("div");
+      el.className = "scene-label scene-label-row";
+      el.textContent = letter.toUpperCase();
+      const tag = new CSS2DObject(el);
+      tag.position
+        .copy(cols.reduce((sum, col) => sum.add(col.center), new Vector3()).divideScalar(cols.length))
+        .setY(Math.max(...cols.map((col) => col.height)) + 0.4);
+      this.mapLabels.push(tag);
+      this.scene.add(tag);
+    }
+  }
+
+  /** Highlight the shelves and fly there. */
+  focus(hits: FocusHit[], label: string) {
+    this.clearFocus();
+    const cols = [...new Set(hits.map((h) => h.col))].map((id) => this.columns.get(id)).filter((c) => !!c);
+    if (!cols.length) return false;
+
+    for (const h of hits) {
+      const col = this.columns.get(h.col);
+      if (col) this.addShelfGlow(col, Math.min(Math.max(h.shelf, 1), col.shelves), h === hits[0]);
+    }
+    // Several beams add up to white when seen from above: share the brightness out
+    for (const col of cols) this.addBeacon(col, 0.4 / Math.sqrt(cols.length));
+    this.focusedAt = this.timer.getElapsed();
+    this.addRoute(cols[0]!);
+
+    if (cols.length === 1) {
+      const col = cols[0]!;
+      const shelf = this.shelfCenter(col, Math.min(Math.max(hits[0]!.shelf, 1), col.shelves));
+      // on the shelf's own top edge: in view from the reading distance the camera lands at
+      this.addLabel(shelf.clone().setY(shelf.y + col.gap / 2 + 0.08), label);
+      this.nav.frameCase(col, shelf);
+    } else {
+      const col = cols[0]!;
+      this.addLabel(col.center.clone().setY(col.height + 0.35), label);
+      this.nav.frameGroup(cols);
+    }
+    this.needsRender = true;
+    return true;
+  }
+
+  get hasFocus() {
+    return this.highlight.children.length > 0;
+  }
+
+  clearFocus() {
+    this.highlight.traverse((o) => {
+      if (o instanceof CSS2DObject) o.element.remove();
+      if (o instanceof Mesh) o.geometry.dispose();
+    });
+    this.highlight.clear();
+    this.spot.intensity = 0;
+    this.pulse = [];
+    this.rings = [];
+    this.needsRender = true;
+  }
+
+  /** Room the panel or bottom sheet takes over the canvas, so the view centres in what is visible. */
+  setInsets(right: number, bottom: number) {
+    this.nav.setInsets(right, bottom);
+    this.needsRender = true;
+  }
+
+  private shelfCenter(col: Column, shelf: number) {
+    const y = col.base + (col.shelves - shelf) * col.gap + col.gap / 2 + BOARD / 2;
+    return col.center
+      .clone()
+      .setY(y)
+      .addScaledVector(col.front, col.depth / 4);
+  }
+
+  // ---------------------------------------------------------------- highlight
+
+  private addShelfGlow(col: Column, shelf: number, lit: boolean) {
+    const m = this.placement(col);
+    const y = col.base + (col.shelves - shelf) * col.gap + BOARD;
+    const h = col.gap - BOARD;
+    const inner = col.width - 2 * BOARD;
+    const arc = col.arc;
+
+    // Warm light on the back of the niche: the books stay dark and crisp in front of it
+    let back: BufferGeometry;
+    let frame: BufferGeometry[];
+    if (arc) {
+      // Round case: the same glow and frame, bent onto its arc
+      const { c, r, phi, face: out } = arc;
+      const half = inner / 2 / r;
+      const rb = r + out * (col.depth / 2 - DEPTH + 0.018); // just in front of the closed back
+      const rf = r + out * (col.depth / 2 + 0.008);
+      back = arcSlab(c.x, c.z, rb - 0.001, rb + 0.001, phi - half, phi + half, y, h - 0.004);
+      const post = (a: number) =>
+        new BoxGeometry(0.014, h, 0.024)
+          .rotateY(-a)
+          .translate(c.x + rf * Math.cos(a), y + h / 2, c.z + rf * Math.sin(a));
+      frame = [
+        arcSlab(c.x, c.z, rf - 0.007, rf + 0.007, phi - half, phi + half, y - BOARD / 2 - 0.012, 0.024),
+        arcSlab(c.x, c.z, rf - 0.007, rf + 0.007, phi - half, phi + half, y + h - 0.016, 0.024),
+        post(phi - half),
+        post(phi + half),
+      ];
+    } else {
+      back = new PlaneGeometry(inner, h - 0.004);
+      back.translate(0, y + h / 2, -col.depth / 2 + 0.019).applyMatrix4(m); // clear of the centre panel: no z-fighting
+      const frontZ = col.depth / 2 + 0.008;
+      frame = [
+        new BoxGeometry(inner + 0.024, 0.024, 0.014).translate(0, y - BOARD / 2, frontZ),
+        new BoxGeometry(inner + 0.024, 0.024, 0.014).translate(0, y + h - 0.004, frontZ),
+        new BoxGeometry(0.024, h, 0.014).translate(-inner / 2, y + h / 2, frontZ),
+        new BoxGeometry(0.024, h, 0.014).translate(inner / 2, y + h / 2, frontZ),
+      ].map((g) => g.applyMatrix4(m));
+    }
+    // Vivid amber, outside tone mapping, so it reads against the pale maple
+    const backMat = new MeshBasicMaterial({
+      color: "#ffae3d",
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.highlight.add(new Mesh(back, backMat));
+    this.pulse.push({ mat: backMat, base: 0.95 });
+
+    // Gold frame around the opening: two lit strips and two side posts
+    const stripMat = new MeshBasicMaterial({ color: "#ffc95e", toneMapped: false });
+    for (const g of frame) this.highlight.add(new Mesh(g, stripMat));
+
+    if (!lit) return;
+    const target = this.shelfCenter(col, shelf);
+    this.spot.position
+      .copy(target)
+      .addScaledVector(col.front, 1.6)
+      .add(new Vector3(0, 0.9, 0));
+    this.spot.target.position.copy(target);
+    this.spot.intensity = 14;
+  }
+
+  private addBeacon(col: Column, strength: number) {
+    const grad = document.createElement("canvas");
+    grad.width = 2;
+    grad.height = 128;
+    const g = grad.getContext("2d")!;
+    const lg = g.createLinearGradient(0, 0, 0, 128);
+    lg.addColorStop(0, "#000"); // alphaMap reads the green channel, not alpha. Top of the beam:
+    lg.addColorStop(0.8, "#fff");
+    lg.addColorStop(1, "#333"); // soft landing on the case
+    g.fillStyle = lg;
+    g.fillRect(0, 0, 2, 128);
+    const beamMat = new MeshBasicMaterial({
+      color: GOLD,
+      alphaMap: new CanvasTexture(grad),
+      transparent: true,
+      opacity: strength,
+      blending: AdditiveBlending,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    const beam = new Mesh(new CylinderGeometry(0.34, 0.12, 5, 24, 1, true), beamMat);
+    beam.position
+      .copy(col.center)
+      .addScaledVector(col.front, col.depth / 4)
+      .setY(col.height + 2.5);
+    this.highlight.add(beam);
+    this.pulse.push({ mat: beamMat, base: strength });
+
+    const ring = new Mesh(
+      new RingGeometry(0.85, 1, 64),
+      new MeshBasicMaterial({
+        color: GOLD,
+        transparent: true,
+        opacity: 0.6,
+        depthWrite: false,
+        blending: AdditiveBlending,
+      }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(col.center.x, 0.02, col.center.z);
+    ring.userData.base = Math.max(col.width, col.depth) * 0.75;
+    this.highlight.add(ring);
+    this.rings.push(ring);
+  }
+
+  private addLabel(at: Vector3, text: string) {
+    const el = document.createElement("div");
+    el.className = "scene-label";
+    el.textContent = text;
+    const obj = new CSS2DObject(el);
+    obj.position.copy(at);
+    this.highlight.add(obj);
+  }
+
+  // ---------------------------------------------------------------- loop
+
+  /** The pixel ratio of a frame at rest. */
+  private fullRatio() {
+    return Math.min(devicePixelRatio, this.coarse ? 1.75 : 2);
+  }
+
+  private resize() {
+    const { clientWidth: w, clientHeight: h } = this.container;
+    if (!w || !h) return;
+    // Browser zoom and a move to another screen change the pixel ratio under a running page
+    const full = this.fullRatio();
+    if (full !== this.resolution.full) {
+      this.resolution = new MotionResolution(full);
+      this.renderer.setPixelRatio(full);
+    }
+    this.setScale(1);
+    this.renderer.setSize(w, h);
+    this.labels.setSize(w, h);
+    this.nav.setViewport(w, h);
+    this.needsRender = true;
+  }
+
+  private tick() {
+    if (this.disposed) return;
+    this.timer.update();
+    const dt = this.timer.getDelta();
+    const moved = this.nav.update(dt);
+    const t = this.timer.getElapsed();
+    // Pulse for a few seconds after arriving, then hold still so rendering can stop
+    const settling = this.pulse.length > 0 && t - this.focusedAt < PULSE_SECONDS && !prefersReducedMotion();
+    if (settling) {
+      for (const p of this.pulse) p.mat.opacity = p.base * (0.8 + 0.2 * Math.sin((t - this.focusedAt) * 3));
+      for (const ring of this.rings) {
+        const k = ((t - this.focusedAt) * 0.6) % 1;
+        const s = ring.userData.base * (0.6 + k * 1.2);
+        ring.scale.set(s, s, s);
+        (ring.material as MeshBasicMaterial).opacity = 0.7 * (1 - k);
+      }
+    } else if (this.pulse.length && this.pulse[0]!.mat.opacity !== this.pulse[0]!.base) {
+      for (const p of this.pulse) p.mat.opacity = p.base;
+      for (const ring of this.rings) {
+        ring.scale.setScalar(ring.userData.base);
+        (ring.material as MeshBasicMaterial).opacity = 0.35;
+      }
+      this.needsRender = true;
+    }
+    this.sharpness(moved, dt);
+    const animating = settling;
+    if (moved || animating || this.needsRender) {
+      this.draw();
+      this.labels.render(this.scene, this.camera);
+      this.needsRender = false;
+    }
+  }
+
+  /** Full sharpness at rest. In motion, as much of it as the device draws in time. */
+  private sharpness(moved: boolean, dt: number) {
+    const { resolution } = this;
+    if (moved) {
+      this.still = 0;
+      this.setScale(resolution.moved(dt * 1000) / resolution.full);
+    } else if ((this.still += dt) > SHARPEN_AFTER) {
+      resolution.rest();
+      this.setScale(1);
+    }
+  }
+
+  /**
+   * Draw into the bottom left corner of the canvas and stretch that corner over the whole view.
+   * The canvas keeps its size: resizing it costs several frames each time, this costs nothing.
+   */
+  private setScale(scale: number) {
+    if (scale === this.scale) return;
+    this.scale = scale;
+    const { renderer } = this;
+    const canvas = renderer.domElement;
+    const size = renderer.getSize(new Vector2());
+    const ratio = renderer.getPixelRatio();
+    const w = Math.round(canvas.width * scale);
+    const h = Math.round(canvas.height * scale);
+    if (scale === 1) renderer.setViewport(0, 0, size.x, size.y);
+    else renderer.setViewport(0, 0, w / ratio, h / ratio);
+    renderer.setScissor(0, 0, w / ratio, h / ratio);
+    renderer.setScissorTest(scale !== 1);
+    canvas.style.transform = scale === 1 ? "" : `scale(${canvas.width / w}, ${canvas.height / h})`;
+    this.needsRender = true;
+  }
+
+  private swapSolids(depth: boolean) {
+    for (const s of this.solids) s.mesh.material = depth ? s.depth : s.material;
+  }
+
+  private draw() {
+    const { renderer, scene, camera } = this;
+    // From above little hides anything, and a second pass over the geometry would cost more than it saves
+    if (camera.position.y < PREPASS_BELOW) {
+      const background = scene.background;
+      scene.background = null;
+      camera.layers.set(SOLID_LAYER);
+      this.swapSolids(true);
+      renderer.render(scene, camera);
+      this.swapSolids(false);
+      camera.layers.set(0);
+      scene.background = background;
+      renderer.autoClearDepth = false;
+      renderer.render(scene, camera);
+      renderer.autoClearDepth = true;
+    } else renderer.render(scene, camera);
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.renderer.domElement.removeEventListener("webglcontextrestored", this.restoreContext);
+    this.renderer.setAnimationLoop(null);
+    this.nav.dispose();
+    this.renderer.dispose();
+  }
+}

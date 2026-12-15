@@ -1,0 +1,33 @@
+{
+  "name": "bm-library",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc-rs -p tsconfig.json",
+    "lint": "oxlint --deny-warnings src",
+    "fmt": "oxfmt src index.html mapping.html",
+    "fmt:check": "oxfmt --check src index.html mapping.html",
+    "test": "vitest run",
+    "check": "npm run fmt:check && npm run lint && npm run typecheck && npm run test"
+  },
+  "dependencies": {
+    "@fontsource-variable/rubik": "^5.3.1",
+    "@supabase/supabase-js": "2.120.0",
+    "camera-controls": "3.1.2",
+    "three": "0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.187.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
+    "tsc-rs": "0.8.0",
+    "vite": "8.4.1",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}

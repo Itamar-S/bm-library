@@ -1,0 +1,145 @@
+/* Tokens and resets shared by every page. */
+
+@import "@fontsource-variable/rubik";
+
+:root {
+  color-scheme: dark;
+  --bg: #0e1014;
+  --surface: rgba(22, 24, 30, 0.82);
+  --surface-solid: #16181e;
+  --raise: rgba(255, 255, 255, 0.045);
+  --raise-hover: rgba(255, 255, 255, 0.085);
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --text: #f4efe6;
+  --muted: #a39d92;
+  --faint: #6f6a62;
+  --gold: #f2c46b;
+  --gold-soft: rgba(242, 196, 107, 0.14);
+  --gold-ink: #1d1505;
+  --ok: #6fcf97;
+  --danger: #f08a7e;
+  --radius: 18px;
+  --radius-sm: 11px;
+  --shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.25);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --font: "Rubik Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 15px/1.55 var(--font);
+  font-variant-numeric: tabular-nums;
+  caret-color: var(--gold);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+::selection {
+  background: rgba(242, 196, 107, 0.32);
+  color: var(--text);
+}
+
+.code {
+  font: 500 13px/1 var(--font);
+  color: var(--gold);
+  background: var(--gold-soft);
+  border: 1px solid rgba(242, 196, 107, 0.22);
+  padding: 6px 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.brand-mark {
+  width: 34px;
+  height: 34px;
+  color: var(--gold);
+  flex: none;
+}
+
+.brand-mark rect {
+  fill: var(--gold-soft);
+}
+
+.link {
+  color: var(--gold);
+  text-decoration: underline;
+  text-decoration-color: rgba(242, 196, 107, 0.35);
+  text-underline-offset: 3px;
+}
+
+.link:hover {
+  text-decoration-color: var(--gold);
+}
+
+.skeleton span {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--raise) 0%, var(--raise-hover) 50%, var(--raise) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.3s linear infinite;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
