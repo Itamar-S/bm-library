@@ -14,6 +14,8 @@ export interface RawBook {
   notes?: string;
   vols?: number;
   copies?: number;
+  /** kept in the rare books cabinet, not on the mapped shelves */
+  rare?: boolean;
   /** id of the book this one is printed inside ("בתוך ספר") */
   parent?: string;
   /** another name for the parent, not a separate work */
@@ -46,6 +48,8 @@ export interface BookCard {
   vols?: number;
   copies?: number;
   hasNotes: boolean;
+  /** this book, or the volume it is bound in, is in the rare books cabinet */
+  rare: boolean;
   subs: { id: string; title: string; author: string; match: boolean }[];
 }
 

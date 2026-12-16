@@ -738,6 +738,23 @@ button.link {
   background: var(--gold-soft);
 }
 
+.chip-rare {
+  color: #f0a8a0;
+  background: rgba(240, 120, 108, 0.14);
+}
+
+.loc-rare {
+  margin: 0;
+  padding: 14px;
+  border-radius: 16px;
+  background: rgba(240, 120, 108, 0.08);
+  border: 1px solid rgba(240, 120, 108, 0.3);
+}
+
+.loc-rare b {
+  display: block;
+}
+
 .card.skeleton {
   flex-direction: column;
   gap: 8px;

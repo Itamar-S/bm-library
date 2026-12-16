@@ -27,6 +27,7 @@ function toCard(b: Book, matched: Set<Book> = new Set()): BookCard {
     vols: b.vols,
     copies: b.copies,
     hasNotes: !!b.notes,
+    rare: !!(b.rare || b.host?.rare),
     subs: b.subs.map((s) => ({
       id: s.id,
       title: s.title || "ללא כותר",

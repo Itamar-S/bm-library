@@ -56,7 +56,7 @@ describe("loading the catalog", () => {
   });
 
   test("a cache that does not add up is replaced", async () => {
-    store.set("db:books", { version: "t1", rows: [book(1)] });
+    store.set("db:books:2", { version: "t1", rows: [book(1)] });
     const asked = server([answer("t2", 3, [book(2)]), answer("t2", 3, [book(1), book(2), book(3)])]);
     expect((await sync())[1]![0]).toHaveLength(3);
     expect(asked).toEqual(["t1", null]);
@@ -73,14 +73,14 @@ describe("loading the catalog", () => {
   });
 
   test("an undone move goes back to the old file", async () => {
-    store.set("db:books", { version: "t1", rows: [book(5)] });
+    store.set("db:books:2", { version: "t1", rows: [book(5)] });
     store.set("file:books", { version: "v1", rows: [book(1)] });
     server([answer("t2", 0, [], ["5"])], [book(1)]);
     expect((await sync()).at(-1)).toEqual([["ספר 1"], true]);
   });
 
   test("a server failure keeps the cached books and reports", async () => {
-    store.set("db:books", { version: "t1", rows: [book(1)] });
+    store.set("db:books:2", { version: "t1", rows: [book(1)] });
     server([500]);
     const seen: string[] = [];
     await expect(syncBooks((rows) => seen.push(rows[0]!.title!))).rejects.toThrow("500");

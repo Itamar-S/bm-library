@@ -40,12 +40,15 @@ export function linkCatalog(raw: RawBook[]): {
 
 /**
  * Every (code, volume) on the shelves, sorted: a multi-volume set gives one item per volume.
- * The mapping page uses it to suggest where the next shelf starts.
+ * The mapping page uses it to suggest where the next shelf starts, so rare books, which stand in
+ * their own cabinet, are left out.
  */
 export function shelfIndex(raw: RawBook[]): { code: string; vol: number | null }[] {
+  const rare = new Set(raw.filter((b) => b.rare).map((b) => b.id));
   const seen = new Set<string>();
   const out: { code: string; vol: number | null }[] = [];
   for (const b of raw) {
+    if (rare.has(b.id) || (b.parent && rare.has(b.parent))) continue;
     const vols = b.vols && b.vols > 1 ? Array.from({ length: b.vols }, (_, i) => i + 1) : [null];
     for (const vol of vols) {
       const key = `${b.code}|${vol}`;

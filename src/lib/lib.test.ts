@@ -127,3 +127,12 @@ it("rejects incomplete, nonnumeric and reversed shelf boundaries", () => {
   expect(validShelfRange("310.2", "310.20", 3, 0)).toBe(true);
   expect(validShelfRange("310", "311", 3, 1)).toBe(true);
 });
+
+it("leaves rare books, and works bound in them, out of the shelf order", () => {
+  const raw = [
+    { id: "1", code: "100.01", rare: true },
+    { id: "2", code: "100.01", parent: "1" },
+    { id: "3", code: "100.02" },
+  ];
+  expect(shelfIndex(raw)).toEqual([{ code: "100.02", vol: null }]);
+});

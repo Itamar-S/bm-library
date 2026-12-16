@@ -73,7 +73,7 @@ const askCatalog = (since: string | null) =>
 type OnBooks = (rows: RawBook[], fresh: boolean) => void;
 
 export async function syncBooks(onRows: OnBooks): Promise<void> {
-  const key = "db:books";
+  const key = "db:books:2"; // the number grows when books get new fields, so old caches are not reused
   const cached = await cacheGet<Cached<RawBook>>(key);
   const file = cached ? undefined : await cacheGet<Cached<RawBook>>(FILE_KEY);
   const shown = cached ?? file;

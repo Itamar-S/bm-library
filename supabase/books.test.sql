@@ -8,7 +8,7 @@ do $$
 declare
   lib text; boss text; r jsonb; c json; stamp timestamptz; first bigint; second bigint;
   u uuid := gen_random_uuid();
-  a jsonb := '{"id":1,"code":"100.01","title":"א","honorific":"ר''","first_name":"משה","family":"כהן","nickname":"כהן","vols":2,"copies":1}';
+  a jsonb := '{"id":1,"code":"100.01","title":"א","honorific":"ר''","first_name":"משה","family":"כהן","nickname":"כהן","vols":2,"copies":1,"rare":true}';
   b jsonb := '{"id":2,"code":"100.01","title":"ב","vols":0,"parent_id":1,"nickname":"רמב\"ם"}';
   n jsonb := '{"id":3,"title":"בלי מספר","vols":1}';
 begin
@@ -38,7 +38,8 @@ begin
   r := public.import_books(boss, u, 3, 'f.xlsx'); assert r = '{"added":3,"changed":0}', 'added ' || r::text;
   c := public.catalog(); stamp := (c ->> 'stamp')::timestamptz;
   assert (c ->> 'total')::int = 2 and c #>> '{rows,0,author}' = 'ר'' משה כהן' and c #>> '{rows,0,nickname}' is null
-    and c #>> '{rows,1,parent}' = '1' and c #>> '{rows,1,nickname}' = 'רמב"ם' and c #>> '{rows,1,author}' is null, 'shape';
+    and c #>> '{rows,1,parent}' = '1' and c #>> '{rows,1,nickname}' = 'רמב"ם' and c #>> '{rows,1,author}' is null
+    and c #>> '{rows,0,rare}' = 'true' and c #>> '{rows,1,rare}' is null, 'shape';
   assert json_array_length(public.librarian_books(boss) -> 'rows') = 3, 'librarian sees all';
   assert json_array_length(public.catalog(stamp) -> 'rows') = 0, 'nothing new';
   -- a second import: one changed, one losing its number, one the same

@@ -17,7 +17,17 @@ import { escapeHtml, padCode } from "../lib/text";
 import type { LibraryScene } from "../scene/library";
 import type { NavMode } from "../scene/navigation";
 import { CatalogClient } from "./catalog-client";
-import { cardHtml, colName, detailHtml, locHtml, placeHtml, placeText, sectionsHtml, skeletonHtml } from "./render";
+import {
+  cardHtml,
+  colName,
+  detailHtml,
+  locHtml,
+  placeHtml,
+  placeText,
+  rareHtml,
+  sectionsHtml,
+  skeletonHtml,
+} from "./render";
 import { initSheet } from "./sheet";
 import "../lib/test-banner";
 
@@ -248,6 +258,14 @@ function renderLocation(fly: boolean) {
   const b = state.detail;
   const body = detailView.querySelector(".loc-body");
   if (!b || !body) return;
+  if (b.rare) {
+    currentHits = [];
+    body.innerHTML = rareHtml();
+    // Not left standing at the shelf of the book before
+    if (scene?.hasFocus) scene.overview();
+    scene?.clearFocus();
+    return;
+  }
   if (shelfLoadFailed) {
     body.innerHTML = `<p class="muted">לא ניתן לטעון את מפת המדפים כרגע.</p>`;
     return;

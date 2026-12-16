@@ -31,6 +31,8 @@ function chips(b: BookCard): string {
   return out.map((c) => `<span class="chip">${c}</span>`).join("");
 }
 
+const RARE_CHIP = `<span class="chip chip-rare">ספר נדיר</span>`;
+
 export function cardHtml(b: BookCard, i: number): string {
   const subs = b.subs.length
     ? `<span class="card-subs">כרוכים בו: ${b.subs
@@ -42,7 +44,7 @@ export function cardHtml(b: BookCard, i: number): string {
       <span class="card-title">${e(b.title)}</span>
       ${b.author ? `<span class="card-author">${e(b.author)}</span>` : ""}
       ${b.inBook ? `<span class="card-alt">בתוך: ${e(b.inBook)}</span>` : ""}
-      <span class="chips">${chips(b)}${b.hasNotes ? `<span class="chip chip-gold">תיאור</span>` : ""}</span>
+      <span class="chips">${chips(b)}${b.rare ? RARE_CHIP : ""}${b.hasNotes ? `<span class="chip chip-gold">תיאור</span>` : ""}</span>
       ${subs}
     </span>
     <span class="code" title="מספר מיון">${ltr(b.code)}</span>
@@ -111,6 +113,7 @@ export function detailHtml(b: BookDetail): string {
     </div>
     <div class="detail-scroll">
       <span class="code code-lg">מספר מיון ${ltr(b.code)}</span>
+      ${b.rare ? RARE_CHIP : ""}
       <h2 class="detail-title">${e(b.title)}</h2>
       ${b.author ? `<p class="detail-author">${e(b.author)}</p>` : ""}
       ${b.contributors ? `<p class="detail-alt">מחבר נוסף: ${e(b.contributors)}</p>` : ""}
@@ -121,6 +124,9 @@ export function detailHtml(b: BookDetail): string {
       ${subs}
     </div>`;
 }
+
+/** Instead of shelves, for a book that is not on them. */
+export const rareHtml = () => `<p class="loc-rare"><b>נמצא בארון הספרים הנדירים.</b> לקבלת גישה פנו לספרן.</p>`;
 
 const locLoadingHtml = () => `<div class="loc-card skeleton"><span></span><span></span></div>`;
 
