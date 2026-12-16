@@ -50,19 +50,30 @@ function readMode(url: URLSearchParams): SearchMode {
   return mode === "title" || mode === "author" || mode === "code" ? mode : "all";
 }
 
-/** Storage can be blocked (private mode, embedded views): then nothing is remembered. */
-function stored(key: string, set?: string): string | null {
+/**
+ * Storage can be blocked (private mode, embedded views): then nothing is remembered. `forTab` keeps it only while
+ * the tab is open.
+ */
+function stored(key: string, set?: string, forTab = false): string | null {
   try {
-    if (set) localStorage.setItem(key, set);
-    return localStorage.getItem(key);
+    const store = forTab ? sessionStorage : localStorage;
+    if (set) store.setItem(key, set);
+    return store.getItem(key);
   } catch {
     return null;
   }
 }
 
 const VIEW_KEY = "bm.view";
-/** The view the reader chose. A search may leave it for a look at the shelf, and closing the book returns to it. */
-let chosenView = startView(params.get("view"), stored(VIEW_KEY));
+/** The view of an earlier visit, from when the choice outlived the tab: every visit now opens on the model. */
+try {
+  localStorage.removeItem(VIEW_KEY);
+} catch {}
+/**
+ * The view the reader chose. A search may leave it for a look at the shelf, and closing the book returns to it.
+ * It lasts while the tab is open, through reloads; a new visit starts on the 3D model.
+ */
+let chosenView = startView(params.get("view"), stored(VIEW_KEY, undefined, true));
 
 const state = {
   mode: readMode(params),
@@ -327,7 +338,8 @@ function urlFor(book?: string) {
   if (state.mode !== "all") p.set("mode", state.mode);
   if (book) p.set("book", book);
   // The overview goes without saying, unless this device would open in another view
-  if (chosenView !== "overview" || startView(null, stored(VIEW_KEY)) !== "overview") p.set("view", chosenView);
+  if (chosenView !== "overview" || startView(null, stored(VIEW_KEY, undefined, true)) !== "overview")
+    p.set("view", chosenView);
   const s = p.toString();
   return s ? `?${s}` : location.pathname;
 }
@@ -423,7 +435,7 @@ const VIEW_NAMES: Record<NavMode, string> = { overview: "תלת-ממד", explore
 
 function showView(mode: NavMode) {
   chosenView = mode;
-  stored(VIEW_KEY, mode);
+  stored(VIEW_KEY, mode, true);
   syncUrl();
   scene?.show(mode);
 }
