@@ -1,12 +1,24 @@
 // The loans card: who has what, with filters; returning, extending and correcting; the rules.
 
 import { hebrewDate } from "../lib/hebrew-date";
-import { filterLoans, isLate, loanMonths, type LoanFilter, type LoanRow, type LoanStatus } from "../lib/loans";
-import { byGroup, compareGroups, groupLabel, listName, type Person } from "../lib/people";
+import {
+  daysLate,
+  filterLoans,
+  heavyBorrowers,
+  isLate,
+  lateBorrowers,
+  loanMonths,
+  type Borrower,
+  type LoanFilter,
+  type LoanRow,
+  type LoanStatus,
+} from "../lib/loans";
+import { byGroup, compareGroups, fullName, groupLabel, listName, type Person } from "../lib/people";
 import { escapeHtml as e } from "../lib/text";
 import type { Desk } from "./catalog";
 import { saveExcel } from "./excel";
-import { setStatus } from "./parts";
+import { writeTo } from "./messages";
+import { setStatus, showFirst } from "./parts";
 import { sectionTree } from "./sections";
 
 const FIRST = 8;
@@ -98,14 +110,22 @@ function showOptions() {
 
 // ---- The list
 
+const days = (x: number) => (x === 1 ? "יום אחד" : x === 2 ? "יומיים" : `${n(x)} ימים`);
+
+function tagHtml(r: LoanRow): string {
+  if (r.returned_at) return `<i class="tag done">הוחזר</i>`;
+  const late = daysLate(r.due_at);
+  return late ? `<i class="tag late">באיחור ${days(late)}</i>` : `<i class="tag out">מושאל</i>`;
+}
+
 function rowHtml(r: LoanRow): string {
   const late = !r.returned_at && isLate(r.due_at);
   const dates = r.returned_at
     ? `${e(date(r.borrowed_at))} עד ${e(date(r.returned_at))}`
-    : `מאז ${e(date(r.borrowed_at))}${r.due_at ? ` · <span${late ? ` class="late"` : ""}>${late ? "באיחור, היה להחזיר עד" : "להחזיר עד"} ${e(date(r.due_at))}</span>` : ""}`;
+    : `מאז ${e(date(r.borrowed_at))}${r.due_at ? ` · <span${late ? ` class="late"` : ""}>${late ? "היה להחזיר עד" : "להחזיר עד"} ${e(date(r.due_at))}</span>` : ""}`;
   return `<li><span class="loan-who"><b>${e(listName(r))}</b>
       <small>${e(groupLabel(r.group))}${r.phone ? ` · ${ltr(r.phone)}` : ""}</small></span>
-    <span class="loan-what">${r.code ? `${ltr(r.code)} ` : ""}${e(title(r))}<small>${dates}</small></span>
+    <span class="loan-what">${tagHtml(r)}${r.code ? `${ltr(r.code)} ` : ""}${e(title(r))}<small>${dates}</small></span>
     <span class="loan-do">${r.returned_at ? "" : `<button type="button" class="btn small" data-return="${r.id}">החזרה</button>`}
       <button type="button" class="btn small" data-edit="${r.id}">תיקון</button></span></li>`;
 }
@@ -122,6 +142,7 @@ function show() {
   $("loanList").innerHTML = found.slice(0, shown).map(rowHtml).join("");
   $("moreLoans").hidden = found.length <= shown;
   $("moreLoans").textContent = `הצג עוד (${n(found.length - shown)})`;
+  showView();
   const f = readFilter();
   const extra = [f.group !== null, !!f.section, f.from !== null, f.to !== null].filter(Boolean).length;
   $("moreFilters").textContent = extra ? `סינון נוסף (${extra === 1 ? "אחד פעיל" : `${extra} פעילים`})` : "סינון נוסף";
@@ -135,6 +156,71 @@ function show() {
     late > 0,
   );
   $<HTMLButtonElement>("exportLoans").disabled = !found.length;
+}
+
+// ---- Whom to remind: people with late books, and people over the amount
+
+type View = "list" | "late" | "heavy";
+let view: View = "list";
+let listed: Borrower[] = [];
+
+const REMIND: Record<Exclude<View, "list">, { label: string; text: string }> = {
+  late: {
+    label: "המאחרים בהחזרה",
+    text: "שלום, יש אצלך ספרים שעבר הזמן להחזיר אותם. נא להחזיר אותם לספרייה. תודה!",
+  },
+  heavy: {
+    label: "מי שמעל הכמות",
+    text: "שלום, יש אצלך יותר ספרים מהכמות המרבית בספרייה. נא להחזיר ספרים שכבר אין בהם צורך. תודה!",
+  },
+};
+
+function borrowerHtml(b: Borrower): string {
+  const worst = Math.max(...b.loans.map((l) => daysLate(l.due_at)));
+  const books = b.loans.length === 1 ? "ספר אחד" : `${n(b.loans.length)} ספרים`;
+  return `<li><details><summary><span><b>${e(listName(b))}</b>
+        <small>${e(groupLabel(b.group))}${b.phone ? ` · ${ltr(b.phone)}` : ""}</small></span>
+      <span class="sum">${books}${view === "late" ? ` <i class="tag late">איחור: ${days(worst)}</i>` : ""}</span></summary>
+    <ul class="inner">${b.loans
+      .map(
+        (r) => `<li><span class="loan-what">${tagHtml(r)}${r.code ? `${ltr(r.code)} ` : ""}${e(title(r))}</span>
+          <button type="button" class="btn small" data-return="${r.id}">החזרה</button></li>`,
+      )
+      .join("")}</ul>
+    <button type="button" class="btn small" data-write="${b.id}">כתיבת הודעה</button></details></li>`;
+}
+
+function showView() {
+  const late = lateBorrowers(rows);
+  const heavy = heavyBorrowers(rows, rules.max);
+  for (const b of $("loanViews").querySelectorAll<HTMLButtonElement>("button")) {
+    const name = b.dataset.view as View;
+    b.setAttribute("aria-pressed", String(name === view));
+    b.querySelector("i")!.textContent = name === "late" ? n(late.length) : name === "heavy" ? n(heavy.length) : "";
+  }
+  $("loanAll").hidden = view !== "list";
+  $("loanPeople").hidden = view === "list";
+  if (view === "list") return;
+  listed = view === "late" ? late : heavy;
+  const note =
+    view === "late"
+      ? listed.length
+        ? "מי שעבר אצלו תאריך ההחזרה, מהאיחור הארוך לקצר."
+        : "אין כרגע אף אחד באיחור. השאלה שנרשמה בלי תאריך החזרה לא נחשבת באיחור."
+      : rules.max === null
+        ? "עוד לא נקבעה כמות מרבית. קובעים אותה בהגדרות, בכללי השאלה."
+        : listed.length
+          ? `מי שיש אצלו יותר מ-${n(rules.max)} ספרים.`
+          : `אין אף אחד עם יותר מ-${n(rules.max)} ספרים.`;
+  $("borrowerNote").textContent = note;
+  $("writeAll").hidden = !listed.length;
+  const open = new Set(
+    [...$("borrowers").querySelectorAll("details[open] [data-write]")].map((b) => (b as HTMLElement).dataset.write),
+  );
+  $("borrowers").innerHTML = listed.map(borrowerHtml).join("");
+  for (const b of $("borrowers").querySelectorAll<HTMLElement>("[data-write]"))
+    if (open.has(b.dataset.write)) b.closest("details")!.open = true;
+  showFirst($("borrowers"), 10);
 }
 
 async function changeFilter() {
@@ -283,8 +369,20 @@ export function initLoans(host: Desk) {
       desk.toast("הפעולה נכשלה. נסו שוב.");
     });
   });
-  $("loanList").addEventListener("click", (ev) => {
+  $("loanViews").addEventListener("click", (ev) => {
+    const button = (ev.target as HTMLElement).closest<HTMLButtonElement>("button");
+    if (!button) return;
+    view = button.dataset.view as View;
+    delete $("borrowers").dataset.shown;
+    showView();
+  });
+  $("writeAll").addEventListener("click", () => {
+    if (view !== "list") writeTo(listed, REMIND[view].label, REMIND[view].text);
+  });
+  $("loansCard").addEventListener("click", (ev) => {
     const button = (ev.target as HTMLElement).closest("button");
+    const person = listed.find((b) => b.id === Number(button?.dataset.write));
+    if (person && view !== "list") writeTo([person], fullName(person), REMIND[view].text);
     if (button?.dataset.return) void giveBack(Number(button.dataset.return));
     if (button?.dataset.edit) void openLoan(Number(button.dataset.edit));
   });

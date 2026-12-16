@@ -1807,3 +1807,85 @@ button.link {
 .my-books p {
   margin: 0 0 8px;
 }
+
+/* My books and messages, on the main screen */
+
+.mine {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding: 12px 12px 4px;
+}
+
+.view:not(:has(.results[data-kind="browse"])) .mine {
+  display: none;
+}
+
+.mine button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 48px;
+  padding: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--raise);
+  border: 1px solid var(--line-strong);
+  border-radius: 13px;
+}
+
+.mine button:hover {
+  background: var(--raise-hover);
+}
+
+.mine .is-new {
+  border-color: var(--gold);
+}
+
+.mine .is-late {
+  border-color: var(--danger);
+}
+
+.badge {
+  flex: none;
+  min-width: 22px;
+  padding: 2px 7px;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 700;
+  text-align: center;
+  background: var(--raise-hover);
+  border-radius: 999px;
+}
+
+.badge.new {
+  color: var(--gold-ink);
+  background: var(--gold);
+}
+
+.badge.late {
+  color: #2a0c08;
+  background: var(--danger);
+}
+
+#signIn.has-new {
+  color: var(--text);
+  border-color: var(--gold);
+}
+
+.names .messages li {
+  padding: 12px 2px;
+  border-bottom: 1px solid var(--line);
+}
+
+.messages p {
+  margin: 4px 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.messages .is-new p {
+  font-weight: 600;
+}

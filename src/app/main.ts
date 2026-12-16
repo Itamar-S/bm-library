@@ -31,6 +31,7 @@ import {
   sectionPath,
   toggleBound,
 } from "./render";
+import { initMine } from "./mine";
 import { initSheet } from "./sheet";
 import { initLoans, showLoanSection } from "./loans";
 import { initSignIn } from "./sign-in";
@@ -658,6 +659,7 @@ syncShelves((rows) => {
 // ------------------------------------------------------------------ boot
 
 initSignIn($<HTMLButtonElement>("signIn"), (id) => void openBook(id));
+initMine($("mine"), $("signIn"));
 initLoans(detailView, () => state.detail, toast);
 input.value = params.get("q") || "";
 setMode(state.mode);

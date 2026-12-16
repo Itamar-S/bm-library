@@ -23,6 +23,10 @@ export function parseVols(text: string, last: number): number[] | null {
 /** Late from the sunset that ends the last day. */
 export const isLate = (due: string | null, now = new Date()) => !!due && endOfHebrewDay(new Date(due)) <= now;
 
+/** Whole days since it became late. The first day counts as 1; 0 when it is not late. */
+export const daysLate = (due: string | null, now = new Date()) =>
+  due && isLate(due, now) ? Math.floor((now.getTime() - endOfHebrewDay(new Date(due)).getTime()) / 86_400_000) + 1 : 0;
+
 // ---- The librarian's list
 
 export interface LoanRow {
@@ -86,3 +90,48 @@ export function filterLoans(rows: LoanRow[], f: LoanFilter, now = new Date()): L
     return words.every((w) => text.includes(w));
   });
 }
+
+// ---- Whom to remind
+
+export interface Borrower {
+  id: number;
+  family: string;
+  first_name: string;
+  group: string | null;
+  phone: string | null;
+  loans: LoanRow[];
+}
+
+function byPerson(rows: LoanRow[]): Borrower[] {
+  const people = new Map<number, Borrower>();
+  for (const r of rows) {
+    const known = people.get(r.person_id);
+    if (known) known.loans.push(r);
+    else
+      people.set(r.person_id, {
+        id: r.person_id,
+        family: r.family,
+        first_name: r.first_name,
+        group: r.group,
+        phone: r.phone,
+        loans: [r],
+      });
+  }
+  return [...people.values()];
+}
+
+/** People with late books, only those books, the longest wait first. */
+export function lateBorrowers(rows: LoanRow[], now = new Date()): Borrower[] {
+  const worst = (b: Borrower) => Math.max(...b.loans.map((l) => daysLate(l.due_at, now)));
+  const late = byPerson(rows.filter((r) => !r.returned_at && isLate(r.due_at, now)));
+  for (const b of late) b.loans.sort((x, y) => x.due_at!.localeCompare(y.due_at!));
+  return late.sort((a, b) => worst(b) - worst(a) || b.loans.length - a.loans.length);
+}
+
+/** People who have more books than the rules allow, with all of them. */
+export const heavyBorrowers = (rows: LoanRow[], max: number | null): Borrower[] =>
+  max === null
+    ? []
+    : byPerson(rows.filter((r) => !r.returned_at))
+        .filter((b) => b.loans.length > max)
+        .sort((a, b) => b.loans.length - a.loans.length);

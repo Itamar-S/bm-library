@@ -4,6 +4,7 @@ import { codeForm, errorText, keepToken, token, whoIs } from "../lib/access";
 import { fieldNames, initBooks, reloadBooks } from "./books";
 import { closePanels, initCatalog, showCatalogState } from "./catalog";
 import { initLoans, loadLoans } from "./loans";
+import { initMessages, loadMessages } from "./messages";
 import { initMove } from "./move";
 import { initParts, setStatus, showFirst } from "./parts";
 import { initPeople, loadPeople } from "./people";
@@ -44,6 +45,7 @@ interface Entry {
     from?: string;
     to?: string;
     target?: string;
+    text?: string;
     count?: number;
     vols?: number[];
     days?: number | null;
@@ -77,6 +79,8 @@ const UNDOABLE: Record<string, string> = {
   return: "את ההחזרה",
   edit_loan: "את התיקון",
   remove_loan: "את המחיקה",
+  send_message: "את שליחת ההודעה",
+  remove_message: "את מחיקת ההודעה",
   import_people: "את ייבוא האנשים",
   add_person: "את ההוספה",
   edit_person: "את העריכה",
@@ -169,6 +173,8 @@ function describePeople(action: string, d: Entry["detail"]): string {
 const describeMove = (d: Entry["detail"]) =>
   `העברת ${d.count === 1 ? "ספר אחד" : `${(d.count ?? 0).toLocaleString("he")} ספרים`}: <bdi dir="ltr">${e(d.from)}-${e(d.to)}</bdi> אל <bdi dir="ltr">${e(d.target)}</bdi>`;
 
+const describeMessage = (d: Entry["detail"]) => `הודעה אל ${e(d.to)}: "${e(d.text)}"`;
+
 function describe(a: Entry): string {
   if (PEOPLE_ACTIONS.has(a.action)) return describePeople(a.action, a.detail);
   if (LOAN_ACTIONS.has(a.action)) return describeLoan(a.action, a.detail);
@@ -189,9 +195,15 @@ function describe(a: Entry): string {
       return `הסרת ספר: ${book}${a.detail.bound ? `, עם ${a.detail.bound} כרוכים` : ""}`;
     case "loan_rules":
       return `כללי השאלה: ${a.detail.days ? `${a.detail.days} ימים` : "בלי הגבלת ימים"}, ${a.detail.max ? `עד ${a.detail.max} ספרים` : "בלי הגבלת כמות"}`;
+    case "send_message":
+      return describeMessage(a.detail);
+    case "remove_message":
+      return `מחיקת ${describeMessage(a.detail)}`;
     case "move_books":
       return describeMove(a.detail);
     case "undo":
+      if (a.detail.action === "send_message") return `ביטול: ${describeMessage(a.detail)}`;
+      if (a.detail.action === "remove_message") return `ביטול: מחיקת ${describeMessage(a.detail)}`;
       if (a.detail.action === "move_books") return `ביטול: ${describeMove(a.detail)}`;
       if (LOAN_ACTIONS.has(a.detail.action ?? "")) return `ביטול: ${describeLoan(a.detail.action!, a.detail)}`;
       if (PEOPLE_ACTIONS.has(a.detail.action ?? "")) return `ביטול: ${describePeople(a.detail.action!, a.detail)}`;
@@ -285,6 +297,7 @@ async function refresh() {
     void loadSections();
     void loadPeople();
     void loadLoans();
+    void loadMessages();
   }
   if (!data.library_code_set) toast("קוד הספרייה עדיין לא הוגדר. אפשר להגדיר אותו בהגדרות.");
 }
@@ -296,10 +309,12 @@ initBooks({ call, toast, refresh });
 initPeople({ call, toast, refresh });
 initLoans({ call, toast, refresh });
 initMove({ call, toast, refresh }, reloadBooks);
+initMessages({ call, toast, refresh });
 // Others borrow and return meanwhile: the list and the log are asked for again when they are opened
 initParts((part) => {
   if (!loaded || desk.hidden) return;
   if (part === "loans") void loadLoans();
+  if (part === "messages") void loadMessages();
   if (part === "log") void refresh();
 });
 
@@ -340,6 +355,7 @@ desk.addEventListener("click", async (ev) => {
     if (await call("undo_action", { p_id: Number(undo) })) toast("הפעולה בוטלה");
     closePanels();
     void loadLoans();
+    if (action === "send_message" || action === "remove_message") void loadMessages();
     if (PEOPLE_ACTIONS.has(action!)) void loadPeople();
     else if (action !== "save_shelves" && !LOAN_ACTIONS.has(action!)) {
       void reloadBooks();

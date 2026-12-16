@@ -166,6 +166,7 @@ async function borrow(book: BookDetail) {
     res = ok ? await act(call(res.busy.map((b) => b.id))) : null;
   }
   if (res && !res.busy) {
+    dispatchEvent(new Event("mine"));
     const extra =
       res.max && res.count! > res.max ? ` יש עכשיו אצלך ${res.count} ספרים, והכמות המרבית היא ${res.max}.` : "";
     note = `<b>הושאל.</b>${res.due ? ` להחזיר עד ${e(date(res.due))}.` : ""}${extra}`;
@@ -180,7 +181,10 @@ async function giveBack(book: BookDetail, id: number) {
   const mine = loan?.person === currentVisitor()?.id;
   if (!mine && !confirm(`לרשום שהספר שאצל ${loan?.name} הוחזר?`)) return;
   const res = await act(() => rpc<{ error?: string }>("return_loans", { p_token: token(), p_ids: `{${id}}` }));
-  if (res) note = "<b>הוחזר.</b> תודה.";
+  if (res) {
+    note = "<b>הוחזר.</b> תודה.";
+    dispatchEvent(new Event("mine"));
+  }
   await showLoanSection(book, true);
 }
 

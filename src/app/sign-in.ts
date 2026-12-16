@@ -4,7 +4,7 @@
 
 import { STORE } from "../config";
 import { codeForm, errorText, keepToken, token, whoIs, type Role } from "../lib/access";
-import { hebrewDate } from "../lib/hebrew-date";
+import { hebrewDate, hebrewDateTime } from "../lib/hebrew-date";
 import { isLate } from "../lib/loans";
 import { byGroup, findPeople, fullName, groupLabel, listName, type Person } from "../lib/people";
 import { rpc } from "../lib/rest";
@@ -32,6 +32,7 @@ let openBook: (id: string) => void = () => {};
 const expired = (v: Visitor) => v.kiosk && Date.now() - v.seen > IDLE;
 
 function keep(next: Visitor | null) {
+  const other = next?.id !== visitor?.id;
   visitor = next;
   try {
     if (next) localStorage.setItem(KEY, JSON.stringify(next));
@@ -40,12 +41,14 @@ function keep(next: Visitor | null) {
     // stays until the page closes
   }
   showButton();
+  if (other) dispatchEvent(new Event("person"));
 }
 
 /** Tells the open book that the name changed. */
 const announce = () => dispatchEvent(new Event("visitor"));
 
 function recall() {
+  const before = visitor?.id;
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as Visitor | null;
     visitor = saved && !expired(saved) ? saved : null;
@@ -54,6 +57,7 @@ function recall() {
     // keep what this page knows
   }
   showButton();
+  if (visitor?.id !== before) dispatchEvent(new Event("person"));
 }
 
 function showButton() {
@@ -214,10 +218,51 @@ async function showLoans(message = "") {
   );
 }
 
+interface MyMessage {
+  id: number;
+  body: string;
+  everyone: boolean;
+  sent_at: string;
+  read_at: string | null;
+}
+
+/** Messages from the librarian. Seeing them here is reading them. */
+async function showMessages() {
+  const who = visitor!;
+  const foot = `<div class="sign-in-foot"><button type="button" class="btn" data-go="me">חזרה</button>${CLOSE}</div>`;
+  page("הודעות", `<p class="muted">טוען…</p>${foot}`);
+  const args = { p_token: token(), p_person: who.id };
+  const res = await rpc<{ error?: string; rows: MyMessage[] }>("my_messages", args).catch(() => null);
+  if (!dialog.open || visitor?.id !== who.id) return;
+  if (!res) return page("הודעות", `<p>אין חיבור כרגע. בדקו את הרשת ונסו שוב.</p>${foot}`);
+  if (res.error) {
+    if (res.error === "no_person") keep(null);
+    return void chooseName();
+  }
+  page(
+    "הודעות",
+    `<div class="names">${
+      res.rows.length
+        ? `<ul class="messages">${res.rows
+            .map(
+              (m) => `<li${m.read_at ? "" : ` class="is-new"`}>${m.read_at ? "" : `<i class="badge new">חדשה</i>`}
+                <p>${e(m.body)}</p><small>${m.everyone ? "הודעה לכולם · " : ""}${e(hebrewDateTime(new Date(m.sent_at)))}</small></li>`,
+            )
+            .join("")}</ul>`
+        : `<p class="muted">אין לך הודעות.</p>`
+    }</div>${foot}`,
+  );
+  const fresh = res.rows.filter((m) => !m.read_at).map((m) => m.id);
+  if (!fresh.length) return;
+  await rpc("read_messages", { ...args, p_ids: `{${fresh.join(",")}}` }).catch(() => null);
+  dispatchEvent(new Event("mine"));
+}
+
 async function giveBack(id: number, button: HTMLButtonElement) {
   button.disabled = true;
   const res = await rpc<{ error?: string }>("return_loans", { p_token: token(), p_ids: `{${id}}` }).catch(() => null);
   announce();
+  dispatchEvent(new Event("mine"));
   await showLoans(!res ? "אין חיבור כרגע. נסו שוב." : res.error ? errorText(res.error) : "הספר הוחזר. תודה.");
 }
 
@@ -226,6 +271,7 @@ function showVisitor() {
     `שלום, ${e(visitor!.name)}`,
     `${visitor!.kiosk ? `<p class="muted">במחשב הזה השם נמחק אחרי 3 דקות בלי שימוש.</p>` : ""}
     <button type="button" class="btn primary" data-go="loans">הספרים שלי</button>
+    <button type="button" class="btn" data-go="messages">הודעות</button>
     <button type="button" class="btn" data-go="names">החלפת שם</button>
     <button type="button" class="btn" data-go="out">יציאה</button>
     <div class="sign-in-foot">${LIBRARIAN}${CLOSE}</div>`,
@@ -252,6 +298,12 @@ export function openMyLoans() {
   if (!currentVisitor()) return;
   if (!dialog.open) dialog.showModal();
   void showLoans();
+}
+
+export function openMyMessages() {
+  if (!currentVisitor()) return;
+  if (!dialog.open) dialog.showModal();
+  void showMessages();
 }
 
 /** Opens the window for choosing a name. Null when it was closed without one. */
@@ -293,6 +345,7 @@ dialog.addEventListener("click", (ev) => {
   const go = target.dataset.go;
   if (go === "names") void chooseName();
   else if (go === "loans") void showLoans();
+  else if (go === "messages") void showMessages();
   else if (go === "me") showVisitor();
   else if (go === "librarian") void toLibrarian();
   else {

@@ -964,3 +964,217 @@ main {
 .folds.first .fold {
   border-top: 0;
 }
+
+/* The first button is the widest: seven parts */
+
+.home a:first-child {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+  justify-content: start;
+  min-height: 112px;
+}
+
+/* What a loan is, at a glance */
+
+.tag {
+  display: inline-block;
+  margin-inline-end: 8px;
+  padding: 2px 9px;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+  border-radius: 999px;
+}
+
+.tag.out {
+  color: var(--gold);
+  background: var(--gold-soft);
+}
+
+.tag.late {
+  color: #2a0c08;
+  background: var(--danger);
+}
+
+.tag.done {
+  color: var(--ok);
+  background: rgba(111, 207, 151, 0.14);
+}
+
+.views {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.views button {
+  min-height: 44px;
+  padding-inline: 16px;
+  font-weight: 600;
+  color: var(--muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+}
+
+.views [aria-pressed="true"] {
+  color: var(--gold-ink);
+  background: var(--gold);
+  border-color: var(--gold);
+}
+
+.views i {
+  margin-inline-start: 7px;
+  font-style: normal;
+}
+
+.views i:empty {
+  display: none;
+}
+
+.borrowers,
+.borrowers .inner,
+.sent {
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.borrowers > li {
+  border-top: 1px solid var(--line);
+}
+
+.borrowers summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 60px;
+  padding-block: 6px;
+  cursor: pointer;
+}
+
+.borrowers small,
+.sent small {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.sum {
+  flex: none;
+  text-align: end;
+}
+
+.sum .tag {
+  margin: 0 8px 0 0;
+}
+
+.borrowers .inner {
+  margin: 0 0 10px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid var(--line-strong);
+}
+
+.borrowers .inner li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-block: 5px;
+}
+
+.borrowers details[open] {
+  padding-bottom: 14px;
+}
+
+/* Messages */
+
+#messageForm {
+  display: grid;
+  gap: 14px;
+}
+
+#messageForm p {
+  margin: 0;
+}
+
+#messageForm .actions {
+  align-items: center;
+}
+
+.to {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 22px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.to legend {
+  padding: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.card textarea {
+  width: 100%;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  resize: vertical;
+}
+
+.chosen-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.chosen-list:not(:empty) {
+  margin-bottom: 12px;
+}
+
+.chosen {
+  min-height: 40px;
+  padding-inline: 14px;
+  font-size: 14px;
+  background: var(--raise-hover);
+  border-radius: 999px;
+}
+
+.card .sent-head {
+  margin-top: 28px;
+}
+
+.sent > li {
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.sent p {
+  margin: 0 0 4px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.sent summary {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  font-size: 14px;
+  color: var(--gold);
+  cursor: pointer;
+}

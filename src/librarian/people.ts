@@ -41,6 +41,9 @@ export async function loadPeople(): Promise<boolean> {
   return true;
 }
 
+/** For choosing whom to write to. */
+export const peopleNow = () => people;
+
 // ---- Showing
 
 const personHtml = (p: Person, withGroup = false) =>
@@ -81,6 +84,7 @@ function show() {
     })
     .join("");
   for (const list of $("peopleGroups").querySelectorAll<HTMLElement>(".found")) showFirst(list, 12);
+  dispatchEvent(new Event("people"));
   $("groupNames").innerHTML = groups.map((g) => `<option value="${e(g.name)}"></option>`).join("");
   search();
 }

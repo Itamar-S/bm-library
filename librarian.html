@@ -36,6 +36,14 @@
             </svg>
             <span><b>השאלות</b><small></small></span>
           </a>
+          <a href="#messages">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M4 5h16a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 17h-8.5L7 20.5V17H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 5ZM7 9.3h10M7 12.8h6"
+              />
+            </svg>
+            <span><b>הודעות</b><small></small></span>
+          </a>
           <a href="#books">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 5h4v15H4zM9.5 5h4v15h-4zM15.6 5.9l3.8-1 3.5 14.3-3.8 1z" />
@@ -77,37 +85,78 @@
 
         <section class="card" id="loansCard" data-part="loans" aria-label="השאלות" hidden>
           <p id="loanState" class="muted">טוען…</p>
-          <form id="loanFilter" role="search">
-            <div class="search-row">
-              <label>חיפוש לפי אדם, ספר או מספר קטלוגי<input type="search" name="text" /></label>
-              <label>
-                מצב
-                <select name="status">
-                  <option value="open">מושאלים עכשיו</option>
-                  <option value="late">באיחור</option>
-                  <option value="returned">הוחזרו</option>
-                  <option value="all">הכול</option>
-                </select>
-              </label>
-            </div>
-            <details class="fold">
-              <summary id="moreFilters">סינון נוסף</summary>
-              <div class="filters">
-                <label>קבוצה<select name="group"></select></label>
-                <label>מדור<select name="section"></select></label>
-                <label>הושאלו מחודש<select name="from"></select></label>
-                <label>עד חודש<select name="to"></select></label>
-                <button type="button" id="clearLoanFilter" class="btn">ניקוי הסינון</button>
-              </div>
-            </details>
-          </form>
-          <p id="loanCount" class="muted" role="status"></p>
-          <ul id="loanList" class="loans"></ul>
-          <button type="button" id="moreLoans" class="show-more" hidden></button>
-          <div class="actions">
-            <button type="button" id="reloadLoans" class="btn">רענון</button>
-            <button type="button" id="exportLoans" class="btn">ייצוא לאקסל</button>
+          <div id="loanViews" class="views" role="group" aria-label="מה להציג">
+            <button type="button" data-view="list" aria-pressed="true">כל ההשאלות<i></i></button>
+            <button type="button" data-view="late" aria-pressed="false">מאחרים<i></i></button>
+            <button type="button" data-view="heavy" aria-pressed="false">מעל הכמות<i></i></button>
           </div>
+          <div id="loanPeople" hidden>
+            <p id="borrowerNote" class="muted" role="status"></p>
+            <button type="button" id="writeAll" class="btn primary">הודעה לכולם ברשימה</button>
+            <ul id="borrowers" class="borrowers"></ul>
+          </div>
+          <div id="loanAll">
+            <form id="loanFilter" role="search">
+              <div class="search-row">
+                <label>חיפוש לפי אדם, ספר או מספר קטלוגי<input type="search" name="text" /></label>
+                <label>
+                  מצב
+                  <select name="status">
+                    <option value="open">מושאלים עכשיו</option>
+                    <option value="late">באיחור</option>
+                    <option value="returned">הוחזרו</option>
+                    <option value="all">הכול</option>
+                  </select>
+                </label>
+              </div>
+              <details class="fold">
+                <summary id="moreFilters">סינון נוסף</summary>
+                <div class="filters">
+                  <label>קבוצה<select name="group"></select></label>
+                  <label>מדור<select name="section"></select></label>
+                  <label>הושאלו מחודש<select name="from"></select></label>
+                  <label>עד חודש<select name="to"></select></label>
+                  <button type="button" id="clearLoanFilter" class="btn">ניקוי הסינון</button>
+                </div>
+              </details>
+            </form>
+            <p id="loanCount" class="muted" role="status"></p>
+            <ul id="loanList" class="loans"></ul>
+            <button type="button" id="moreLoans" class="show-more" hidden></button>
+            <div class="actions">
+              <button type="button" id="reloadLoans" class="btn">רענון</button>
+              <button type="button" id="exportLoans" class="btn">ייצוא לאקסל</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="card" data-part="messages" aria-label="הודעות" hidden>
+          <form id="messageForm" novalidate>
+            <fieldset class="to">
+              <legend>למי לשלוח</legend>
+              <label class="check"><input type="radio" name="to" value="all" checked /><span>לכולם</span></label>
+              <label class="check"><input type="radio" name="to" value="group" /><span>לקבוצה</span></label>
+              <label class="check"><input type="radio" name="to" value="people" /><span>לאנשים מסוימים</span></label>
+            </fieldset>
+            <label id="messageGroupField" hidden>קבוצה<select id="messageGroup"></select></label>
+            <div id="messagePeople" hidden>
+              <div id="chosenPeople" class="chosen-list"></div>
+              <label>הוספת אדם<input type="search" id="messageSearch" placeholder="חיפוש לפי שם" /></label>
+              <ul id="messageFound" class="found"></ul>
+            </div>
+            <label>ההודעה<textarea id="messageBody" rows="4" maxlength="2000"></textarea></label>
+            <p class="muted">
+              ההודעה מופיעה באתר אחרי שבוחרים שם, בלי התראה לטלפון. אין סיסמה אישית, ולכן גם אחרים יכולים לראות אותה. אל
+              תכתבו בה דברים פרטיים.
+            </p>
+            <p id="messageError" class="form-error" role="alert"></p>
+            <div class="actions">
+              <button type="submit" class="btn primary">שליחה</button>
+              <span id="messageTo" class="muted" role="status"></span>
+            </div>
+          </form>
+          <h2 class="sent-head">הודעות שנשלחו</h2>
+          <ul id="sentList" class="sent"></ul>
         </section>
 
         <section class="card" data-part="books" aria-label="ספרים" hidden>

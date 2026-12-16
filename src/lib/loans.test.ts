@@ -1,6 +1,16 @@
 import { expect, test } from "vitest";
 import { endOfHebrewDay, hebrewMonth } from "./hebrew-date";
-import { filterLoans, isLate, loanMonths, parseVols, type LoanFilter, type LoanRow } from "./loans";
+import {
+  daysLate,
+  filterLoans,
+  heavyBorrowers,
+  isLate,
+  lateBorrowers,
+  loanMonths,
+  parseVols,
+  type LoanFilter,
+  type LoanRow,
+} from "./loans";
 
 test("volume numbers", () => {
   expect(parseVols("5", 10)).toEqual([5]);
@@ -59,4 +69,29 @@ test("the librarian's filters", () => {
   expect([ids({ group: "נ" }), ids({ group: "" }), ids({ section: 3 })]).toEqual([[1, 4], [3], [2]]);
   expect([ids({ from: 1 }), ids({ to: 1 }), ids({ from: 1, to: 1 })]).toEqual([[1, 2, 3], [3, 4], [3]]);
   expect([ids({ text: "תורה לוי" }), ids({ text: "300" }), ids({ text: "120.0" })]).toEqual([[1, 3, 4], [2], [1, 4]]);
+});
+
+test("whom to remind", () => {
+  const now = new Date("2026-12-16T12:00:00+02:00");
+  const loan = (id: number, person: number, due: string | null, returned: string | null = null) =>
+    ({ id, person_id: person, family: `א${person}`, first_name: "", due_at: due, returned_at: returned }) as LoanRow;
+  const day = (d: number) => `2026-12-${String(d).padStart(2, "0")}T10:00:00+02:00`;
+  // Due on the 15th: late since its sunset, so this is the first day
+  expect([daysLate(day(15), now), daysLate(day(14), now), daysLate(day(16), now), daysLate(null, now)]).toEqual([
+    1, 2, 0, 0,
+  ]);
+  const rows = [
+    loan(1, 1, day(14)),
+    loan(2, 1, day(20)),
+    loan(3, 1, null),
+    loan(4, 2, day(10)),
+    loan(5, 2, day(1), day(2)),
+    loan(6, 3, day(30)),
+  ];
+  expect(lateBorrowers(rows, now).map((b) => [b.id, b.loans.map((l) => l.id)])).toEqual([
+    [2, [4]],
+    [1, [1]],
+  ]);
+  expect(heavyBorrowers(rows, 2).map((b) => [b.id, b.loans.length])).toEqual([[1, 3]]);
+  expect([heavyBorrowers(rows, 3), heavyBorrowers(rows, null)]).toEqual([[], []]);
 });

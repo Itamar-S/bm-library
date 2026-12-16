@@ -61,6 +61,10 @@ The catalog's sign-in button (`src/app/sign-in.ts`) is the one way in for everyb
 
 A loan is one physical volume (`app.loans`); a work bound in another book is borrowed as that book. Borrowing and returning are on trust, under the name chosen on the device, and always need the library code once per device, even while the library is open for mapping. Without the code a book's page shows only whether it is out. A volume recorded with someone else can be taken over after a question, which closes the earlier loan. The librarian sees every loan with filters, extends and corrects them, and sets the days and the amount; going over the amount is a notice, never a block. A loan is late from the sunset that ends its last day.
 
+## Messages
+
+The librarian writes to everyone, a group or chosen people (`app.messages`, `app.message_people`), also straight from the lists of late people and of people over the amount. A person sees messages after choosing a name on a device that entered the library code; opening them marks them as read. There is no personal password, so messages are not private, and there are no notifications or replies.
+
 ## Sections
 
 A section is the first digit of a book's number. Sub-sections hold one three-digit number or several in a row, and may be divided into parts. The librarian's page edits them (names, numbers, merging, splitting); every change is a new version in `app.section_trees` and can be undone. `src/lib/sections-default.json` is the library's original list, used until the database answers.
