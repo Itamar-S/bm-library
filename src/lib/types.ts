@@ -1,4 +1,4 @@
-// One row of books_catalog.json (built by scripts/build_catalog.py).
+// One book as the site shows it (the database function catalog()).
 export interface RawBook {
   id: string;
   code: string;

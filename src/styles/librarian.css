@@ -145,3 +145,110 @@ main {
     align-items: stretch;
   }
 }
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.actions .btn:disabled,
+.file:has(:disabled) {
+  opacity: 0.5;
+}
+
+.card label.file {
+  display: inline-grid;
+  place-items: center;
+  font-size: inherit;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.card .file input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.file:focus-within {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+.panel {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.panel p {
+  margin: 0 0 10px;
+}
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.counts b {
+  font-size: 20px;
+}
+
+.warn {
+  color: var(--gold);
+}
+
+.panel details {
+  border-top: 1px solid var(--line);
+}
+
+.panel summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  min-height: 48px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.panel summary::after {
+  content: attr(data-count);
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.rows {
+  max-height: 320px;
+  margin: 0 0 12px;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  font-size: 14px;
+}
+
+.rows li {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  gap: 2px 10px;
+  padding-block: 6px;
+  overflow-wrap: anywhere;
+}
+
+.rows bdi {
+  color: var(--gold);
+}
+
+.rows small {
+  grid-column: 2;
+  color: var(--muted);
+}
+
+.panel .actions {
+  margin-top: 12px;
+}

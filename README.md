@@ -32,3 +32,9 @@ The *Deploy* workflow builds and publishes to GitHub Pages on every push to `mai
 ## Test site
 
 Work happens on the `dev` branch. The *Deploy* workflow also publishes it under `/test/`, connected to the separate test database. After a push to `dev`, run *Deploy* on `main`.
+
+## Catalog
+
+The catalog lives in the database table `books`. The librarian's page imports an Excel file (it shows what would change first), exports the whole catalog, and lists rows that need a look; an import can be undone from the action log. Visitors read it through the database function `catalog()`, which sends a returning visitor only what changed.
+
+Until the first import, the site keeps reading the older `books.json`, which the *Catalog* workflow builds from `data/tblbooks2026.xlsx`.

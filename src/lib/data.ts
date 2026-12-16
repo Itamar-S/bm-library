@@ -1,12 +1,13 @@
 // Books and shelf ranges, cached in IndexedDB: a repeat visit starts instantly from the cache and
-// then checks Supabase for changes (stale-while-revalidate). Books are one JSON file in Supabase
-// Storage (written by scripts/sync_books.py); shelf ranges are rows in shelf_submissions.
+// then checks Supabase for changes (stale-while-revalidate). A returning visitor gets only the books
+// that changed. Until the librarian imports the catalog into the database, books come from the
+// older books.json in Supabase Storage (written by scripts/sync_books.py).
 
 import type { RawBook } from "./types";
 import type { ShelfConfig, Submission } from "./shelves";
 import { cacheGet, cacheSet } from "./cache";
 import { BOOKS_URL } from "../config";
-import { countRows, fetchAll, fetchJson } from "./rest";
+import { countRows, fetchAll, fetchJson, rpc } from "./rest";
 
 const SHELF_FIELDS = "id,column_id,shelf_num,status,start_code,start_vol,end_code,end_vol,created_at";
 
@@ -45,10 +46,56 @@ async function syncTable<T>(
   void cacheSet(key, { version, rows } satisfies Cached<T>);
 }
 
-export async function syncBooks(onRows: (rows: RawBook[], fresh: boolean) => void): Promise<void> {
-  const key = "file:books";
+/** What the database function catalog() answers. */
+export interface CatalogChange {
+  /** null while the database holds no books */
+  stamp: string | null;
+  total: number;
+  gone: string[];
+  rows: RawBook[];
+}
+
+/** The cached catalog with the changes applied, in id order. */
+export function applyChange(rows: RawBook[], change: CatalogChange): RawBook[] {
+  const byId = new Map(rows.map((b) => [b.id, b]));
+  for (const id of change.gone) byId.delete(id);
+  for (const b of change.rows) byId.set(b.id, b);
+  return [...byId.values()].sort((a, b) => Number(a.id) - Number(b.id));
+}
+
+const askCatalog = (since: string | null) =>
+  rpc<CatalogChange>("catalog", { p_since: since }).catch((err: unknown) => {
+    // The database was not upgraded yet
+    if (err instanceof Error && err.message.startsWith("catalog: 404")) return null;
+    throw err;
+  });
+
+type OnBooks = (rows: RawBook[], fresh: boolean) => void;
+
+export async function syncBooks(onRows: OnBooks): Promise<void> {
+  const key = "db:books";
   const cached = await cacheGet<Cached<RawBook>>(key);
-  if (cached) onRows(cached.rows, false);
+  const file = cached ? undefined : await cacheGet<Cached<RawBook>>(FILE_KEY);
+  const shown = cached ?? file;
+  if (shown) onRows(shown.rows, false);
+
+  let change = await askCatalog(cached?.version ?? null);
+  if (!change?.total) return syncFile(onRows, file);
+  let rows = applyChange(cached?.rows ?? [], change);
+  if (rows.length !== change.total) {
+    // The cache does not add up: start over
+    change = await askCatalog(null);
+    if (!change) throw new Error("catalog: no answer");
+    rows = change.rows;
+  } else if (cached && change.stamp === cached.version) return;
+  onRows(rows, true);
+  void cacheSet(key, { version: change.stamp ?? "", rows } satisfies Cached<RawBook>);
+}
+
+const FILE_KEY = "file:books";
+
+/** The catalog from before it moved into the database. `cached` is what is already on screen. */
+async function syncFile(onRows: OnBooks, cached: Cached<RawBook> | undefined): Promise<void> {
   // no-cache: the browser revalidates with the ETag, so an unchanged file costs a 304.
   const res = await fetch(BOOKS_URL, { cache: "no-cache" });
   if (!res.ok) throw new Error(`books.json: ${res.status}`);
@@ -56,7 +103,7 @@ export async function syncBooks(onRows: (rows: RawBook[], fresh: boolean) => voi
   if (cached && version && cached.version === version) return;
   const rows = (await res.json()) as RawBook[];
   onRows(rows, true);
-  void cacheSet(key, { version, rows } satisfies Cached<RawBook>);
+  void cacheSet(FILE_KEY, { version, rows } satisfies Cached<RawBook>);
 }
 
 export function syncShelves(onRows: (rows: Submission[], fresh: boolean) => void) {

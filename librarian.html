@@ -29,6 +29,18 @@
 
       <div id="desk" hidden>
         <section class="card">
+          <h2>קטלוג הספרים</h2>
+          <p id="catalogState" class="muted"></p>
+          <div class="actions">
+            <label class="btn file">ייבוא מאקסל<input type="file" id="importFile" accept=".xlsx" /></label>
+            <button type="button" id="exportBooks" class="btn">ייצוא לאקסל</button>
+            <button type="button" id="showReport" class="btn">דוח חריגים</button>
+          </div>
+          <div id="importPanel" class="panel" aria-live="polite" hidden></div>
+          <div id="reportPanel" class="panel" hidden></div>
+        </section>
+
+        <section class="card">
           <h2>המחשב הזה</h2>
           <p id="kioskState" class="muted"></p>
           <form id="kioskForm" class="row">
