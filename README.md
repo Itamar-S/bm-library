@@ -43,6 +43,12 @@ Until the first import, the site keeps reading the older `books.json`, which the
 
 The librarian's page also finds, adds, edits and removes single books. `src/lib/numbers.ts` suggests the first free number of a sub-section or part and, when it is full, where it goes on. A number that is already taken is allowed after a warning. Books added on the site get ids above 1,000,000, so a later Excel file never lands on them. A work bound in another book always has that book's number. The database refuses to save over a change the librarian has not seen.
 
+## People
+
+People stand in groups: year groups ("נ", "מט", newest first) and any others. The librarian's page imports them from Excel (columns שם משפחה, שם פרטי, טלפון, מחזור, שיעור), where a person is known by name and group, and edits people and groups; everything can be undone. Names are sent only to a device that entered the library code, even while the library is open for mapping; phone numbers only to the librarian. Never put a real list in this repository.
+
+The catalog's sign-in button (`src/app/sign-in.ts`) is the one way in for everybody: choose a name, or enter the librarian's password. A library computer forgets the name after three idle minutes.
+
 ## Sections
 
 A section is the first digit of a book's number. Sub-sections hold one three-digit number or several in a row, and may be divided into parts. The librarian's page edits them (names, numbers, merging, splitting); every change is a new version in `app.section_trees` and can be undone. `src/lib/sections-default.json` is the library's original list, used until the database answers.

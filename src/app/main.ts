@@ -32,6 +32,7 @@ import {
   toggleBound,
 } from "./render";
 import { initSheet } from "./sheet";
+import { initSignIn } from "./sign-in";
 import "../lib/test-banner";
 
 const PAGE = 40;
@@ -654,6 +655,7 @@ syncShelves((rows) => {
 
 // ------------------------------------------------------------------ boot
 
+initSignIn($<HTMLButtonElement>("signIn"));
 input.value = params.get("q") || "";
 setMode(state.mode);
 void runSearch();

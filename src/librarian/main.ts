@@ -3,10 +3,12 @@
 import { codeForm, errorText, keepToken, token, whoIs } from "../lib/access";
 import { fieldNames, initBooks, reloadBooks } from "./books";
 import { closePanels, initCatalog, showCatalogState } from "./catalog";
+import { initPeople, loadPeople } from "./people";
 import { initSections, loadSections } from "./sections";
 import { hebrewDateTime } from "../lib/hebrew-date";
 import { rpc } from "../lib/rest";
 import "../lib/test-banner";
+import { groupLabel } from "../lib/people";
 import { escapeHtml as e } from "../lib/text";
 
 interface Device {
@@ -34,6 +36,10 @@ interface Entry {
     title?: string;
     fields?: string[];
     bound?: number;
+    name?: string;
+    group?: string | null;
+    from?: string;
+    count?: number;
   };
   undone_at: string | null;
 }
@@ -56,6 +62,14 @@ const UNDOABLE: Record<string, string> = {
   add_book: "את הוספת הספר",
   edit_book: "את עריכת הספר",
   remove_book: "את הסרת הספר",
+  import_people: "את ייבוא האנשים",
+  add_person: "את ההוספה",
+  edit_person: "את העריכה",
+  remove_person: "את ההסרה",
+  add_group: "את הוספת הקבוצה",
+  rename_group: "את שינוי השם",
+  merge_groups: "את איחוד הקבוצות",
+  remove_group: "את הסרת הקבוצה",
 };
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const login = $<HTMLFormElement>("login");
@@ -68,7 +82,7 @@ function show(signedIn: boolean) {
   desk.hidden = !signedIn;
   $("signOut").hidden = !signedIn;
   if (signedIn) return;
-  $<HTMLDialogElement>("bookDialog").close();
+  for (const id of ["bookDialog", "personDialog"]) $<HTMLDialogElement>(id).close();
   login.querySelector("input")!.focus();
 }
 
@@ -88,7 +102,43 @@ async function call<T extends object>(name: string, args: Record<string, unknown
   return null;
 }
 
+const PEOPLE_ACTIONS = new Set([
+  "import_people",
+  "add_person",
+  "edit_person",
+  "remove_person",
+  "add_group",
+  "rename_group",
+  "merge_groups",
+  "remove_group",
+]);
+
+/** What was done to people and groups. */
+function describePeople(action: string, d: Entry["detail"]): string {
+  const person = `${e(d.name)} (${e(groupLabel(d.group ?? null))})`;
+  const group = `"${e(d.group)}"`;
+  switch (action) {
+    case "import_people":
+      return `ייבוא אנשים${d.added === undefined ? "" : `. נוספו: ${d.added.toLocaleString("he")}, עודכנו: ${(d.changed ?? 0).toLocaleString("he")}`}`;
+    case "add_person":
+      return `הוספת אדם: ${person}`;
+    case "edit_person":
+      return `עריכת אדם: ${person}`;
+    case "remove_person":
+      return `הסרת אדם: ${person}`;
+    case "add_group":
+      return `קבוצה חדשה: ${group}`;
+    case "rename_group":
+      return `שינוי שם קבוצה: "${e(d.from)}" ל-${group}`;
+    case "merge_groups":
+      return `איחוד הקבוצה "${e(d.from)}" עם ${group}`;
+    default:
+      return `הסרת הקבוצה ${group}${d.count ? `, אנשים: ${d.count}` : ""}`;
+  }
+}
+
 function describe(a: Entry): string {
+  if (PEOPLE_ACTIONS.has(a.action)) return describePeople(a.action, a.detail);
   const label = e(a.detail.label);
   const book = `${a.detail.code ? `<bdi dir="ltr">${e(a.detail.code)}</bdi> ` : ""}${e(a.detail.title)}`;
   switch (a.action) {
@@ -105,6 +155,7 @@ function describe(a: Entry): string {
     case "remove_book":
       return `הסרת ספר: ${book}${a.detail.bound ? `, עם ${a.detail.bound} כרוכים` : ""}`;
     case "undo":
+      if (PEOPLE_ACTIONS.has(a.detail.action ?? "")) return `ביטול: ${describePeople(a.detail.action!, a.detail)}`;
       if (a.detail.action === "add_book") return `ביטול הוספת ספר: ${book}`;
       if (a.detail.action === "edit_book") return `ביטול עריכת ספר: ${book}`;
       if (a.detail.action === "remove_book") return `ביטול הסרת ספר: ${book}`;
@@ -145,8 +196,8 @@ function showLock(open: boolean | undefined) {
   $("lockCard").hidden = open === undefined;
   libraryOpen = !!open;
   $("lockState").innerHTML = open
-    ? "<b>הספרייה פתוחה.</b> כל מי שנכנס לאתר יכול למפות מדפים בלי קוד, מכל מקום."
-    : "<b>הספרייה נעולה.</b> כדי למפות מדפים צריך להזין פעם אחת את קוד הספרייה. במחשבי הספרייה לא צריך.";
+    ? "<b>הספרייה פתוחה.</b> כל מי שנכנס לאתר יכול למפות מדפים בלי קוד, מכל מקום. רשימת השמות עדיין דורשת את הקוד, פעם אחת בכל מכשיר."
+    : "<b>הספרייה נעולה.</b> כדי למפות מדפים או לבחור שם צריך להזין פעם אחת את קוד הספרייה. במחשבי הספרייה לא צריך.";
   $("lockToggle").textContent = open ? "נעילת הספרייה" : "פתיחת הספרייה";
 }
 
@@ -159,7 +210,7 @@ $("lockToggle").addEventListener("click", async () => {
 });
 
 let lastId = 0;
-let sectionsShown = false;
+let loaded = false;
 async function refresh() {
   const [data, here] = await Promise.all([
     call<Overview>("librarian_overview"),
@@ -177,9 +228,10 @@ async function refresh() {
   $("moreLog").hidden = data.log.length < LOG_PAGE;
   showLock(data.open);
   showCatalogState(data.books);
-  if (!sectionsShown) {
-    sectionsShown = true;
+  if (!loaded) {
+    loaded = true;
     void loadSections();
+    void loadPeople();
   }
   if (!data.library_code_set) toast("קוד הספרייה עדיין לא הוגדר. אפשר להגדיר אותו כאן.");
 }
@@ -188,6 +240,7 @@ codeForm(login, "librarian", () => void refresh());
 initCatalog({ call, toast, refresh });
 initSections({ call, toast, refresh });
 initBooks({ call, toast, refresh });
+initPeople({ call, toast, refresh });
 
 $("signOut").addEventListener("click", async () => {
   const t = token("librarian");
@@ -225,7 +278,8 @@ desk.addEventListener("click", async (ev) => {
     b.disabled = true;
     if (await call("undo_action", { p_id: Number(undo) })) toast("הפעולה בוטלה");
     closePanels();
-    if (action !== "save_shelves") {
+    if (PEOPLE_ACTIONS.has(action!)) void loadPeople();
+    else if (action !== "save_shelves") {
       void reloadBooks();
       void loadSections();
     }

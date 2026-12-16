@@ -1,5 +1,5 @@
 // The catalog card on the librarian's page: import from Excel, export, and the report of rows that
-// need a look. The Excel libraries load only when they are used.
+// need a look.
 
 import {
   COLUMNS,
@@ -13,6 +13,7 @@ import {
 } from "../lib/books";
 import { escapeHtml as e } from "../lib/text";
 import { reloadBooks } from "./books";
+import { readExcel, saveExcel } from "./excel";
 import { loadSections } from "./sections";
 import { loadBooks } from "./store";
 
@@ -70,31 +71,15 @@ async function busy(button: HTMLElement, task: () => Promise<void>) {
   }
 }
 
-// ---- Excel files
+const saveBooks = (name: string, sheets: { sheet: string; books: LibraryBook[] }[]) =>
+  saveExcel(
+    name,
+    sheets.map((s) => ({ sheet: s.sheet, rows: toSheet(s.books), widths: COLUMNS.map(([, , , width]) => width) })),
+  );
 
-const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date());
-
-async function saveExcel(name: string, sheets: { sheet: string; books: LibraryBook[] }[]) {
-  const { default: write } = await import("write-excel-file/browser");
-  await write(
-    sheets.map(({ sheet, books: list }) => {
-      const [head, ...rows] = toSheet(list);
-      return {
-        sheet,
-        data: [head!.map((value) => ({ value: String(value), fontWeight: "bold" as const })), ...rows],
-        columns: COLUMNS.map(([, , , width]) => ({ width })),
-        stickyRowsCount: 1,
-        rightToLeft: true,
-      };
-    }),
-  ).toFile(`${name} ${today()}.xlsx`);
-}
-
-async function readExcel(file: File): Promise<Cell[][]> {
-  const { default: read } = await import("read-excel-file/browser");
-  const sheets = await read(file);
-  const found = sheets.find((s) => s.sheet === SHEET) ?? sheets[0];
-  return (found?.data ?? []) as Cell[][];
+async function readSheet(file: File): Promise<Cell[][]> {
+  const sheets = await readExcel(file);
+  return (sheets.find((s) => s.sheet === SHEET) ?? sheets[0])?.rows ?? [];
 }
 
 // ---- Report
@@ -137,7 +122,7 @@ function showReport(list: LibraryBook[]) {
   const save = document.getElementById("saveReport");
   save?.addEventListener("click", () =>
     busy(save, () =>
-      saveExcel(
+      saveBooks(
         "דוח חריגים",
         issues.map((i) => ({ sheet: i.title.slice(0, 31), books: i.books })),
       ),
@@ -156,7 +141,7 @@ async function previewImport(file: File) {
 
   let sheet: Cell[][];
   try {
-    sheet = await readExcel(file);
+    sheet = await readSheet(file);
   } catch (err) {
     console.warn(err);
     return stop("לא הצלחתי לקרוא את הקובץ. צריך קובץ אקסל בסיומת xlsx.");
@@ -239,7 +224,7 @@ export function initCatalog(host: Desk) {
   exporter.addEventListener("click", () =>
     busy(exporter, async () => {
       const list = await loadBooks(desk);
-      if (list) await saveExcel("קטלוג הספרייה", [{ sheet: SHEET, books: list }]);
+      if (list) await saveBooks("קטלוג הספרייה", [{ sheet: SHEET, books: list }]);
     }),
   );
   const report = $("showReport");

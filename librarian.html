@@ -43,6 +43,26 @@
           <button type="button" id="newBook" class="btn primary">ספר חדש</button>
         </section>
 
+        <section class="card" id="peopleCard">
+          <h2>אנשים</h2>
+          <p id="peopleState" class="muted"></p>
+          <form id="findPerson" role="search">
+            <label>חיפוש לפי שם<input type="search" id="personSearch" /></label>
+          </form>
+          <ul id="personResults" class="found" aria-live="polite"></ul>
+          <div class="actions">
+            <button type="button" id="newPerson" class="btn primary">אדם חדש</button>
+            <label class="btn file">ייבוא מאקסל<input type="file" id="peopleFile" accept=".xlsx" /></label>
+            <button type="button" id="exportPeople" class="btn">ייצוא לאקסל</button>
+          </div>
+          <div id="peoplePanel" class="panel" aria-live="polite" hidden></div>
+          <div id="peopleGroups" class="panel"></div>
+          <form id="newGroup" class="row">
+            <label>קבוצה חדשה<input maxlength="60" required /></label>
+            <button type="submit" class="btn">הוספה</button>
+          </form>
+        </section>
+
         <section class="card">
           <h2>קטלוג הספרים</h2>
           <p id="catalogState" class="muted"></p>
@@ -154,6 +174,31 @@
           <button type="submit" id="saveBook" class="btn primary">שמירה</button>
           <button type="button" id="closeBook" class="btn">סגירה</button>
           <button type="button" id="removeBook" class="btn danger">הסרה מהקטלוג</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="personDialog" class="book narrow" aria-labelledby="personHeading">
+      <form id="personForm" novalidate autocomplete="off">
+        <h2 id="personHeading"></h2>
+        <div class="pair">
+          <label>שם משפחה<input name="family" maxlength="100" /></label>
+          <label>שם פרטי<input name="first_name" maxlength="100" /></label>
+        </div>
+        <label>טלפון<input name="phone" dir="ltr" inputmode="tel" maxlength="100" /></label>
+        <div class="pair">
+          <label>
+            מחזור או קבוצה
+            <input name="group" maxlength="60" list="groupNames" placeholder="נ, צוות, בוגר…" />
+          </label>
+          <label>שיעור<input name="shiur" maxlength="40" /></label>
+        </div>
+        <datalist id="groupNames"></datalist>
+        <div class="actions foot">
+          <p id="personError" class="form-error" role="alert"></p>
+          <button type="submit" class="btn primary">שמירה</button>
+          <button type="button" id="closePerson" class="btn">סגירה</button>
+          <button type="button" id="removePerson" class="btn danger">הסרה מהרשימה</button>
         </div>
       </form>
     </dialog>

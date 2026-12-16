@@ -1,0 +1,340 @@
+// The people card: groups and their people, one person's form, and the list from Excel.
+
+import type { Cell } from "../lib/books";
+import {
+  byGroup,
+  findPeople,
+  fullName,
+  groupLabel,
+  listName,
+  matchPeople,
+  parsePeople,
+  PEOPLE_COLUMNS,
+  toPeopleSheet,
+  type Person,
+  type PersonRow,
+} from "../lib/people";
+import { escapeHtml as e } from "../lib/text";
+import type { Desk } from "./catalog";
+import { readExcel, saveExcel } from "./excel";
+
+const LISTED = 100;
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const n = (x: number) => x.toLocaleString("he");
+const count = (x: number) => (x === 1 ? "איש אחד" : `${n(x)} אנשים`);
+
+let desk: Desk;
+let people: Person[] = [];
+let groups: { id: number; name: string }[] = [];
+let stamp: string | null = null;
+let editing: Person | null = null;
+let before = "";
+let busy = false;
+
+/** Asks again and shows the answer. False when it failed: the reason was shown. */
+export async function loadPeople(): Promise<boolean> {
+  const res = await desk.call<{ stamp: string | null; groups: typeof groups; people: Person[] }>("librarian_people");
+  if (!res) return false;
+  ({ people, groups, stamp } = res);
+  show();
+  return true;
+}
+
+// ---- Showing
+
+const personHtml = (p: Person, withGroup = false) =>
+  `<li><button type="button" data-person="${p.id}"><span>${e(listName(p))}<small>${[
+    withGroup ? e(groupLabel(p.group)) : "",
+    p.shiur ? `שיעור ${e(p.shiur)}` : "",
+    p.phone ? `<bdi dir="ltr" class="phone">${e(p.phone)}</bdi>` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ")}</small></span></button></li>`;
+
+function show() {
+  $("peopleState").textContent = people.length
+    ? `${count(people.length)} ב-${n(groups.length)} קבוצות.`
+    : "עדיין אין כאן אנשים. אפשר לייבא רשימה מאקסל או להוסיף אחד אחד.";
+  $<HTMLButtonElement>("exportPeople").disabled = !people.length;
+  const open = new Set(
+    [...$("peopleGroups").querySelectorAll<HTMLDetailsElement>("details[open]")].map((d) => d.dataset.group),
+  );
+  const ids = new Map(groups.map((g) => [g.name, g.id]));
+  $("peopleGroups").innerHTML = byGroup(
+    people,
+    groups.map((g) => g.name),
+  )
+    .map(({ name, people: list }) => {
+      const id = name === null ? "" : String(ids.get(name));
+      return `<details data-group="${id}"${open.has(id) ? " open" : ""}>
+        <summary data-count="${n(list.length)}">${e(groupLabel(name))}</summary>
+        ${
+          name === null
+            ? ""
+            : `<form class="row group-form"><label>שם הקבוצה<input value="${e(name)}" maxlength="60" required /></label>
+          <button type="submit" class="btn">שמירה</button>
+          <button type="button" class="btn danger" data-remove-group>הסרת הקבוצה</button></form>`
+        }
+        <ul class="found">${list.map((p) => personHtml(p)).join("")}</ul></details>`;
+    })
+    .join("");
+  $("groupNames").innerHTML = groups.map((g) => `<option value="${e(g.name)}"></option>`).join("");
+  search();
+}
+
+function search() {
+  const query = $<HTMLInputElement>("personSearch").value;
+  const box = $("personResults");
+  if (!query.trim()) return (box.innerHTML = "");
+  const found = findPeople(people, query);
+  box.innerHTML =
+    found
+      .slice(0, 30)
+      .map((p) => personHtml(p, true))
+      .join("") || `<li class="muted">לא נמצא שם כזה.</li>`;
+}
+
+// ---- One person
+
+const FIELDS = PEOPLE_COLUMNS.map(([, field]) => field);
+const dialog = () => $<HTMLDialogElement>("personDialog");
+const form = () => $<HTMLFormElement>("personForm");
+const input = (field: string) => form().elements.namedItem(field) as HTMLInputElement;
+const snapshot = () => JSON.stringify(FIELDS.map((f) => input(f).value));
+const leave = () => !busy && (snapshot() === before || confirm("לצאת בלי לשמור את השינויים?"));
+
+async function openPerson(id: number | null) {
+  if (!(await loadPeople())) return;
+  editing = id === null ? null : (people.find((p) => p.id === id) ?? null);
+  if (id !== null && !editing) return desk.toast("האדם הזה כבר לא ברשימה.");
+  $("personHeading").textContent = editing ? "עריכת אדם" : "אדם חדש";
+  for (const field of FIELDS) input(field).value = editing?.[field] ?? "";
+  $("personError").textContent = "";
+  $("removePerson").hidden = !editing;
+  before = snapshot();
+  dialog().showModal();
+  input("family").focus();
+}
+
+async function savePerson(sameOk = false) {
+  const value = Object.fromEntries(FIELDS.map((f) => [f, input(f).value.replace(/\s+/g, " ").trim()]));
+  if (!value.family && !value.first_name) {
+    $("personError").textContent = "חסר שם.";
+    return input("family").focus();
+  }
+  if (busy) return;
+  busy = true;
+  const res = await desk.call<{ same?: boolean; unchanged?: boolean }>("save_person", {
+    p_id: editing?.id ?? null,
+    p_stamp: stamp,
+    p_person: value,
+    p_same_ok: sameOk,
+  });
+  busy = false;
+  if (!res) return;
+  if (res.same) {
+    if (confirm("כבר יש בקבוצה הזאת אדם בשם הזה. לשמור בכל זאת?")) await savePerson(true);
+    return;
+  }
+  dialog().close();
+  desk.toast(res.unchanged ? "לא היה שינוי" : "נשמר");
+  if (!res.unchanged) await changed();
+}
+
+async function changed() {
+  await Promise.all([loadPeople(), desk.refresh()]);
+}
+
+/** For the buttons that only ask and do. */
+async function run(question: string, name: string, args: Record<string, unknown>, done: string) {
+  if (busy || !confirm(question)) return;
+  busy = true;
+  const res = await desk.call(name, args);
+  busy = false;
+  if (res) {
+    dialog().close();
+    desk.toast(done);
+  }
+  await changed();
+}
+
+async function saveGroup(id: number | null, name: string): Promise<boolean> {
+  const args = { p_id: id, p_name: name.replace(/\s+/g, " ").trim() };
+  let res = await desk.call<{ exists?: boolean; unchanged?: boolean }>("save_group", args);
+  if (res?.exists) {
+    if (id === null) {
+      desk.toast("כבר יש קבוצה בשם הזה.");
+      return false;
+    }
+    const other = byGroup(people).find((g) => g.name === args.p_name)?.people.length ?? 0;
+    if (!confirm(`כבר יש קבוצה בשם "${args.p_name}" (${count(other)}). לאחד את שתי הקבוצות?`)) return false;
+    res = await desk.call("save_group", { ...args, p_merge: true });
+  }
+  if (!res) return false;
+  desk.toast(res.unchanged ? "לא היה שינוי" : "נשמר");
+  await changed();
+  return true;
+}
+
+// ---- Excel
+
+const line = (p: PersonRow | Person, extra = "") =>
+  `<li><span>${e(listName(p))}<small>${e(groupLabel(p.group))}${extra ? `<br>${extra}` : ""}</small></span></li>`;
+
+const listHtml = <T>(title: string, list: T[], item: (x: T) => string) =>
+  list.length
+    ? `<details><summary data-count="${n(list.length)}">${title}</summary><ul class="rows people-rows">${list
+        .slice(0, LISTED)
+        .map(item)
+        .join(
+          "",
+        )}${list.length > LISTED ? `<li><small>ועוד ${n(list.length - LISTED)}</small></li>` : ""}</ul></details>`
+    : "";
+
+/** "שיעור: א ← ב" */
+const differences = (from: Person, to: Person) =>
+  PEOPLE_COLUMNS.filter(([, f]) => (from[f] || null) !== (to[f] || null))
+    .map(([heading, f]) => `${e(heading)}: ${e(from[f] || "ריק")} ← ${e(to[f] || "ריק")}`)
+    .join(", ");
+
+async function previewImport(file: File) {
+  const panel = $("peoplePanel");
+  panel.hidden = false;
+  panel.innerHTML = `<p class="muted">קורא את הקובץ…</p>`;
+  const stop = (text: string) => (panel.innerHTML = `<p class="warn">${text}</p>`);
+  let sheets: { rows: Cell[][] }[];
+  try {
+    sheets = await readExcel(file);
+  } catch (err) {
+    console.warn(err);
+    return stop("לא הצלחתי לקרוא את הקובץ. צריך קובץ אקסל בסיומת xlsx.");
+  }
+  const parsed = sheets.map((s) => parsePeople(s.rows));
+  const sheet = parsed.find((s) => !s.missing.length) ?? parsed[0];
+  if (!sheet) return stop("הקובץ ריק.");
+  if (sheet.missing.length) return stop(`חסרות בקובץ העמודות: ${e(sheet.missing.join(", "))}.`);
+  if (!sheet.rows.length) return stop("אין בקובץ אנשים.");
+  if (!(await loadPeople())) return (panel.hidden = true);
+
+  const match = matchPeople(
+    people,
+    groups.map((g) => g.name),
+    sheet,
+  );
+  const { added, changed: edits, moved, same, absent } = match;
+  panel.innerHTML = `
+    <ul class="counts">
+      <li>חדשים: <b>${n(added.length)}</b></li>
+      <li>ישתנו: <b>${n(edits.length)}</b></li>
+      <li>ללא שינוי: <b>${n(same)}</b></li>
+    </ul>
+    ${sheet.repeated ? `<p class="muted">${sheet.repeated === 1 ? "יש בקובץ שורה כפולה אחת, והיא תיובא" : `יש בקובץ ${n(sheet.repeated)} שורות כפולות, וכל אחת תיובא`} רק פעם אחת.</p>` : ""}
+    ${
+      moved.length
+        ? `<fieldset class="moved"><legend>השם מוכר, אבל בקבוצה אחרת. סמנו את מי שהוא אותו אדם ועבר קבוצה. מי שלא יסומן יתווסף כאדם חדש.</legend>${moved
+            .map(
+              (
+                m,
+                i,
+              ) => `<label class="check"><input type="checkbox" data-moved="${i}"${m.samePhone ? " checked" : ""} />
+              <span>${e(listName(m.to))}<small>${e(groupLabel(m.from.group))} ← ${e(groupLabel(m.to.group))}${m.samePhone ? " · אותו טלפון" : ""}</small></span></label>`,
+            )
+            .join("")}</fieldset>`
+        : ""
+    }
+    ${listHtml("מי יתווסף", added, (p) => line(p))}
+    ${listHtml("מה ישתנה", edits, (c) => line(c.to, differences(c.from, c.to)))}
+    ${listHtml("אותו שם פעמיים באותה קבוצה, עם טלפון שונה. כדאי לבדוק", sheet.alike, (p) => line(p, p.phone ? `<bdi dir="ltr">${e(p.phone)}</bdi>` : "בלי טלפון"))}
+    ${listHtml("לא נמצאים בקובץ, ויישארו כמו שהם", absent, (p) => line(p))}
+    <div class="actions">
+      ${added.length + edits.length + moved.length ? `<button type="button" class="btn primary" id="runPeople">ייבוא ${n(added.length + edits.length + moved.length)} אנשים</button>` : "<p>הרשימה זהה. אין מה לייבא.</p>"}
+      <button type="button" class="btn" id="closePeople">סגירה</button>
+    </div>`;
+  $("closePeople").addEventListener("click", () => (panel.hidden = true));
+  panel.scrollIntoView({ block: "nearest" });
+  const seen = stamp;
+  const button = document.getElementById("runPeople") as HTMLButtonElement | null;
+  button?.addEventListener("click", async () => {
+    if (busy) return;
+    busy = button.disabled = true;
+    const isSame = (i: number) => panel.querySelector<HTMLInputElement>(`[data-moved="${i}"]`)!.checked;
+    const rows: (PersonRow & { id?: number })[] = [
+      ...added,
+      ...edits.map((c) => ({ ...c.to, phone: c.to.phone ?? null })),
+      ...moved.map((m, i) => (isSame(i) ? { ...m.to, phone: m.to.phone ?? null } : m.row)),
+    ];
+    const res = await desk.call<{ added: number; changed: number }>("import_people", {
+      p_stamp: seen,
+      p_rows: rows,
+      p_file: file.name,
+    });
+    busy = button.disabled = false;
+    if (!res) return;
+    panel.hidden = true;
+    desk.toast(`הייבוא הושלם. נוספו: ${n(res.added)}, עודכנו: ${n(res.changed)}`);
+    await changed();
+  });
+}
+
+export function initPeople(host: Desk) {
+  desk = host;
+  $("personSearch").addEventListener("input", search);
+  $("findPerson").addEventListener("submit", (ev) => ev.preventDefault());
+  $("newPerson").addEventListener("click", () => void openPerson(null));
+  $("newGroup").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const field = $("newGroup").querySelector("input")!;
+    if (await saveGroup(null, field.value)) field.value = "";
+  });
+  const file = $<HTMLInputElement>("peopleFile");
+  file.addEventListener("change", () => {
+    const chosen = file.files?.[0];
+    file.value = "";
+    if (chosen) void previewImport(chosen);
+  });
+  $("exportPeople").addEventListener("click", () => {
+    const sorted = byGroup(people).flatMap((g) => g.people);
+    saveExcel("רשימת אנשים", [
+      { sheet: "אנשים", rows: toPeopleSheet(sorted), widths: PEOPLE_COLUMNS.map(([, , width]) => width) },
+    ]).catch((err: unknown) => {
+      console.error(err);
+      desk.toast("הפעולה נכשלה. נסו שוב.");
+    });
+  });
+
+  $("peopleCard").addEventListener("click", (ev) => {
+    const target = ev.target as HTMLElement;
+    const person = target.closest<HTMLElement>("[data-person]");
+    if (person) return void openPerson(Number(person.dataset.person));
+    if (!target.closest("[data-remove-group]")) return;
+    const group = groups.find((g) => g.id === Number(target.closest("details")!.dataset.group))!;
+    const inside = people.filter((p) => p.group === group.name).length;
+    const also = inside ? ` ${count(inside)} יוסרו יחד איתה.` : "";
+    void run(
+      `להסיר את הקבוצה "${group.name}"?${also} אפשר לבטל ביומן הפעולות.`,
+      "remove_group",
+      { p_id: group.id, p_count: inside },
+      "הקבוצה הוסרה",
+    );
+  });
+  $("peopleGroups").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const f = ev.target as HTMLFormElement;
+    void saveGroup(Number(f.closest("details")!.dataset.group), f.querySelector("input")!.value);
+  });
+
+  form().addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    void savePerson();
+  });
+  form().addEventListener("input", () => ($("personError").textContent = ""));
+  $("closePerson").addEventListener("click", () => leave() && dialog().close());
+  $("removePerson").addEventListener("click", () => {
+    const who = editing!;
+    const ask = `להסיר את ${fullName(who)} מהרשימה? אפשר לבטל ביומן הפעולות.`;
+    void run(ask, "remove_person", { p_id: who.id }, "האדם הוסר");
+  });
+  dialog().addEventListener("cancel", (ev) => {
+    if (!leave()) ev.preventDefault();
+  });
+}
