@@ -43,6 +43,10 @@ Until the first import, the site keeps reading the older `books.json`, which the
 
 The librarian's page also finds, adds, edits and removes single books. `src/lib/numbers.ts` suggests the first free number of a sub-section or part and, when it is full, where it goes on. A number that is already taken is allowed after a warning. Books added on the site get ids above 1,000,000, so a later Excel file never lands on them. A work bound in another book always has that book's number. The database refuses to save over a change the librarian has not seen.
 
+### Moving a range of numbers
+
+`src/lib/moves.ts` works out the new numbers (keeping distances, closing gaps, or stepping over taken numbers) and the librarian's page shows every one of them, taken numbers and the effect on the map before anything changes. The database function `move_books()` receives exactly that plan, refuses it when a book changed since, moves bound works along, and records one action that can be undone. Shelf mapping is not changed.
+
 ## People
 
 People stand in groups: year groups ("נ", "מט", newest first) and any others. The librarian's page imports them from Excel (columns שם משפחה, שם פרטי, טלפון, מחזור, שיעור), where a person is known by name and group, and edits people and groups; everything can be undone. Names are sent only to a device that entered the library code, even while the library is open for mapping; phone numbers only to the librarian. Never put a real list in this repository.

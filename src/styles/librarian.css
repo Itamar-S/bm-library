@@ -704,3 +704,80 @@ main {
     grid-template-columns: 1fr;
   }
 }
+
+/* Moving a range */
+
+#moveForm {
+  display: grid;
+  gap: 14px;
+}
+
+.trio {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items: end;
+  gap: 10px;
+}
+
+.methods {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.methods legend {
+  padding: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.check input[type="radio"] {
+  accent-color: var(--gold);
+}
+
+.plain {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+
+.rows.moves li {
+  grid-template-columns: 142px 1fr;
+}
+
+.moves small {
+  display: block;
+}
+
+.moves small.warn {
+  color: var(--gold);
+}
+
+.map-effect {
+  margin-bottom: 12px;
+}
+
+.map-effect p {
+  font-size: 14px;
+}
+
+.shelf {
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .trio {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .trio label:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .rows.moves li {
+    grid-template-columns: 1fr;
+  }
+}

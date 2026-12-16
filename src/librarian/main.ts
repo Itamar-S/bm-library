@@ -4,6 +4,7 @@ import { codeForm, errorText, keepToken, token, whoIs } from "../lib/access";
 import { fieldNames, initBooks, reloadBooks } from "./books";
 import { closePanels, initCatalog, showCatalogState } from "./catalog";
 import { initLoans, loadLoans } from "./loans";
+import { initMove } from "./move";
 import { initPeople, loadPeople } from "./people";
 import { initSections, loadSections } from "./sections";
 import { hebrewDateTime } from "../lib/hebrew-date";
@@ -40,6 +41,8 @@ interface Entry {
     name?: string;
     group?: string | null;
     from?: string;
+    to?: string;
+    target?: string;
     count?: number;
     vols?: number[];
     days?: number | null;
@@ -66,6 +69,7 @@ const UNDOABLE: Record<string, string> = {
   add_book: "את הוספת הספר",
   edit_book: "את עריכת הספר",
   remove_book: "את הסרת הספר",
+  move_books: "את העברת המספרים",
   borrow: "את ההשאלה",
   return: "את ההחזרה",
   edit_loan: "את התיקון",
@@ -158,6 +162,10 @@ function describePeople(action: string, d: Entry["detail"]): string {
   }
 }
 
+/** "העברת 12 ספרים: 380.10-380.30 אל 381.05" */
+const describeMove = (d: Entry["detail"]) =>
+  `העברת ${d.count === 1 ? "ספר אחד" : `${(d.count ?? 0).toLocaleString("he")} ספרים`}: <bdi dir="ltr">${e(d.from)}-${e(d.to)}</bdi> אל <bdi dir="ltr">${e(d.target)}</bdi>`;
+
 function describe(a: Entry): string {
   if (PEOPLE_ACTIONS.has(a.action)) return describePeople(a.action, a.detail);
   if (LOAN_ACTIONS.has(a.action)) return describeLoan(a.action, a.detail);
@@ -178,7 +186,10 @@ function describe(a: Entry): string {
       return `הסרת ספר: ${book}${a.detail.bound ? `, עם ${a.detail.bound} כרוכים` : ""}`;
     case "loan_rules":
       return `כללי השאלה: ${a.detail.days ? `${a.detail.days} ימים` : "בלי הגבלת ימים"}, ${a.detail.max ? `עד ${a.detail.max} ספרים` : "בלי הגבלת כמות"}`;
+    case "move_books":
+      return describeMove(a.detail);
     case "undo":
+      if (a.detail.action === "move_books") return `ביטול: ${describeMove(a.detail)}`;
       if (LOAN_ACTIONS.has(a.detail.action ?? "")) return `ביטול: ${describeLoan(a.detail.action!, a.detail)}`;
       if (PEOPLE_ACTIONS.has(a.detail.action ?? "")) return `ביטול: ${describePeople(a.detail.action!, a.detail)}`;
       if (a.detail.action === "add_book") return `ביטול הוספת ספר: ${book}`;
@@ -268,6 +279,7 @@ initSections({ call, toast, refresh });
 initBooks({ call, toast, refresh });
 initPeople({ call, toast, refresh });
 initLoans({ call, toast, refresh });
+initMove({ call, toast, refresh }, reloadBooks);
 
 $("signOut").addEventListener("click", async () => {
   const t = token("librarian");

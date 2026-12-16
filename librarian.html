@@ -124,6 +124,34 @@
           <button type="button" id="newSub" class="btn">תת-מדור חדש</button>
         </section>
 
+        <section class="card" id="moveCard">
+          <h2>העברת טווח מספרים</h2>
+          <form id="moveForm" novalidate>
+            <div class="trio">
+              <label>ממספר<input name="from" dir="ltr" inputmode="decimal" maxlength="7" /></label>
+              <label>עד מספר<input name="to" dir="ltr" inputmode="decimal" maxlength="7" /></label>
+              <label>המספר החדש הראשון<input name="target" dir="ltr" inputmode="decimal" maxlength="7" /></label>
+            </div>
+            <fieldset class="methods">
+              <legend>איך למספר</legend>
+              <label class="check">
+                <input type="radio" name="method" value="keep" checked />
+                <span>לשמור על המרווחים<small>מספר שחסר היום יישאר חסר גם בטווח החדש</small></span>
+              </label>
+              <label class="check">
+                <input type="radio" name="method" value="close" />
+                <span>ברצף, בלי מרווחים<small>כל ספר מקבל את המספר הבא</small></span>
+              </label>
+              <label class="check">
+                <input type="radio" name="method" value="free" />
+                <span>ברצף, רק למספרים פנויים<small>מדלג על מספרים שכבר תפוסים</small></span>
+              </label>
+            </fieldset>
+            <button type="submit" class="btn">תצוגה מקדימה</button>
+          </form>
+          <div id="movePanel" class="panel" aria-live="polite" hidden></div>
+        </section>
+
         <section class="card">
           <h2>המחשב הזה</h2>
           <p id="kioskState" class="muted"></p>
