@@ -1659,14 +1659,19 @@ button.link {
   border-top: 1px solid var(--line);
 }
 
-@media (max-width: 420px) {
+/* The panel is narrow on phones and beside the map in a small window */
+.panel-head {
+  container-type: inline-size;
+}
+
+@container (max-width: 390px) {
   #signIn {
     max-width: 78px;
   }
 }
 
-@media (max-width: 365px) {
-  .panel-head .brand-mark {
+@container (max-width: 350px) {
+  .brand-mark {
     display: none;
   }
 }
