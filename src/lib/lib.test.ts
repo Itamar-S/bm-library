@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compressNumbers, normalizeText, padCode } from "./text";
 import { linkCatalog, shelfIndex } from "./catalog";
-import { searchGroups } from "./search";
+import { inRange, neighbors, numberQuery, searchGroups } from "./search";
 import { findLocations, latestByShelf, shelfCount, toRanges, validShelfRange, type Submission } from "./shelves";
 import type { RawBook } from "./types";
 
@@ -116,6 +116,49 @@ describe("pasted and numeric queries", () => {
   it("matches undotted codes and Hebrew typed on an English keyboard", () => {
     expect(searchGroups(groups, "10001")[0]?.group.id).toBe("a");
     expect(searchGroups(groups, "akuo")[0]?.group.id).toBe("b");
+  });
+});
+
+describe("numbers as addresses", () => {
+  const books = ["230.01", "230.02", "230.05", "230.50", "231.01", "500.01"];
+  const { groups } = linkCatalog([
+    ...books.map((code) => ({ id: code, code, title: "א" })),
+    { id: "x", code: "900.01", title: "תריג 613" },
+  ]);
+  it("tells a full number, a part of one, a range and words", () => {
+    expect(numberQuery("23002", "all")).toEqual({ code: "230.02", range: false, full: true });
+    expect(numberQuery("230.5", "all")).toEqual({ code: "230.5", range: false, full: false });
+    expect(numberQuery("230-231", "all")?.range).toBe(true);
+    expect([numberQuery("230 רשי", "all"), numberQuery("230", "title"), numberQuery(" ", "code")]).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
+  it("ranges include everything that starts with their end", () => {
+    const test = (range: string, code: string) => inRange(range)(code);
+    expect([
+      test("100-199", "199.99"),
+      test("100-199", "200.00"),
+      test("120", "120.50"),
+      test("120", "121.01"),
+    ]).toEqual([true, false, true, false]);
+    expect([
+      test("560.30-560.49", "560.30"),
+      test("560.30-560.49", "560.495"),
+      test("560.30-560.49", "560.50"),
+    ]).toEqual([true, true, false]);
+  });
+  it("finds what stands around a number, taken or not", () => {
+    const near = (code: string, n: number) => neighbors(groups, code, n).map((g) => g.code);
+    expect(near("230.02", 1)).toEqual(["230.01", "230.05"]);
+    expect(near("230.77", 2)).toEqual(["230.05", "230.50", "231.01", "500.01"]);
+    expect(near("100.01", 1)).toEqual(["230.01"]);
+    expect(near("999.99", 1)).toEqual(["900.01"]);
+  });
+  it("searches a short number as a word when no catalog number starts with it", () => {
+    expect(searchGroups(groups, "613").map((h) => h.group.id)).toEqual(["x"]);
+    expect(searchGroups(groups, "613", "code")).toEqual([]);
   });
 });
 

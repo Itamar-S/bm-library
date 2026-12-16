@@ -1,7 +1,7 @@
 // Promise wrapper around the catalog worker.
 
-import type { BookCard, BookDetail, SearchMode, Section } from "../lib/types";
-import type { WorkerRequest, WorkerResponse } from "./protocol";
+import type { BookDetail, Section } from "../lib/types";
+import type { SearchResult, WorkerRequest, WorkerResponse } from "./protocol";
 
 type Pending = (msg: WorkerResponse) => void;
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -41,9 +41,9 @@ export class CatalogClient {
     });
   }
 
-  async search(q: string, mode: SearchMode, offset: number, limit: number) {
-    const res = await this.ask({ type: "search", q, mode, offset, limit });
-    return res.type === "search" ? { total: res.total, items: res.items } : { total: 0, items: [] as BookCard[] };
+  async search(req: Omit<Extract<WorkerRequest, { type: "search" }>, "type" | "seq">): Promise<SearchResult> {
+    const res = await this.ask({ type: "search", ...req });
+    return res.type === "search" ? res : { total: 0, items: [], all: 0, counts: [], byNumber: false };
   }
 
   async book(id: string): Promise<BookDetail | null> {

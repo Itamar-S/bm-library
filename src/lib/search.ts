@@ -55,27 +55,60 @@ export interface SearchHit {
   matched: Set<Book>;
 }
 
+const RANGE = /^(\d{3}(?:\.\d+)?)\s*[-\u2013\u2014־]\s*(\d{3}(?:\.\d+)?)$/;
+
+export interface NumberQuery {
+  /** "230", "230.02" or, for a range, "230-235" */
+  code: string;
+  range: boolean;
+  /** names one place on the shelf: "230.02" */
+  full: boolean;
+}
+
+/** A catalog number is an address, not a word. Null when the query is not one. */
+export function numberQuery(rawQuery: string, mode: SearchMode): NumberQuery | null {
+  if (mode !== "code" && mode !== "all") return null;
+  const raw = stripFormatting(rawQuery).trim();
+  if (!raw) return null;
+  if (RANGE.test(raw)) return { code: raw, range: true, full: false };
+  const code = raw.replace(/^(\d{3})(\d{1,2})$/, "$1.$2");
+  if (mode === "all" && !/^\d{1,3}(?:\.\d*)?$/.test(code)) return null;
+  return { code, range: false, full: /^\d{3}\.\d{2,3}$/.test(code) };
+}
+
+/** Whether a number is inside "100-199", "560.30-560.49" or "120" (which takes in all of 120). */
+export function inRange(range: string): (code: string) => boolean {
+  const m = RANGE.exec(range);
+  if (!m) return (code) => code.startsWith(range);
+  // In thousandths, so decimals compare exactly. An end covers all that starts with it: -145 takes
+  // in 145.99, and -560.49 also 560.495
+  const thousandths = (x: string) => Math.round(Number(x) * 1000);
+  const start = thousandths(m[1]!);
+  const end = thousandths(m[2]!) + 10 ** (3 - Math.min(3, m[2]!.split(".")[1]?.length ?? 0));
+  return (code) => thousandths(code) >= start && thousandths(code) < end;
+}
+
+/** The volumes just before and after a number, in shelf order. */
+export function neighbors(groups: Book[], code: string, each = 3): Book[] {
+  const others = groups.filter((g) => g.code && !g.code.startsWith(code));
+  const sorted = others.toSorted((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : a.index - b.index));
+  const at = sorted.findIndex((g) => g.code > code);
+  const middle = at === -1 ? sorted.length : at;
+  return sorted.slice(Math.max(0, middle - each), middle + each);
+}
+
 /** A group matches if its host or any work bound in it matches; matched works are reported for marking. */
 export function searchGroups(groups: Book[], rawQuery: string, mode: SearchMode = "all"): SearchHit[] {
   const raw = stripFormatting(rawQuery).trim();
   if (!raw) return [];
-  if (mode === "code" || mode === "all") {
-    const range = /^(\d{3}(?:\.\d+)?)\s*[-\u2013\u2014־]\s*(\d{3}(?:\.\d+)?)$/.exec(raw);
-    const code = raw.replace(/^(\d{3})(\d{1,2})$/, "$1.$2");
-    if (range || mode === "code" || /^\d{1,3}(?:\.\d*)?$/.test(code)) {
-      // In thousandths, so decimals compare exactly. An end covers all that starts with it: -145 takes
-      // in 145.99, and -560.49 also 560.495
-      const thousandths = (x: string) => Math.round(Number(x) * 1000);
-      const start = thousandths(range?.[1] ?? "");
-      const end = thousandths(range?.[2] ?? "") + 10 ** (3 - Math.min(3, range?.[2]!.split(".")[1]?.length ?? 0));
-      const score = (b: Book) => {
-        if (!range) return codeScore(b.code, code);
-        const n = thousandths(b.code);
-        return n >= start && n < end ? 80 : 0;
-      };
-      // Bound works share their volume's number, so finding them all says nothing about any of them
-      return collectHits(groups, score).map((h) => ({ ...h, matched: new Set() }));
-    }
+  const number = numberQuery(raw, mode);
+  if (number) {
+    const inside = number.range ? inRange(number.code) : null;
+    const score = (b: Book) => (inside ? (inside(b.code) ? 80 : 0) : codeScore(b.code, number.code));
+    // Bound works share their volume's number, so finding them all says nothing about any of them
+    const hits = collectHits(groups, score).map((h) => ({ ...h, matched: new Set<Book>() }));
+    // "613" may be a title: without such numbers it is searched as a word
+    if (hits.length || mode === "code" || !/^\d{1,3}$/.test(number.code)) return hits;
   }
   const q = normalizeText(raw);
   if (!q) return [];

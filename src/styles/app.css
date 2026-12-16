@@ -1889,3 +1889,88 @@ button.link {
 .messages .is-new p {
   font-weight: 600;
 }
+
+/* Searching inside a section */
+
+.scope {
+  padding: 2px 4px 8px;
+}
+
+.scope button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 4px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--gold);
+  text-align: start;
+  background: var(--gold-soft);
+  border-radius: 999px;
+}
+
+.scope button:hover {
+  background: var(--raise-hover);
+}
+
+.scope svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.facets {
+  display: flex;
+  gap: 6px;
+  margin-inline: -4px;
+  padding: 0 4px 6px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.facets button {
+  flex: none;
+  min-height: 44px;
+  padding-inline: 13px;
+  font-size: 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+}
+
+.facets button:hover {
+  background: var(--raise-hover);
+}
+
+.facets small {
+  margin-inline-start: 4px;
+  color: var(--gold);
+}
+
+.wide-search {
+  min-height: 46px;
+  margin-top: 16px;
+  padding: 6px 18px;
+  font-weight: 600;
+  color: var(--gold-ink);
+  background: var(--gold);
+  border-radius: 12px;
+}
+
+.num-head {
+  padding: 0 8px 4px;
+  font-size: 14px;
+}
+
+.num-place {
+  margin: 0;
+  color: var(--muted);
+}
+
+.near-head {
+  margin: 18px 8px 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted);
+}

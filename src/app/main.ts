@@ -21,7 +21,11 @@ import {
   cardHtml,
   colName,
   detailHtml,
+  facetsHtml,
+  findRange,
   locHtml,
+  nearHtml,
+  numberHtml,
   placeHtml,
   placeText,
   rareHtml,
@@ -49,6 +53,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const input = $<HTMLInputElement>("q");
 const statusEl = $("status");
 const listView = $("listView");
+const scopeEl = $("scope");
 const listHead = $("listHead");
 const results = $("results");
 const sentinel = $("sentinel");
@@ -67,13 +72,20 @@ function readMode(url: URLSearchParams): SearchMode {
   return mode === "title" || mode === "author" || mode === "code" ? mode : "all";
 }
 
+/** Numbers on the shelves, what they are called, and the sections they were opened through. */
+interface Place {
+  range: string;
+  label: string;
+  steps: string[];
+}
+
 const state = {
   mode: readMode(params),
   sections: [] as Section[],
   /** keys of the open section and, inside it, sub-section */
   open: [] as string[],
-  /** what browsing or a shelf put in the search box, and what it is called */
-  browsed: null as { range: string; label: string; steps: string[] } | null,
+  /** what is listed whole, from browsing or from a shelf on the map */
+  listed: null as Place | null,
   total: 0,
   shown: 0,
   ready: false,
@@ -87,6 +99,9 @@ let shelfLoadFailed = false;
 let scene: LibraryScene | null = null;
 const shelvesFor = (col: string) => shelfCount(col, shelfConfig);
 
+/** The place in the address, until the sections that name it are loaded. */
+let pendingScope: string | null = params.get("in");
+
 // ------------------------------------------------------------------ catalog
 
 const catalog = new CatalogClient(
@@ -94,6 +109,11 @@ const catalog = new CatalogClient(
     state.sections = sections;
     const first = !state.ready;
     state.ready = true;
+    if (pendingScope !== null) {
+      const range = pendingScope;
+      pendingScope = null;
+      restoreScope(range);
+    }
     statusEl.textContent = `${total.toLocaleString()} ספרים בקטלוג`;
     document.body.classList.add("is-ready");
     if (first || fresh) void runSearch(false);
@@ -102,7 +122,7 @@ const catalog = new CatalogClient(
   },
   (sections) => {
     state.sections = sections;
-    if (state.ready && !input.value.trim()) void runSearch(false);
+    if (state.ready && !input.value.trim() && !state.listed) void runSearch(false);
   },
   (message, fatal) => {
     console.error("catalog:", message);
@@ -124,6 +144,65 @@ const catalog = new CatalogClient(
 
 let searchSeq = 0;
 
+/** Where typed words are searched: the listed sub-section or shelf, or else the open section. */
+function scope(): Place | null {
+  if (state.listed) return state.listed;
+  const open = sectionPath(state.sections, state.open).findLast((s) => s.range);
+  return open ? { range: open.range!, label: open.label, steps: [] } : null;
+}
+
+/** What is inside the scope, to count results in. */
+function partsOfScope(): Section[] {
+  if (state.listed) return [];
+  const open = sectionPath(state.sections, state.open).at(-1);
+  return (open ? open.children! : state.sections).filter((s) => s.range);
+}
+
+/** A section to browse, or one that only lists its books. */
+function enter(s: Section) {
+  if (s.children) state.open = [...state.open, s.key];
+  else {
+    const steps = sectionPath(state.sections, state.open).map((x) => x.label);
+    state.listed = { range: s.range!, label: s.label, steps };
+  }
+}
+
+/** The address holds only the range; its name and place come from the sections. */
+function restoreScope(range: string | null) {
+  state.open = [];
+  state.listed = null;
+  if (!range) return;
+  const found = findRange(state.sections, range);
+  if (found) {
+    state.open = found.keys;
+    enter(found.at);
+  } else if (/^\d{3}(\.\d+)?(-\d{3}(\.\d+)?)?$/.test(range))
+    state.listed = { range, label: `מספרים ${range}`, steps: [] };
+}
+
+function showScope(within: Place | null, text: boolean) {
+  input.placeholder = within && state.mode !== "code" ? `חיפוש בתוך ${within.label}…` : PLACEHOLDERS[state.mode];
+  scopeEl.hidden = !within || !text;
+  scopeEl.innerHTML = scopeEl.hidden
+    ? ""
+    : `<button type="button" aria-label="בתוך ${escapeHtml(within!.label)}. לחיצה מרחיבה לכל הספרייה">
+        <span>בתוך: ${escapeHtml(within!.label)}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>`;
+}
+
+const ask = (q: string, offset: number) => {
+  const first = offset === 0 && !!q;
+  return catalog.search({
+    q,
+    mode: state.mode,
+    scope: scope()?.range ?? null,
+    among: first ? partsOfScope().map((s) => s.range!) : [],
+    offset,
+    limit: PAGE,
+  });
+};
+
+const booksText = (n: number) => (n === 1 ? "ספר אחד" : `${n.toLocaleString()} ספרים`);
+
 async function runSearch(resetScroll = true) {
   const q = input.value.trim();
   syncUrl();
@@ -134,32 +213,63 @@ async function runSearch(resetScroll = true) {
   }
   const seq = ++searchSeq;
   state.total = state.shown = 0;
-  if (!q) {
+  const within = scope();
+  if (!q && !state.listed) {
+    showScope(within, false);
     listHead.textContent = state.open.length ? "" : "עיון לפי מדורים";
     results.innerHTML = sectionsHtml(state.sections, state.open);
     results.dataset.kind = "browse";
     if (resetScroll) listView.scrollTop = 0;
     return;
   }
-  const { total, items } = await catalog.search(q, state.mode, 0, PAGE);
+  const parts = partsOfScope();
+  const { total, items, all, counts, number, byNumber } = await ask(q, 0);
   if (seq !== searchSeq) return;
   state.total = total;
   state.shown = items.length;
   results.dataset.kind = "results";
-  listHead.textContent = total ? (total === 1 ? "נמצא ספר אחד" : `נמצאו ${total.toLocaleString()} ספרים`) : "";
-  const from = state.mode === "code" && state.browsed?.range === q ? state.browsed : null;
-  const crumbs = from ? crumbsHtml([...from.steps, from.label]) : "";
-  results.innerHTML = items.length
-    ? crumbs + items.map(cardHtml).join("")
-    : `${crumbs}<p class="empty">לא נמצאו ספרים עבור “${escapeHtml(q)}”.<br><span class="muted">נסו מילה אחרת או חיפוש לפי מחבר.</span></p>`;
+  showScope(within, !!q && !byNumber);
+  const cards = items.map(cardHtml).join("");
+  if (!q) {
+    listHead.textContent = total ? booksText(total) : "";
+    const { steps, label } = state.listed!;
+    results.innerHTML = crumbsHtml([...steps, label]) + (cards || `<p class="empty">אין כאן ספרים.</p>`);
+  } else if (number) {
+    listHead.textContent = total
+      ? `${total === 1 ? "נמצא" : "נמצאו"} ${booksText(total)}${within ? " בכל הספרייה" : ""}`
+      : "";
+    const none = total || number.full ? "" : emptyHtml(q);
+    results.innerHTML = numberHtml(number, total) + cards + none + nearHtml(number);
+  } else {
+    const outside = within && !byNumber ? all - total : 0;
+    listHead.textContent = total
+      ? `${total === 1 ? "נמצא" : "נמצאו"} ${booksText(total)}${outside ? `, ועוד ${outside.toLocaleString()} מחוץ למדור` : ""}`
+      : "";
+    results.innerHTML = total
+      ? (byNumber ? "" : facetsHtml(parts, counts)) + cards
+      : outside
+        ? `<p class="empty">לא נמצאו ספרים עבור “${escapeHtml(q)}” בתוך ${escapeHtml(within!.label)}.<br>
+            <button type="button" class="wide-search" data-everywhere>הצגת ${booksText(outside)} בשאר הספרייה</button></p>`
+        : emptyHtml(q);
+  }
   if (resetScroll) listView.scrollTop = 0;
 }
 
+const emptyHtml = (q: string) =>
+  `<p class="empty">לא נמצאו ספרים עבור “${escapeHtml(q)}”.<br><span class="muted">נסו מילה אחרת או חיפוש לפי מחבר.</span></p>`;
+
+/** The same words, in the whole library. */
+function searchEverywhere() {
+  state.open = [];
+  state.listed = null;
+  void runSearch();
+}
+
 async function loadMore() {
-  if (!state.ready || state.shown >= state.total || !input.value.trim()) return;
+  if (!state.ready || state.shown >= state.total) return;
   const seq = searchSeq;
   const offset = state.shown;
-  const { items } = await catalog.search(input.value.trim(), state.mode, offset, PAGE);
+  const { items } = await ask(input.value.trim(), offset);
   if (seq !== searchSeq || offset !== state.shown) return;
   results.insertAdjacentHTML("beforeend", items.map((b, i) => cardHtml(b, i)).join(""));
   state.shown += items.length;
@@ -175,7 +285,7 @@ function setMode(mode: SearchMode) {
   document.querySelectorAll<HTMLButtonElement>("#modes [data-mode]").forEach((b) => {
     b.setAttribute("aria-checked", String(b.dataset.mode === mode));
   });
-  input.placeholder = PLACEHOLDERS[mode];
+  showScope(scope(), !scopeEl.hidden);
   input.inputMode = mode === "code" ? "decimal" : "search";
 }
 
@@ -205,6 +315,7 @@ results.addEventListener("click", (ev) => {
   const depth = t.closest<HTMLElement>("[data-depth]");
   if (depth) {
     state.open = state.open.slice(0, Number(depth.dataset.depth));
+    state.listed = null;
     input.value = "";
     return void runSearch();
   }
@@ -216,16 +327,32 @@ results.addEventListener("click", (ev) => {
   const leaf = t.closest<HTMLElement>("[data-range]");
   if (leaf) {
     const steps = sectionPath(state.sections, state.open).map((s) => s.label);
-    listRange(leaf.dataset.range!, leaf.dataset.label!, steps);
+    return listRange({ range: leaf.dataset.range!, label: leaf.dataset.label!, steps });
   }
+  const facet = t.closest<HTMLElement>("[data-facet]");
+  if (facet) {
+    enter(partsOfScope()[Number(facet.dataset.facet)]!);
+    return void runSearch();
+  }
+  const query = t.closest<HTMLElement>("[data-query]");
+  if (query) {
+    input.value = query.dataset.query!;
+    return void runSearch();
+  }
+  if (t.closest("[data-everywhere]")) searchEverywhere();
 });
 
-/** Lists the books in a range of numbers, under the name it was opened by. */
-function listRange(range: string, label: string, steps: string[]) {
+scopeEl.addEventListener("click", (ev) => {
+  if (!(ev.target as HTMLElement).closest("button")) return;
+  searchEverywhere();
+  input.focus();
+});
+
+/** Lists every book in a place. The search box stays empty and free, and then searches inside it. */
+function listRange(place: Place) {
   if (state.detail) closeDetail(false);
-  state.browsed = { range, label, steps };
-  setMode("code");
-  input.value = range;
+  state.listed = place;
+  input.value = "";
   void runSearch();
 }
 
@@ -358,6 +485,8 @@ function urlFor(book?: string) {
   const q = input.value.trim();
   if (q) p.set("q", q);
   if (state.mode !== "all") p.set("mode", state.mode);
+  const range = pendingScope ?? scope()?.range;
+  if (range) p.set("in", range);
   if (book) p.set("book", book);
   const s = p.toString();
   return s ? `?${s}` : location.pathname;
@@ -374,8 +503,12 @@ window.addEventListener("popstate", () => {
   const q = url.get("q") || "";
   const mode = readMode(url);
   // The entry gone back to may hold an older search than the one in the box
-  const searched = q !== input.value.trim() || mode !== state.mode;
+  const range = url.get("in");
+  const moved = range !== (pendingScope ?? scope()?.range ?? null);
+  const searched = moved || q !== input.value.trim() || mode !== state.mode;
   if (searched) {
+    if (moved && state.ready) restoreScope(range);
+    else if (moved) pendingScope = range;
     input.value = q;
     setMode(mode);
   }
@@ -395,6 +528,9 @@ document.addEventListener("keydown", (ev) => {
     else if (state.detail) closeDetail();
     else if (input.value) {
       input.value = "";
+      void runSearch();
+    } else if (state.listed) {
+      state.listed = null;
       void runSearch();
     } else if (state.open.length) {
       state.open = state.open.slice(0, -1);
@@ -605,7 +741,11 @@ colTip.addEventListener("click", (ev) => {
   if (!r) return;
   colTip.hidden = true;
   state.open = [];
-  listRange(`${padCode(r.start_code)}-${padCode(r.end_code)}`, `${placeText(colTip.dataset.col!)}, מדף ${shelf}`, []);
+  listRange({
+    range: `${padCode(r.start_code)}-${padCode(r.end_code)}`,
+    label: `${placeText(colTip.dataset.col!)}, מדף ${shelf}`,
+    steps: [],
+  });
   sheet.half();
 });
 

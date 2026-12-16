@@ -3,11 +3,11 @@
 
 import { linkCatalog } from "../lib/catalog";
 import { syncBooks, syncSections } from "../lib/data";
-import { searchGroups, type SearchHit } from "../lib/search";
+import { inRange, neighbors, numberQuery, searchGroups, type NumberQuery, type SearchHit } from "../lib/search";
 import { browseSections, DEFAULT_SECTIONS, placeOf } from "../lib/sections";
 import { authorLine } from "../lib/text";
 import type { Book, BookCard, BookDetail } from "../lib/types";
-import type { WorkerRequest, WorkerResponse } from "./protocol";
+import type { SearchResult, WorkerRequest, WorkerResponse } from "./protocol";
 
 const post = (msg: WorkerResponse) => postMessage(msg);
 
@@ -52,6 +52,26 @@ function toDetail(b: Book): BookDetail {
   };
 }
 
+const everything = (): SearchHit[] =>
+  groups
+    .toSorted((a, b) => a.code.localeCompare(b.code) || a.index - b.index)
+    .map((group) => ({ group, score: 1, matched: new Set<Book>() }));
+
+/** What to say about a catalog number besides the books that have it. */
+function numberInfo(number: NumberQuery): SearchResult["number"] {
+  if (number.range || !/^\d{3}/.test(number.code)) return undefined;
+  const { code, full } = number;
+  const short = /^(\d{3})\.([1-9])$/.exec(code);
+  const maybe = short && `${short[1]}.0${short[2]}`;
+  return {
+    code,
+    full,
+    place: full ? placeOf(tree, code) : placeOf(tree, `${code.slice(0, 3)}.00`).slice(0, 2),
+    near: full ? neighbors(groups, code).map((g) => toCard(g)) : [],
+    maybe: maybe && groups.some((g) => g.code === maybe) ? maybe : undefined,
+  };
+}
+
 const browse = () =>
   browseSections(
     tree,
@@ -72,12 +92,26 @@ const synced = syncBooks((rows, fresh) => {
 onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
   if (data.type === "search") {
     const key = `${data.mode}\u0000${data.q}`;
-    if (key !== last.key) last = { key, hits: searchGroups(groups, data.q, data.mode) };
+    if (key !== last.key) last = { key, hits: data.q ? searchGroups(groups, data.q, data.mode) : everything() };
+    const query = numberQuery(data.q, data.mode);
+    // "613" with no such catalog number was searched as a word
+    const byNumber =
+      !!query &&
+      (data.mode === "code" || !/^\d{1,3}$/.test(query.code) || groups.some((g) => g.code.startsWith(query.code)));
+    const inside = data.scope && !byNumber ? inRange(data.scope) : null;
+    const hits = inside ? last.hits.filter((h) => inside(h.group.code)) : last.hits;
     post({
       type: "search",
       seq: data.seq,
-      total: last.hits.length,
-      items: last.hits.slice(data.offset, data.offset + data.limit).map((h) => toCard(h.group, h.matched)),
+      total: hits.length,
+      items: hits.slice(data.offset, data.offset + data.limit).map((h) => toCard(h.group, h.matched)),
+      all: last.hits.length,
+      counts: data.among.map((range) => {
+        const test = inRange(range);
+        return hits.reduce((n, h) => n + Number(test(h.group.code)), 0);
+      }),
+      byNumber,
+      number: byNumber ? numberInfo(query!) : undefined,
     });
   } else {
     // A shared link can point to a book added since the cached catalog.

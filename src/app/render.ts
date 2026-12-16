@@ -3,6 +3,7 @@
 import type { ShelfHit } from "../lib/shelves";
 import type { BookCard, BookDetail, Section } from "../lib/types";
 import { compressNumbers, escapeHtml as e } from "../lib/text";
+import type { SearchResult } from "./protocol";
 
 /** Numbers like "1-17" stay left-to-right inside Hebrew text. */
 const ltr = (s: string | number) => `<bdi dir="ltr">${e(s)}</bdi>`;
@@ -118,6 +119,55 @@ export function sectionPath(sections: Section[], keys: string[]): Section[] {
   }
   return path;
 }
+
+/** Where a range from the address bar is: the keys of what contains it, and itself. */
+export function findRange(
+  sections: Section[],
+  range: string,
+  keys: string[] = [],
+): { keys: string[]; at: Section } | null {
+  for (const s of sections) {
+    if (s.range === range) return { keys, at: s };
+    const inside = s.children && findRange(s.children, range, [...keys, s.key]);
+    if (inside) return inside;
+  }
+  return null;
+}
+
+/** Where the results are, the most first. Each narrows the search to its section. */
+export function facetsHtml(sections: Section[], counts: number[]): string {
+  const found = sections.map((s, i) => ({ s, i, count: counts[i] ?? 0 })).filter((f) => f.count);
+  if (found.length < 2) return "";
+  return `<div class="facets" role="group" aria-label="צמצום למדור">${found
+    .toSorted((a, b) => b.count - a.count)
+    .map(
+      ({ s, i, count }) =>
+        `<button type="button" data-facet="${i}">${e(s.label)} <small>${ltr(count.toLocaleString())}</small></button>`,
+    )
+    .join("")}</div>`;
+}
+
+const placeLine = (place: string[]) => place.map(e).join(" › ");
+
+/** Above the books whose number starts with what was typed. */
+export function numberHtml(n: NonNullable<SearchResult["number"]>, total: number): string {
+  const maybe = n.maybe
+    ? `<button type="button" class="link" data-query="${e(n.maybe)}">התכוונתם ל-${ltr(n.maybe)}?</button>`
+    : "";
+  if (n.full && !total) {
+    const where =
+      n.place.length > 1
+        ? `המספר שייך ל: ${placeLine(n.place)}.`
+        : `המספר ${ltr(n.code.slice(0, 3))} לא שייך לשום תת-מדור.`;
+    return `<p class="empty">אין ספר במספר ${ltr(n.code)}.<br><span class="muted">${where}</span></p>`;
+  }
+  const place = n.place.length > 1 ? `<p class="num-place">${placeLine(n.place)}</p>` : "";
+  return place || maybe ? `<div class="num-head">${place}${maybe}</div>` : "";
+}
+
+/** The books around a number. */
+export const nearHtml = (n: NonNullable<SearchResult["number"]>): string =>
+  n.near.length ? `<h2 class="near-head">המספרים הסמוכים</h2>${n.near.map(cardHtml).join("")}` : "";
 
 /** Empty search: the library's sections, or what is inside the open one. */
 export function sectionsHtml(sections: Section[], keys: string[]): string {
