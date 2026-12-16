@@ -8,6 +8,7 @@ export type WorkerRequest =
 
 export type WorkerResponse =
   | { type: "ready"; total: number; sections: Section[]; fresh: boolean }
+  | { type: "sections"; sections: Section[] }
   | { type: "error"; message: string }
   | { type: "search"; seq: number; total: number; items: BookCard[] }
   | { type: "book"; seq: number; book: BookDetail | null };

@@ -40,6 +40,17 @@
           <div id="reportPanel" class="panel" hidden></div>
         </section>
 
+        <section class="card" id="sectionsCard">
+          <h2>מדורים</h2>
+          <label>מדור<select id="sectionPick"></select></label>
+          <form id="sectionName" class="row">
+            <label>שם המדור<input maxlength="100" required /></label>
+            <button type="submit" class="btn">שמירה</button>
+          </form>
+          <ul id="subList" class="subs"></ul>
+          <button type="button" id="newSub" class="btn">תת-מדור חדש</button>
+        </section>
+
         <section class="card">
           <h2>המחשב הזה</h2>
           <p id="kioskState" class="muted"></p>

@@ -2,7 +2,6 @@
 
 import type { ShelfHit } from "../lib/shelves";
 import type { BookCard, BookDetail, Section } from "../lib/types";
-import { SECTION_NAMES } from "../lib/sections";
 import { compressNumbers, escapeHtml as e } from "../lib/text";
 
 /** Numbers like "1-17" stay left-to-right inside Hebrew text. */
@@ -51,24 +50,53 @@ export function cardHtml(b: BookCard, i: number): string {
   </button>`;
 }
 
-const range = (key: string) => (key.length === 3 ? `${key}-${Number(key) + 99}` : `${key}0-${key}9`);
-
-function sectionRow(s: Section, i: number, attr: string): string {
-  return `<button type="button" class="sec" ${attr}="${e(s.key)}" style="--i:${Math.min(i, 12)}">
+function sectionRow(s: Section, i: number, nested: boolean): string {
+  const attr = s.children ? `data-go="${e(s.key)}"` : `data-range="${e(s.range)}" data-label="${e(s.label)}"`;
+  // A divided sub-section says what else is in it; its first part usually shares its name
+  const inside = nested && s.range && s.children ? s.children.slice(1).map((c) => c.label) : [];
+  return `<button type="button" class="sec" ${attr} style="--i:${Math.min(i, 12)}">
     <span class="sec-name">${e(s.label)}</span>
-    <span class="sec-meta"><span>${ltr(s.count.toLocaleString())} ספרים</span><span aria-hidden="true">·</span><span>מיון ${ltr(range(s.key))}</span></span>
+    <span class="sec-meta"><span>${ltr(s.count.toLocaleString())} ספרים</span>${
+      s.range ? `<span aria-hidden="true">·</span><span>מיון ${ltr(s.range)}</span>` : ""
+    }</span>
+    ${inside.length ? `<span class="sec-inside">כולל גם: ${e(inside.join(" · "))}</span>` : ""}
     <svg class="sec-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
   </button>`;
 }
 
-/** Empty search: the library's sections, then the sub-sections of the open one. */
-export function sectionsHtml(sections: Section[], open: string | null): string {
-  const top = open ? sections.find((s) => s.key === open) : null;
-  if (top) {
-    return `<div class="crumbs"><button type="button" class="link" data-top="">כל המדורים</button><span aria-hidden="true">/</span><span>${e(top.label)}</span></div>
-      <div class="sec-list">${(top.children || []).map((s, i) => sectionRow(s, i, "data-code")).join("")}</div>`;
+/** The way back: each step is how deep to go. */
+export function crumbsHtml(steps: string[]): string {
+  const all = ["כל המדורים", ...steps];
+  return `<div class="crumbs">${all
+    .map((name, i) =>
+      i < all.length - 1
+        ? `<button type="button" class="link" data-depth="${i}">${e(name)}</button><span aria-hidden="true">/</span>`
+        : `<span>${e(name)}</span>`,
+    )
+    .join("")}</div>`;
+}
+
+/** The sections along a path of keys. Stops where a key is gone, after the librarian changed things. */
+export function sectionPath(sections: Section[], keys: string[]): Section[] {
+  const path: Section[] = [];
+  let list: Section[] | undefined = sections;
+  for (const key of keys) {
+    const next: Section | undefined = list?.find((s) => s.key === key && s.children);
+    if (!next) break;
+    path.push(next);
+    list = next.children;
   }
-  return `<div class="sec-list">${sections.map((s, i) => sectionRow(s, i, "data-top")).join("")}</div>`;
+  return path;
+}
+
+/** Empty search: the library's sections, or what is inside the open one. */
+export function sectionsHtml(sections: Section[], keys: string[]): string {
+  const path = sectionPath(sections, keys);
+  const open = path.at(-1);
+  if (!open) return `<div class="sec-list">${sections.map((s, i) => sectionRow(s, i, false)).join("")}</div>`;
+  // A divided sub-section can also be listed whole
+  const whole = path.length > 1 && open.range ? [{ ...open, label: "כל הספרים בתת-המדור", children: undefined }] : [];
+  return `${crumbsHtml(path.map((s) => s.label))}<div class="sec-list">${[...whole, ...open.children!].map((s, i) => sectionRow(s, i, true)).join("")}</div>`;
 }
 
 export function skeletonHtml(n = 6): string {
@@ -134,11 +162,13 @@ export function locHtml(
   hits: ShelfHit[],
   missingVols: number[],
   shelvesFor: (col: string) => number,
-  code: string,
+  place: string[],
 ): string {
   if (!hits.length) return `<p class="muted">המיקום של ספר זה עדיין לא מופה.</p>`;
-  const name = SECTION_NAMES[String(Math.floor(parseInt(code, 10) / 100) * 100)];
-  const section = name ? `<p class="loc-section">במדור <b>${e(name)}</b></p>` : "";
+  const [name, ...inner] = place;
+  const section = name
+    ? `<p class="loc-section">במדור <b>${e(name)}</b>${inner.map((x) => ` · ${e(x)}`).join("")}</p>`
+    : "";
   const cards = hits
     .map((h, i) => {
       const n = Math.max(shelvesFor(h.col), h.shelf);

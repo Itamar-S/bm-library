@@ -13,6 +13,7 @@ export class CatalogClient {
 
   constructor(
     onReady: (total: number, sections: Section[], fresh: boolean) => void,
+    onSections: (sections: Section[]) => void,
     onError: (message: string, fatal?: boolean) => void,
   ) {
     this.worker.onerror = (event) => {
@@ -23,6 +24,7 @@ export class CatalogClient {
     };
     this.worker.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
       if (data.type === "ready") onReady(data.total, data.sections, data.fresh);
+      else if (data.type === "sections") onSections(data.sections);
       else if (data.type === "error") onError(data.message);
       else {
         this.pending.get(data.seq)?.(data);

@@ -12,8 +12,9 @@ import {
   type LibraryBook,
 } from "../lib/books";
 import { escapeHtml as e } from "../lib/text";
+import { loadSections } from "./sections";
 
-interface Desk {
+export interface Desk {
   call<T extends object>(name: string, args?: Record<string, unknown>): Promise<T | null>;
   toast(text: string): void;
   refresh(): Promise<void>;
@@ -221,6 +222,7 @@ async function runImport(list: LibraryBook[], fileName: string, button: HTMLElem
   });
   if (!done) return;
   forgetBooks();
+  void loadSections();
   await desk.refresh();
   desk.toast(`הייבוא הושלם. נוספו: ${n(done.added)}, עודכנו: ${n(done.changed)}`);
 }

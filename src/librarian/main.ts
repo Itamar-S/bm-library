@@ -2,6 +2,7 @@
 
 import { codeForm, errorText, keepToken, token, whoIs } from "../lib/access";
 import { forgetBooks, initCatalog, showCatalogState } from "./catalog";
+import { initSections, loadSections } from "./sections";
 import { hebrewDateTime } from "../lib/hebrew-date";
 import { rpc } from "../lib/rest";
 import "../lib/test-banner";
@@ -27,6 +28,7 @@ interface Entry {
     file?: string;
     added?: number;
     changed?: number;
+    note?: string;
   };
   undone_at: string | null;
 }
@@ -39,6 +41,8 @@ interface Overview {
 }
 
 const LOG_PAGE = 50;
+/** Actions that can be undone, and what the question calls them. */
+const UNDOABLE: Record<string, string> = { save_shelves: "המיפוי", import_books: "הייבוא", save_sections: "השינוי" };
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const login = $<HTMLFormElement>("login");
 const desk = $("desk");
@@ -75,7 +79,10 @@ function describe(a: Entry): string {
       return `מיפוי עמודה ${column(a.detail.column)}`;
     case "import_books":
       return `ייבוא קטלוג. נוספו: ${(a.detail.added ?? 0).toLocaleString("he")}, עודכנו: ${(a.detail.changed ?? 0).toLocaleString("he")}`;
+    case "save_sections":
+      return `מדורים: ${e(a.detail.note)}`;
     case "undo":
+      if (a.detail.action === "save_sections") return `ביטול שינוי במדורים: ${e(a.detail.note)}`;
       if (a.detail.action === "import_books") return "ביטול ייבוא קטלוג";
       return `ביטול מיפוי בעמודה ${column(a.detail.column)}`;
     case "change_code":
@@ -93,7 +100,7 @@ function entryHtml(a: Entry): string {
   const who = a.role === "librarian" ? "ספרן" : e(a.device);
   const undo = a.undone_at
     ? `<span class="muted">בוטל</span>`
-    : a.action === "save_shelves" || a.action === "import_books"
+    : UNDOABLE[a.action]
       ? `<button type="button" class="btn small" data-undo="${a.id}" data-action="${e(a.action)}">ביטול</button>`
       : "";
   return `<li${a.undone_at ? ` class="is-undone"` : ""}><span><b>${describe(a)}</b><small>${who} · ${when(a.at)}</small></span>${undo}</li>`;
@@ -104,6 +111,7 @@ const deviceHtml = (d: Device) =>
     <button type="button" class="btn small" data-remove="${e(d.id)}" data-name="${e(d.label)}">ניתוק</button></li>`;
 
 let lastId = 0;
+let sectionsShown = false;
 async function refresh() {
   const [data, here] = await Promise.all([
     call<Overview>("librarian_overview"),
@@ -120,11 +128,16 @@ async function refresh() {
   lastId = data.log.at(-1)?.id ?? 0;
   $("moreLog").hidden = data.log.length < LOG_PAGE;
   showCatalogState(data.books);
+  if (!sectionsShown) {
+    sectionsShown = true;
+    void loadSections();
+  }
   if (!data.library_code_set) toast("קוד הספרייה עדיין לא הוגדר. אפשר להגדיר אותו כאן.");
 }
 
 codeForm(login, "librarian", () => void refresh());
 initCatalog({ call, toast, refresh });
+initSections({ call, toast, refresh });
 
 $("signOut").addEventListener("click", async () => {
   const t = token("librarian");
@@ -158,11 +171,11 @@ desk.addEventListener("click", async (ev) => {
   const b = (ev.target as HTMLElement).closest<HTMLButtonElement>("button");
   if (!b) return;
   const { undo, remove, name, action } = b.dataset;
-  const what = action === "import_books" ? "הייבוא" : "המיפוי";
-  if (undo && confirm(`לבטל את ${what} הזה ולחזור למצב שלפניו?`)) {
+  if (undo && confirm(`לבטל את ${UNDOABLE[action!]} הזה ולחזור למצב שלפניו?`)) {
     b.disabled = true;
     if (await call("undo_action", { p_id: Number(undo) })) toast("הפעולה בוטלה");
     forgetBooks();
+    if (action !== "save_shelves") void loadSections();
     await refresh();
   } else if (remove && confirm(`לנתק את "${name}"? כדי לחזור יהיה צריך להזין את הקוד.`)) {
     if (await call("remove_device", { p_id: remove })) toast("המכשיר נותק");

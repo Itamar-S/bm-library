@@ -63,12 +63,15 @@ export function searchGroups(groups: Book[], rawQuery: string, mode: SearchMode 
     const range = /^(\d{3}(?:\.\d+)?)\s*[-\u2013\u2014־]\s*(\d{3}(?:\.\d+)?)$/.exec(raw);
     const code = raw.replace(/^(\d{3})(\d{1,2})$/, "$1.$2");
     if (range || mode === "code" || /^\d{1,3}(?:\.\d*)?$/.test(code)) {
-      const start = Number(range?.[1]);
-      const end = Number(range?.[2]);
+      // In thousandths, so decimals compare exactly. An end covers all that starts with it: -145 takes
+      // in 145.99, and -560.49 also 560.495
+      const thousandths = (x: string) => Math.round(Number(x) * 1000);
+      const start = thousandths(range?.[1] ?? "");
+      const end = thousandths(range?.[2] ?? "") + 10 ** (3 - Math.min(3, range?.[2]!.split(".")[1]?.length ?? 0));
       const score = (b: Book) => {
         if (!range) return codeScore(b.code, code);
-        const n = Number(b.code);
-        return n >= start && (range[2]!.includes(".") ? n <= end : n < end + 1) ? 80 : 0;
+        const n = thousandths(b.code);
+        return n >= start && n < end ? 80 : 0;
       };
       return collectHits(groups, score);
     }

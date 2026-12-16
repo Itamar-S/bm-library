@@ -5,6 +5,7 @@
 
 import type { RawBook } from "./types";
 import type { ShelfConfig, Submission } from "./shelves";
+import type { SectionTree } from "./sections";
 import { cacheGet, cacheSet } from "./cache";
 import { BOOKS_URL } from "../config";
 import { countRows, fetchAll, fetchJson, rpc } from "./rest";
@@ -108,6 +109,24 @@ async function syncFile(onRows: OnBooks, cached: Cached<RawBook> | undefined): P
 
 export function syncShelves(onRows: (rows: Submission[], fresh: boolean) => void) {
   return syncTable<Submission>("shelf_submissions", SHELF_FIELDS, "created_at.asc,id.asc", "created_at", onRows);
+}
+
+export interface SectionVersion {
+  version: number;
+  tree: SectionTree;
+}
+
+/** The librarian's section tree: from the cache right away, then again if it changed. */
+export async function syncSections(onTree: (now: SectionVersion) => void): Promise<void> {
+  const cached = await cacheGet<SectionVersion>("sections");
+  if (cached) onTree(cached);
+  const now = await rpc<{ version: number; tree: SectionTree | null } | null>("sections", {
+    p_known: cached?.version ?? null,
+  });
+  if (!now?.tree) return;
+  const fresh = { version: now.version, tree: now.tree };
+  onTree(fresh);
+  void cacheSet("sections", fresh);
 }
 
 export async function loadShelfConfig(): Promise<ShelfConfig> {

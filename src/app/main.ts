@@ -27,6 +27,8 @@ import {
   rareHtml,
   sectionsHtml,
   skeletonHtml,
+  crumbsHtml,
+  sectionPath,
 } from "./render";
 import { initSheet } from "./sheet";
 import "../lib/test-banner";
@@ -64,7 +66,10 @@ function readMode(url: URLSearchParams): SearchMode {
 const state = {
   mode: readMode(params),
   sections: [] as Section[],
-  openTop: null as string | null,
+  /** keys of the open section and, inside it, sub-section */
+  open: [] as string[],
+  /** what browsing or a shelf put in the search box, and what it is called */
+  browsed: null as { range: string; label: string; steps: string[] } | null,
   total: 0,
   shown: 0,
   ready: false,
@@ -90,6 +95,10 @@ const catalog = new CatalogClient(
     if (first || fresh) void runSearch(false);
     if (first && pendingBook) void openBook(pendingBook, false);
     else if (fresh && state.detail && !pendingBook) void openBook(state.detail.id, false);
+  },
+  (sections) => {
+    state.sections = sections;
+    if (state.ready && !input.value.trim()) void runSearch(false);
   },
   (message, fatal) => {
     console.error("catalog:", message);
@@ -122,8 +131,8 @@ async function runSearch(resetScroll = true) {
   const seq = ++searchSeq;
   state.total = state.shown = 0;
   if (!q) {
-    listHead.textContent = state.openTop ? "" : "עיון לפי מדורים";
-    results.innerHTML = sectionsHtml(state.sections, state.openTop);
+    listHead.textContent = state.open.length ? "" : "עיון לפי מדורים";
+    results.innerHTML = sectionsHtml(state.sections, state.open);
     results.dataset.kind = "browse";
     if (resetScroll) listView.scrollTop = 0;
     return;
@@ -134,9 +143,11 @@ async function runSearch(resetScroll = true) {
   state.shown = items.length;
   results.dataset.kind = "results";
   listHead.textContent = total ? (total === 1 ? "נמצא ספר אחד" : `נמצאו ${total.toLocaleString()} ספרים`) : "";
+  const from = state.mode === "code" && state.browsed?.range === q ? state.browsed : null;
+  const crumbs = from ? crumbsHtml([...from.steps, from.label]) : "";
   results.innerHTML = items.length
-    ? items.map(cardHtml).join("")
-    : `<p class="empty">לא נמצאו ספרים עבור “${escapeHtml(q)}”.<br><span class="muted">נסו מילה אחרת או חיפוש לפי מחבר.</span></p>`;
+    ? crumbs + items.map(cardHtml).join("")
+    : `${crumbs}<p class="empty">לא נמצאו ספרים עבור “${escapeHtml(q)}”.<br><span class="muted">נסו מילה אחרת או חיפוש לפי מחבר.</span></p>`;
   if (resetScroll) listView.scrollTop = 0;
 }
 
@@ -186,18 +197,32 @@ results.addEventListener("click", (ev) => {
   const t = ev.target as HTMLElement;
   const card = t.closest<HTMLElement>(".card[data-id]");
   if (card) return void openBook(card.dataset.id!);
-  const top = t.closest<HTMLElement>("[data-top]");
-  if (top) {
-    state.openTop = top.dataset.top || null;
+  const depth = t.closest<HTMLElement>("[data-depth]");
+  if (depth) {
+    state.open = state.open.slice(0, Number(depth.dataset.depth));
+    input.value = "";
     return void runSearch();
   }
-  const sub = t.closest<HTMLElement>("[data-code]");
-  if (sub) {
-    setMode("code");
-    input.value = sub.dataset.code!;
-    void runSearch();
+  const top = t.closest<HTMLElement>("[data-go]");
+  if (top) {
+    state.open = [...state.open, top.dataset.go!];
+    return void runSearch();
+  }
+  const leaf = t.closest<HTMLElement>("[data-range]");
+  if (leaf) {
+    const steps = sectionPath(state.sections, state.open).map((s) => s.label);
+    listRange(leaf.dataset.range!, leaf.dataset.label!, steps);
   }
 });
+
+/** Lists the books in a range of numbers, under the name it was opened by. */
+function listRange(range: string, label: string, steps: string[]) {
+  if (state.detail) closeDetail(false);
+  state.browsed = { range, label, steps };
+  setMode("code");
+  input.value = range;
+  void runSearch();
+}
 
 // ------------------------------------------------------------------ book page
 
@@ -273,7 +298,7 @@ function renderLocation(fly: boolean) {
   if (!ranges) return;
   const { hits, missingVols } = findLocations(ranges, b.shelfCode, b.shelfVols);
   currentHits = hits;
-  body.innerHTML = locHtml(hits, missingVols, shelvesFor, b.shelfCode);
+  body.innerHTML = locHtml(hits, missingVols, shelvesFor, b.place);
   if (fly) focusHits(hits);
 }
 
@@ -364,8 +389,8 @@ document.addEventListener("keydown", (ev) => {
     else if (input.value) {
       input.value = "";
       void runSearch();
-    } else if (state.openTop) {
-      state.openTop = null;
+    } else if (state.open.length) {
+      state.open = state.open.slice(0, -1);
       void runSearch();
     } else if (scene?.mode === "explore") scene.overview();
   } else if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && mapHasKeys()) {
@@ -546,13 +571,14 @@ function showColumnTip(col: { id: string } | null, at: { x: number; y: number })
     const text = !r
       ? `<span class="muted">לא מופה</span>`
       : r.status === "indexed"
-        ? `<bdi dir="ltr">${escapeHtml(padCode(r.start_code))} - ${escapeHtml(padCode(r.end_code))}</bdi>`
+        ? `<button type="button" class="link" data-shelf="${i + 1}" title="הספרים במדף"><bdi dir="ltr">${escapeHtml(padCode(r.start_code))} - ${escapeHtml(padCode(r.end_code))}</bdi></button>`
         : `<span class="muted">${r.status === "empty" ? "ריק" : "לא מקוטלג"}</span>`;
     return `<li><span>מדף ${i + 1}</span>${text}</li>`;
   }).join("");
   colTip.innerHTML = `<div class="col-tip-head"><strong>עמודה <bdi dir="ltr">${escapeHtml(colName(col.id))}</bdi></strong>
     <button type="button" class="icon-btn" data-close aria-label="סגירה"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button></div>
     <ul>${rows}</ul>`;
+  colTip.dataset.col = col.id;
   colTip.hidden = false;
   // Keep the list and its close button between the mode row and the movement controls.
   const bounds = nav.getBoundingClientRect();
@@ -565,7 +591,15 @@ function showColumnTip(col: { id: string } | null, at: { x: number; y: number })
 }
 
 colTip.addEventListener("click", (ev) => {
-  if ((ev.target as Element).closest("[data-close]")) colTip.hidden = true;
+  const t = ev.target as Element;
+  if (t.closest("[data-close]")) colTip.hidden = true;
+  const shelf = t.closest<HTMLElement>("[data-shelf]")?.dataset.shelf;
+  const r = shelf && latest.get(`${colTip.dataset.col}|${shelf}`);
+  if (!r) return;
+  colTip.hidden = true;
+  state.open = [];
+  listRange(`${padCode(r.start_code)}-${padCode(r.end_code)}`, `${placeText(colTip.dataset.col!)}, מדף ${shelf}`, []);
+  sheet.half();
 });
 
 async function startScene() {

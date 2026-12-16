@@ -38,3 +38,7 @@ Work happens on the `dev` branch. The *Deploy* workflow also publishes it under 
 The catalog lives in the database table `books`. The librarian's page imports an Excel file (it shows what would change first), exports the whole catalog, and lists rows that need a look; an import can be undone from the action log. Visitors read it through the database function `catalog()`, which sends a returning visitor only what changed.
 
 Until the first import, the site keeps reading the older `books.json`, which the *Catalog* workflow builds from `data/tblbooks2026.xlsx`.
+
+## Sections
+
+A section is the first digit of a book's number. Sub-sections hold one three-digit number or several in a row, and may be divided into parts. The librarian's page edits them (names, numbers, merging, splitting); every change is a new version in `app.section_trees` and can be undone. `src/lib/sections-default.json` is the library's original list, used until the database answers.

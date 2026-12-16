@@ -252,3 +252,105 @@ main {
 .panel .actions {
   margin-top: 12px;
 }
+
+.card select {
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--text);
+  background: #101216;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+
+#sectionName {
+  margin-top: 14px;
+}
+
+.subs {
+  margin: 16px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.subs > li {
+  border-top: 1px solid var(--line);
+}
+
+.subs summary,
+.loose {
+  display: grid;
+  grid-template-columns: 74px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding-block: 6px;
+}
+
+.subs summary {
+  cursor: pointer;
+}
+
+.subs bdi {
+  color: var(--gold);
+}
+
+.subs small {
+  color: var(--muted);
+}
+
+.subs summary small:not(:last-child) {
+  display: block;
+}
+
+.loose {
+  grid-template-columns: 74px 1fr;
+}
+
+.loose .actions {
+  grid-column: 2;
+  margin: 0;
+}
+
+.sub-form {
+  display: grid;
+  gap: 12px;
+  padding: 4px 0 18px;
+}
+
+.sub-form .numbers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.sub-form fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.sub-form legend {
+  padding: 0;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.part {
+  display: grid;
+  grid-template-columns: 96px 1fr auto;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.form-error {
+  color: var(--danger);
+  font-size: 14px;
+}
+
+.form-error:empty {
+  display: none;
+}

@@ -59,12 +59,17 @@ export interface BookDetail extends BookCard {
   host?: { id: string; title: string; code: string; vols?: number };
   /** where to look on the shelves: the host volume for a bound work */
   shelfCode: string;
+  /** section, sub-section and part names */
+  place: string[];
   shelfVols: number;
 }
 
+/** A section, sub-section or part, as browsed. */
 export interface Section {
   key: string;
   label: string;
   count: number;
+  /** what to search for to list its books; none for a mere grouping */
+  range?: string;
   children?: Section[];
 }

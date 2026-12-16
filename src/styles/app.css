@@ -1493,3 +1493,21 @@ button.link {
 .brand :is(h1, p) {
   white-space: nowrap;
 }
+
+.crumbs {
+  flex-wrap: wrap;
+}
+
+.sec:has(.sec-inside) {
+  grid-template-areas: "name go" "meta go" "inside go";
+}
+
+.sec-inside {
+  grid-area: inside;
+  font-size: 13px;
+  color: var(--faint);
+}
+
+.col-tip .link {
+  font: inherit;
+}
