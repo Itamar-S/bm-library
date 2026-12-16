@@ -323,7 +323,12 @@ async function remove() {
   const also = works ? ` יחד איתו ${works === 1 ? "יוסר החיבור שכרוך" : `יוסרו ${works} החיבורים שכרוכים`} בו.` : "";
   if (saving || !confirm(`להסיר את "${name(b)}" מהקטלוג?${also} אפשר לבטל את ההסרה ביומן הפעולות.`)) return;
   saving = true;
-  const res = await desk.call("remove_book", { p_id: b.id, p_stamp: booksStamp() });
+  const args = { p_id: b.id, p_stamp: booksStamp() };
+  let res = await desk.call<{ loans?: number }>("remove_book", args);
+  if (res?.loans)
+    res = confirm("הספר הזה עדיין מושאל. להסיר אותו בכל זאת? ההשאלה תישאר פתוחה ברשימת ההשאלות.")
+      ? await desk.call("remove_book", { ...args, p_loans_ok: true })
+      : null;
   saving = false;
   if (!res) return;
   dialog().close();

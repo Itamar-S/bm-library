@@ -3,7 +3,9 @@
 // forgotten after a few idle minutes, so the next person does not act under it.
 
 import { STORE } from "../config";
-import { codeForm, keepToken, token, whoIs, type Role } from "../lib/access";
+import { codeForm, errorText, keepToken, token, whoIs, type Role } from "../lib/access";
+import { hebrewDate } from "../lib/hebrew-date";
+import { isLate } from "../lib/loans";
 import { byGroup, findPeople, fullName, groupLabel, listName, type Person } from "../lib/people";
 import { rpc } from "../lib/rest";
 import { escapeHtml as e } from "../lib/text";
@@ -24,6 +26,8 @@ let visitor: Visitor | null = null;
 let button: HTMLButtonElement;
 let people: Person[] = [];
 let kiosk = false;
+let chosen = false; // a name was picked since the window opened
+let openBook: (id: string) => void = () => {};
 
 const expired = (v: Visitor) => v.kiosk && Date.now() - v.seen > IDLE;
 
@@ -37,6 +41,9 @@ function keep(next: Visitor | null) {
   }
   showButton();
 }
+
+/** Tells the open book that the name changed. */
+const announce = () => dispatchEvent(new Event("visitor"));
 
 function recall() {
   try {
@@ -93,6 +100,7 @@ async function toLibrarian() {
 }
 
 async function chooseName() {
+  chosen = false;
   page("התחברות", `<p class="muted">טוען את השמות…</p><div class="sign-in-foot">${CLOSE}</div>`);
   let res: { error?: string; kiosk: boolean; people: Person[] };
   try {
@@ -155,11 +163,70 @@ function showNames(query: string) {
       .join("");
 }
 
+interface MyLoan {
+  id: number;
+  book_id: number;
+  vol: number | null;
+  borrowed_at: string;
+  due_at: string | null;
+  returned_at: string | null;
+  code: string | null;
+  title: string | null;
+}
+interface MyLoans {
+  error?: string;
+  max: number | null;
+  open: MyLoan[];
+  returned: MyLoan[];
+}
+
+const date = (iso: string) => e(hebrewDate(new Date(iso)));
+
+/** What is out under this name, and what came back. */
+async function showLoans(message = "") {
+  const who = visitor!;
+  const foot = `<div class="sign-in-foot"><button type="button" class="btn" data-go="me">חזרה</button>${CLOSE}</div>`;
+  if (!message) page("הספרים שלי", `<p class="muted">טוען…</p>${foot}`);
+  const res = await rpc<MyLoans>("my_loans", { p_token: token(), p_person: who.id }).catch(() => null);
+  if (!dialog.open || visitor?.id !== who.id) return;
+  if (!res) return page("הספרים שלי", `<p>אין חיבור כרגע. בדקו את הרשת ונסו שוב.</p>${foot}`);
+  if (res.error) {
+    if (res.error === "no_person") keep(null);
+    return void chooseName(); // asks for the code again when it was changed
+  }
+  const row = (l: MyLoan) => `<li><button type="button" class="my-book" data-loan-book="${l.book_id}">
+      <span>${e(l.title ?? "ללא שם")}${l.vol ? `, כרך ${l.vol}` : ""}</span>
+      <small><bdi dir="ltr">${e(l.code)}</bdi> · ${
+        l.returned_at
+          ? `${date(l.borrowed_at)} עד ${date(l.returned_at)}`
+          : `מאז ${date(l.borrowed_at)}${l.due_at ? ` · <span${isLate(l.due_at) ? ` class="late"` : ""}>${isLate(l.due_at) ? "באיחור, היה להחזיר עד" : "להחזיר עד"} ${date(l.due_at)}</span>` : ""}`
+      }</small></button>
+      ${l.returned_at ? "" : `<button type="button" class="loan-back" data-return="${l.id}">החזרה</button>`}</li>`;
+  const over = res.max && res.open.length > res.max ? ` הכמות המרבית היא ${res.max}.` : "";
+  page(
+    "הספרים שלי",
+    `<div class="names my-books">
+      ${message ? `<p role="status"><b>${message}</b></p>` : ""}
+      <p class="muted">${res.open.length ? `מושאלים עכשיו: ${res.open.length}.${over}` : "אין אצלך ספרים מושאלים."}</p>
+      <ul>${res.open.map(row).join("")}</ul>
+      ${res.returned.length ? `<details><summary>ספרים שהוחזרו<small>${res.returned.length}</small></summary><ul>${res.returned.map(row).join("")}</ul></details>` : ""}
+    </div>${foot}`,
+  );
+}
+
+async function giveBack(id: number, button: HTMLButtonElement) {
+  button.disabled = true;
+  const res = await rpc<{ error?: string }>("return_loans", { p_token: token(), p_ids: `{${id}}` }).catch(() => null);
+  announce();
+  await showLoans(!res ? "אין חיבור כרגע. נסו שוב." : res.error ? errorText(res.error) : "הספר הוחזר. תודה.");
+}
+
 function showVisitor() {
   page(
     `שלום, ${e(visitor!.name)}`,
     `${visitor!.kiosk ? `<p class="muted">במחשב הזה השם נמחק אחרי 3 דקות בלי שימוש.</p>` : ""}
-    <button type="button" class="btn primary" data-go="names">החלפת שם</button>
+    <button type="button" class="btn primary" data-go="loans">הספרים שלי</button>
+    <button type="button" class="btn" data-go="names">החלפת שם</button>
     <button type="button" class="btn" data-go="out">יציאה</button>
     <div class="sign-in-foot">${LIBRARIAN}${CLOSE}</div>`,
   );
@@ -172,25 +239,72 @@ function open() {
   else void chooseName();
 }
 
+export const currentVisitor = () => {
+  if (visitor && expired(visitor)) keep(null);
+  return visitor;
+};
+
+export function forgetVisitor() {
+  keep(null);
+}
+
+export function openMyLoans() {
+  if (!currentVisitor()) return;
+  if (!dialog.open) dialog.showModal();
+  void showLoans();
+}
+
+/** Opens the window for choosing a name. Null when it was closed without one. */
+export function askWho(): Promise<Visitor | null> {
+  const before = visitor;
+  keep(null);
+  if (!dialog.open) dialog.showModal();
+  void chooseName();
+  return new Promise((resolve) =>
+    dialog.addEventListener(
+      "close",
+      () => {
+        if (!visitor && before && !expired(before)) keep(before);
+        resolve(chosen ? visitor : null);
+      },
+      { once: true },
+    ),
+  );
+}
+
 dialog.addEventListener("click", (ev) => {
-  const target = (ev.target as HTMLElement).closest<HTMLElement>("[data-go], [data-name]");
+  const target = (ev.target as HTMLElement).closest<HTMLElement>(
+    "[data-go], [data-name], [data-return], [data-loan-book]",
+  );
   if (!target) return;
+  const { return: back, loanBook } = target.dataset;
+  if (back) return void giveBack(Number(back), target as HTMLButtonElement);
+  if (loanBook) {
+    dialog.close();
+    return openBook(loanBook);
+  }
   const person = people.find((p) => p.id === Number(target.dataset.name));
   if (person) {
     keep({ id: person.id, name: fullName(person), kiosk, seen: Date.now() });
-    return dialog.close();
+    chosen = true;
+    dialog.close();
+    return announce();
   }
   const go = target.dataset.go;
   if (go === "names") void chooseName();
+  else if (go === "loans") void showLoans();
+  else if (go === "me") showVisitor();
   else if (go === "librarian") void toLibrarian();
   else {
     if (go === "out") keep(null);
     dialog.close();
+    if (go === "out") announce();
   }
 });
 
-export function initSignIn(target: HTMLButtonElement) {
+export function initSignIn(target: HTMLButtonElement, showBook: (id: string) => void) {
   button = target;
+  openBook = showBook;
   document.body.append(dialog);
   recall();
   button.addEventListener("click", open);

@@ -149,7 +149,13 @@ async function changed() {
 async function run(question: string, name: string, args: Record<string, unknown>, done: string) {
   if (busy || !confirm(question)) return;
   busy = true;
-  const res = await desk.call(name, args);
+  let res = await desk.call<{ loans?: number }>(name, args);
+  if (res?.loans) {
+    const still = res.loans === 1 ? "עדיין רשום כאן ספר מושאל אחד" : `עדיין רשומים כאן ${n(res.loans)} ספרים מושאלים`;
+    res = confirm(`${still}. להסיר בכל זאת? ההשאלות יישארו פתוחות ברשימת ההשאלות.`)
+      ? await desk.call(name, { ...args, p_loans_ok: true })
+      : null;
+  }
   busy = false;
   if (res) {
     dialog().close();

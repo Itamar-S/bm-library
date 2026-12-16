@@ -32,6 +32,7 @@ import {
   toggleBound,
 } from "./render";
 import { initSheet } from "./sheet";
+import { initLoans, showLoanSection } from "./loans";
 import { initSignIn } from "./sign-in";
 import "../lib/test-banner";
 
@@ -258,6 +259,7 @@ async function openBook(id: string, push = true) {
   if (push) history.pushState({ book: id, inApp: true }, "", urlFor(id));
   else history.replaceState({ ...history.state, book: id }, "", urlFor(id));
   document.title = `${book.title} · קטלוג הספרייה`;
+  void showLoanSection(book);
   if (!refreshing) sheet.half();
   renderLocation(true);
 }
@@ -415,7 +417,7 @@ function toast(text: string) {
   toastTimer = window.setTimeout(() => {
     toastEl.classList.add("out");
     toastTimer = window.setTimeout(() => (toastEl.hidden = true), 250);
-  }, 2200);
+  }, 3200);
 }
 
 // ------------------------------------------------------------------ map controls
@@ -655,7 +657,8 @@ syncShelves((rows) => {
 
 // ------------------------------------------------------------------ boot
 
-initSignIn($<HTMLButtonElement>("signIn"));
+initSignIn($<HTMLButtonElement>("signIn"), (id) => void openBook(id));
+initLoans(detailView, () => state.detail, toast);
 input.value = params.get("q") || "";
 setMode(state.mode);
 void runSearch();

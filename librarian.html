@@ -34,6 +34,44 @@
           <button type="button" id="lockToggle" class="btn"></button>
         </section>
 
+        <section class="card" id="loansCard">
+          <h2>השאלות</h2>
+          <p id="loanState" class="muted">טוען…</p>
+          <form id="loanFilter" class="filters" role="search">
+            <label class="wide">חיפוש לפי אדם, ספר או מספר קטלוגי<input type="search" name="text" /></label>
+            <label>
+              מצב
+              <select name="status">
+                <option value="open">מושאלים עכשיו</option>
+                <option value="late">באיחור</option>
+                <option value="returned">הוחזרו</option>
+                <option value="all">הכול</option>
+              </select>
+            </label>
+            <label>קבוצה<select name="group"></select></label>
+            <label>מדור<select name="section"></select></label>
+            <label>הושאלו מחודש<select name="from"></select></label>
+            <label>עד חודש<select name="to"></select></label>
+            <button type="button" id="clearLoanFilter" class="btn">ניקוי הסינון</button>
+          </form>
+          <p id="loanCount" class="muted" role="status"></p>
+          <ul id="loanList" class="loans"></ul>
+          <div class="actions">
+            <button type="button" id="moreLoans" class="btn" hidden>הצגת עוד</button>
+            <button type="button" id="reloadLoans" class="btn">רענון</button>
+            <button type="button" id="exportLoans" class="btn">ייצוא לאקסל</button>
+          </div>
+          <form id="loanRules" class="panel">
+            <p>כללי ההשאלה. שדה ריק הוא בלי הגבלה. שינוי הימים חל על השאלות חדשות בלבד.</p>
+            <div class="row">
+              <label>ימי השאלה<input id="loanDays" inputmode="numeric" dir="ltr" maxlength="4" /></label>
+              <label>כמות מרבית לאדם<input id="loanMax" inputmode="numeric" dir="ltr" maxlength="4" /></label>
+              <button type="submit" class="btn">שמירה</button>
+            </div>
+            <p class="muted">מי שעובר את הכמות מקבל הודעה, אבל ההשאלה לא נחסמת.</p>
+          </form>
+        </section>
+
         <section class="card">
           <h2>ספרים</h2>
           <form id="findBook" role="search">
@@ -199,6 +237,30 @@
           <button type="submit" class="btn primary">שמירה</button>
           <button type="button" id="closePerson" class="btn">סגירה</button>
           <button type="button" id="removePerson" class="btn danger">הסרה מהרשימה</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="loanDialog" class="book narrow" aria-labelledby="loanHeading">
+      <form id="loanForm" novalidate autocomplete="off">
+        <h2 id="loanHeading">תיקון השאלה</h2>
+        <p id="loanBook"></p>
+        <label>מושאל אצל<select name="person"></select></label>
+        <label id="loanVolField">כרך<input name="vol" dir="ltr" inputmode="numeric" maxlength="4" /></label>
+        <fieldset id="loanDueField">
+          <legend id="loanDue" aria-live="polite"></legend>
+          <div class="actions">
+            <button type="button" class="btn small" data-days="7">עוד 7 ימים</button>
+            <button type="button" class="btn small" data-days="14">עוד 14</button>
+            <button type="button" class="btn small" data-days="30">עוד 30</button>
+            <button type="button" class="btn small" data-days="none">בלי תאריך</button>
+          </div>
+        </fieldset>
+        <div class="actions foot">
+          <p id="loanError" class="form-error" role="alert"></p>
+          <button type="submit" class="btn primary">שמירה</button>
+          <button type="button" id="closeLoan" class="btn">סגירה</button>
+          <button type="button" id="removeLoan" class="btn danger">נרשם בטעות</button>
         </div>
       </form>
     </dialog>

@@ -643,3 +643,64 @@ main {
   display: block;
   color: var(--muted);
 }
+
+/* Loans */
+
+.filters {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: end;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.filters .wide {
+  grid-column: 1 / -1;
+}
+
+.loans {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.loans li {
+  display: grid;
+  grid-template-columns: 170px 1fr auto;
+  align-items: center;
+  gap: 6px 14px;
+  min-height: 60px;
+  padding-block: 8px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.loans small {
+  display: block;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.loan-what > bdi,
+#loanBook bdi {
+  color: var(--gold);
+}
+
+.loan-do {
+  display: flex;
+  gap: 6px;
+}
+
+.late {
+  color: var(--danger);
+}
+
+@media (max-width: 600px) {
+  .filters {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .loans li {
+    grid-template-columns: 1fr;
+  }
+}

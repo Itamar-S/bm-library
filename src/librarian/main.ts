@@ -3,13 +3,14 @@
 import { codeForm, errorText, keepToken, token, whoIs } from "../lib/access";
 import { fieldNames, initBooks, reloadBooks } from "./books";
 import { closePanels, initCatalog, showCatalogState } from "./catalog";
+import { initLoans, loadLoans } from "./loans";
 import { initPeople, loadPeople } from "./people";
 import { initSections, loadSections } from "./sections";
 import { hebrewDateTime } from "../lib/hebrew-date";
 import { rpc } from "../lib/rest";
 import "../lib/test-banner";
 import { groupLabel } from "../lib/people";
-import { escapeHtml as e } from "../lib/text";
+import { compressNumbers, escapeHtml as e } from "../lib/text";
 
 interface Device {
   id: string;
@@ -40,6 +41,9 @@ interface Entry {
     group?: string | null;
     from?: string;
     count?: number;
+    vols?: number[];
+    days?: number | null;
+    max?: number | null;
   };
   undone_at: string | null;
 }
@@ -62,6 +66,10 @@ const UNDOABLE: Record<string, string> = {
   add_book: "את הוספת הספר",
   edit_book: "את עריכת הספר",
   remove_book: "את הסרת הספר",
+  borrow: "את ההשאלה",
+  return: "את ההחזרה",
+  edit_loan: "את התיקון",
+  remove_loan: "את המחיקה",
   import_people: "את ייבוא האנשים",
   add_person: "את ההוספה",
   edit_person: "את העריכה",
@@ -82,7 +90,7 @@ function show(signedIn: boolean) {
   desk.hidden = !signedIn;
   $("signOut").hidden = !signedIn;
   if (signedIn) return;
-  for (const id of ["bookDialog", "personDialog"]) $<HTMLDialogElement>(id).close();
+  for (const id of ["bookDialog", "personDialog", "loanDialog"]) $<HTMLDialogElement>(id).close();
   login.querySelector("input")!.focus();
 }
 
@@ -113,6 +121,19 @@ const PEOPLE_ACTIONS = new Set([
   "remove_group",
 ]);
 
+const LOAN_ACTIONS = new Set(["borrow", "return", "edit_loan", "remove_loan"]);
+
+/** "השאלה: דן לוי, 120.05 משנה תורה, כרך 3" */
+function describeLoan(action: string, d: Entry["detail"]): string {
+  const vols = d.vols?.length ? `, ${d.vols.length === 1 ? "כרך" : "כרכים"} ${e(compressNumbers(d.vols))}` : "";
+  const what = `${e(d.name)}, ${d.code ? `<bdi dir="ltr">${e(d.code)}</bdi> ` : ""}${e(d.title)}${vols}`;
+  const from = d.from ? ` (היה אצל ${e(d.from)})` : "";
+  if (action === "borrow") return `השאלה: ${what}${from}`;
+  if (action === "return") return `החזרה: ${what}`;
+  if (action === "edit_loan") return `תיקון השאלה: ${what}${from}`;
+  return `מחיקת השאלה שנרשמה בטעות: ${what}`;
+}
+
 /** What was done to people and groups. */
 function describePeople(action: string, d: Entry["detail"]): string {
   const person = `${e(d.name)} (${e(groupLabel(d.group ?? null))})`;
@@ -139,6 +160,7 @@ function describePeople(action: string, d: Entry["detail"]): string {
 
 function describe(a: Entry): string {
   if (PEOPLE_ACTIONS.has(a.action)) return describePeople(a.action, a.detail);
+  if (LOAN_ACTIONS.has(a.action)) return describeLoan(a.action, a.detail);
   const label = e(a.detail.label);
   const book = `${a.detail.code ? `<bdi dir="ltr">${e(a.detail.code)}</bdi> ` : ""}${e(a.detail.title)}`;
   switch (a.action) {
@@ -154,7 +176,10 @@ function describe(a: Entry): string {
       return `עריכת ספר: ${book}. השתנו: ${e(fieldNames(a.detail.fields ?? []))}`;
     case "remove_book":
       return `הסרת ספר: ${book}${a.detail.bound ? `, עם ${a.detail.bound} כרוכים` : ""}`;
+    case "loan_rules":
+      return `כללי השאלה: ${a.detail.days ? `${a.detail.days} ימים` : "בלי הגבלת ימים"}, ${a.detail.max ? `עד ${a.detail.max} ספרים` : "בלי הגבלת כמות"}`;
     case "undo":
+      if (LOAN_ACTIONS.has(a.detail.action ?? "")) return `ביטול: ${describeLoan(a.detail.action!, a.detail)}`;
       if (PEOPLE_ACTIONS.has(a.detail.action ?? "")) return `ביטול: ${describePeople(a.detail.action!, a.detail)}`;
       if (a.detail.action === "add_book") return `ביטול הוספת ספר: ${book}`;
       if (a.detail.action === "edit_book") return `ביטול עריכת ספר: ${book}`;
@@ -232,6 +257,7 @@ async function refresh() {
     loaded = true;
     void loadSections();
     void loadPeople();
+    void loadLoans();
   }
   if (!data.library_code_set) toast("קוד הספרייה עדיין לא הוגדר. אפשר להגדיר אותו כאן.");
 }
@@ -241,6 +267,7 @@ initCatalog({ call, toast, refresh });
 initSections({ call, toast, refresh });
 initBooks({ call, toast, refresh });
 initPeople({ call, toast, refresh });
+initLoans({ call, toast, refresh });
 
 $("signOut").addEventListener("click", async () => {
   const t = token("librarian");
@@ -278,8 +305,9 @@ desk.addEventListener("click", async (ev) => {
     b.disabled = true;
     if (await call("undo_action", { p_id: Number(undo) })) toast("הפעולה בוטלה");
     closePanels();
+    void loadLoans();
     if (PEOPLE_ACTIONS.has(action!)) void loadPeople();
-    else if (action !== "save_shelves") {
+    else if (action !== "save_shelves" && !LOAN_ACTIONS.has(action!)) {
       void reloadBooks();
       void loadSections();
     }

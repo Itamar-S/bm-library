@@ -72,14 +72,38 @@ export function gematria(n: number): string {
   return out.length > 1 ? `${out.slice(0, -1)}״${out.slice(-1)}` : `${out}׳`;
 }
 
-/** "ה׳ בטבת תשפ״ז". After sunset it is already the next day. */
-export function hebrewDate(at: Date): string {
+const civilDay = (at: Date) => {
   const parts = civil.formatToParts(at);
-  const [y, m, d] = ["year", "month", "day"].map((t) => Number(part(parts, t))) as [number, number, number];
+  return ["year", "month", "day"].map((t) => Number(part(parts, t))) as [number, number, number];
+};
+
+function hebrewParts(at: Date) {
+  const [y, m, d] = civilDay(at);
   const next = at >= sunset(y, m, d) ? 1 : 0;
   const day = hebrew.formatToParts(new Date(Date.UTC(y, m - 1, d + next, 12)));
   const month = part(day, "month").replace(/^ב(?=תשרי|חשוון|כסלו|טבת|שבט|אדר|ניסן|אייר|סיוון|תמוז|אב|אלול)/, "");
-  return `${gematria(Number(part(day, "day")))} ב${month} ${gematria(Number(part(day, "year")))}`;
+  return { day: gematria(Number(part(day, "day"))), month, year: gematria(Number(part(day, "year"))) };
+}
+
+/** "ה׳ בטבת תשפ״ז". After sunset it is already the next day. */
+export function hebrewDate(at: Date): string {
+  const { day, month, year } = hebrewParts(at);
+  return `${day} ב${month} ${year}`;
+}
+
+/** "טבת תשפ״ז" */
+export function hebrewMonth(at: Date): string {
+  const { month, year } = hebrewParts(at);
+  return `${month} ${year}`;
+}
+
+/** The sunset that ends the Hebrew day this moment is in. */
+export function endOfHebrewDay(at: Date): Date {
+  const [y, m, d] = civilDay(at);
+  const today = sunset(y, m, d);
+  if (at < today) return today;
+  const next = new Date(Date.UTC(y, m - 1, d + 1));
+  return sunset(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate());
 }
 
 export const hebrewDateTime = (at: Date) => `${hebrewDate(at)}, ${clock.format(at)}`;
