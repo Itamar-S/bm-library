@@ -36,13 +36,29 @@ begin
   assert public.save_shelves(lib, 'a1', '[{"shelf_num":1,"status":"indexed","start_code":"200","start_vol":3,"end_code":"200","end_vol":2}]') ->> 'error' = 'bad_request', 'volumes';
   perform public.save_shelves(boss, 'a1', good);
   select count(*) into n from public.shelf_submissions; assert n = 4, 'rows';
+  -- opening the library: only the librarian can, and then nobody needs a code to map
+  assert public.set_open(lib, true) ->> 'error' = 'unauthorized' and public.set_open(null, true) ->> 'error' = 'unauthorized', 'who opens';
+  assert public.set_open(boss, null) ->> 'error' = 'bad_request' and not (public.whoami(null) ->> 'open')::boolean, 'locked';
+  assert (public.set_open(boss, true) ->> 'open')::boolean, 'open';
+  assert (public.whoami(null) ->> 'open')::boolean and public.whoami(null) ->> 'role' is null, 'open to all';
+  assert public.save_shelves(null, 'b2', good) -> 'rows' -> 0 ->> 'session_id' = 'open', 'map without a code';
+  assert public.save_shelves(null, 'A1;', good) ->> 'error' = 'bad_request', 'still checked';
+  assert public.librarian_books(null) ->> 'error' = 'unauthorized' and public.librarian_overview(null) ->> 'error' = 'unauthorized'
+    and public.change_code(null, 'library', 'taken-over') ->> 'error' = 'unauthorized' and public.undo_action(null, 1) ->> 'error' = 'unauthorized'
+    and public.save_sections(null, 1, '[]', 'x') ->> 'error' = 'unauthorized', 'nothing of the librarian''s opens';
+  r := public.librarian_overview(boss); assert (r ->> 'open')::boolean and r #>> '{log,0,device}' = 'ללא קוד', 'logged';
+  assert (public.undo_action(boss, (r #>> '{log,0,id}')::bigint) ->> 'ok')::boolean, 'and undone';
+  perform public.set_open(boss, false);
+  assert public.save_shelves(null, 'b2', good) ->> 'error' = 'unauthorized' and public.save_shelves(lib, 'b2', good) -> 'rows' is not null, 'locked again';
+  r := public.librarian_overview(boss); perform public.undo_action(boss, (r #>> '{log,0,id}')::bigint);
   -- librarian only
   assert public.librarian_overview(lib) ->> 'error' = 'unauthorized', 'overview';
   assert public.change_code(lib, 'library', 'another-code') ->> 'error' = 'unauthorized', 'change';
   assert public.register_computer(lib, 'x') ->> 'error' = 'unauthorized', 'register';
   assert public.undo_action(lib, 1) ->> 'error' = 'unauthorized', 'undo';
-  r := public.librarian_overview(boss);
-  second := (r #>> '{log,0,id}')::bigint; first := (r #>> '{log,1,id}')::bigint;
+  r := (select jsonb_agg(x order by x -> 'id' desc) from jsonb_array_elements(public.librarian_overview(boss) -> 'log') x
+        where x ->> 'action' = 'save_shelves' and x ->> 'undone_at' is null);
+  second := (r #>> '{0,id}')::bigint; first := (r #>> '{1,id}')::bigint;
   assert public.undo_action(boss, first) ->> 'error' = 'newer_change', 'order of undo';
   assert (public.undo_action(boss, second) ->> 'ok')::boolean, 'undo newest';
   assert public.undo_action(boss, second) ->> 'error' = 'already_undone', 'twice';

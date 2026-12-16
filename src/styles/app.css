@@ -646,13 +646,7 @@ button.link {
 }
 
 .card {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
   width: 100%;
-  padding: 13px 14px;
-  text-align: start;
   border-radius: 14px;
   border: 1px solid transparent;
   background: var(--raise);
@@ -669,8 +663,19 @@ button.link {
   border-color: var(--line);
 }
 
-.card:active {
+.card:has(> .card-open:active) {
   transform: scale(0.99);
+}
+
+.card-open {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 13px 14px;
+  text-align: start;
+  border-radius: inherit;
 }
 
 @keyframes rise {
@@ -701,17 +706,81 @@ button.link {
   color: #d6d0c4;
 }
 
-.card-alt,
-.card-subs {
+.card-alt {
   font-size: 13px;
   color: var(--muted);
 }
 
-.card-subs mark {
+/* Works bound in the same volume: smaller, inside the book they belong to */
+
+.bound {
+  margin: 0 14px 10px;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--line-strong);
+  font-size: 13px;
+}
+
+.bound-head {
+  color: var(--faint);
+  font-size: 12px;
+}
+
+.bound ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.bound-item,
+.bound-more {
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 8px;
+  text-align: start;
+  border-radius: 8px;
+}
+
+.bound-item {
+  color: #d6d0c4;
+}
+
+.bound-item:hover,
+.bound-more:hover {
+  background: var(--raise-hover);
+}
+
+.bound-item small {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.bound mark {
   background: var(--gold-soft);
   color: var(--gold);
   border-radius: 4px;
   padding: 0 3px;
+}
+
+.bound-more {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--gold);
+}
+
+.bound-more svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.2s var(--ease);
+}
+
+.bound-more[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.detail-scroll .bound {
+  margin: 0;
+  font-size: 14px;
 }
 
 .chips {
@@ -756,6 +825,8 @@ button.link {
 }
 
 .card.skeleton {
+  display: flex;
+  padding: 13px 14px;
   flex-direction: column;
   gap: 8px;
   animation: none;
@@ -910,8 +981,7 @@ button.link {
   margin: 20px 0 18px;
 }
 
-.loc h3,
-.detail-subs h3 {
+.loc h3 {
   margin: 0 0 10px;
   font-size: 12px;
   font-weight: 700;
@@ -1067,16 +1137,6 @@ button.link {
   line-height: 1.7;
   color: #ddd6c9;
   white-space: pre-line;
-}
-
-.detail-subs ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  font-size: 14px;
 }
 
 /* ---------------------------------------------------------------- toast + boot */
@@ -1510,4 +1570,11 @@ button.link {
 
 .col-tip .link {
   font: inherit;
+}
+
+@media (pointer: coarse) {
+  .bound-item,
+  .bound-more {
+    min-height: 44px;
+  }
 }

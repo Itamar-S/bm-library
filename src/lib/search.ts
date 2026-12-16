@@ -73,7 +73,8 @@ export function searchGroups(groups: Book[], rawQuery: string, mode: SearchMode 
         const n = thousandths(b.code);
         return n >= start && n < end ? 80 : 0;
       };
-      return collectHits(groups, score);
+      // Bound works share their volume's number, so finding them all says nothing about any of them
+      return collectHits(groups, score).map((h) => ({ ...h, matched: new Set() }));
     }
   }
   const q = normalizeText(raw);

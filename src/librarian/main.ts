@@ -35,6 +35,8 @@ interface Entry {
 interface Overview {
   library_code_set: boolean;
   /** absent until the database is upgraded */
+  open?: boolean;
+  /** absent until the database is upgraded */
   books?: number;
   devices: Device[];
   log: Entry[];
@@ -87,6 +89,10 @@ function describe(a: Entry): string {
       return `ביטול מיפוי בעמודה ${column(a.detail.column)}`;
     case "change_code":
       return a.detail.kind === "librarian" ? "החלפת סיסמת הספרן" : "החלפת קוד הספרייה";
+    case "open_library":
+      return "פתיחת הספרייה: כניסה בלי קוד";
+    case "lock_library":
+      return "נעילת הספרייה: כניסה עם קוד";
     case "register_computer":
       return `הגדרת מחשב ספרייה: ${label}`;
     case "remove_device":
@@ -110,6 +116,24 @@ const deviceHtml = (d: Device) =>
   `<li><span><b>${e(d.label || "מכשיר")}</b><small>${d.kiosk ? "מחשב ספרייה · " : ""}פעילות אחרונה: ${when(d.last_seen)}</small></span>
     <button type="button" class="btn small" data-remove="${e(d.id)}" data-name="${e(d.label)}">ניתוק</button></li>`;
 
+let libraryOpen = false;
+function showLock(open: boolean | undefined) {
+  $("lockCard").hidden = open === undefined;
+  libraryOpen = !!open;
+  $("lockState").innerHTML = open
+    ? "<b>הספרייה פתוחה.</b> כל מי שנכנס לאתר יכול למפות מדפים בלי קוד, מכל מקום."
+    : "<b>הספרייה נעולה.</b> כדי למפות מדפים צריך להזין פעם אחת את קוד הספרייה. במחשבי הספרייה לא צריך.";
+  $("lockToggle").textContent = open ? "נעילת הספרייה" : "פתיחת הספרייה";
+}
+
+$("lockToggle").addEventListener("click", async () => {
+  const open = !libraryOpen;
+  if (open && !confirm("לפתוח את הספרייה? כל מי שמכיר את כתובת האתר יוכל למפות מדפים בלי קוד.")) return;
+  if (!(await call("set_open", { p_open: open }))) return;
+  toast(open ? "הספרייה פתוחה" : "הספרייה נעולה");
+  await refresh();
+});
+
 let lastId = 0;
 let sectionsShown = false;
 async function refresh() {
@@ -127,6 +151,7 @@ async function refresh() {
   $("log").innerHTML = data.log.map(entryHtml).join("") || `<li class="muted">עדיין אין פעולות</li>`;
   lastId = data.log.at(-1)?.id ?? 0;
   $("moreLog").hidden = data.log.length < LOG_PAGE;
+  showLock(data.open);
   showCatalogState(data.books);
   if (!sectionsShown) {
     sectionsShown = true;

@@ -41,7 +41,8 @@ function toCard(b: Book, matched: Set<Book> = new Set()): BookCard {
 function toDetail(b: Book): BookDetail {
   const shelf = b.host || b;
   return {
-    ...toCard(b),
+    // Opened from a search: what it found stays on top
+    ...toCard(b, last.hits.find((h) => h.group === b)?.matched),
     notes: b.notes,
     city: b.city,
     host: b.host ? { id: b.host.id, title: b.host.title || "", code: b.host.code, vols: b.host.vols } : undefined,

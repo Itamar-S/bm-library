@@ -29,6 +29,7 @@ import {
   skeletonHtml,
   crumbsHtml,
   sectionPath,
+  toggleBound,
 } from "./render";
 import { initSheet } from "./sheet";
 import "../lib/test-banner";
@@ -195,7 +196,8 @@ $("modes").addEventListener("click", (ev) => {
 
 results.addEventListener("click", (ev) => {
   const t = ev.target as HTMLElement;
-  const card = t.closest<HTMLElement>(".card[data-id]");
+  if (toggleBound(t)) return;
+  const card = t.closest<HTMLElement>("[data-id]");
   if (card) return void openBook(card.dataset.id!);
   const depth = t.closest<HTMLElement>("[data-depth]");
   if (depth) {
@@ -263,7 +265,7 @@ function closeDetail(viaHistory = true) {
   bookSeq++;
   pendingBook = null;
   if (!state.detail) return;
-  const card = detailView.querySelector(":focus-visible") && `.card[data-id="${CSS.escape(state.detail.id)}"]`;
+  const card = detailView.querySelector(":focus-visible") && `[data-id="${CSS.escape(state.detail.id)}"]`;
   state.detail = null;
   detailView.hidden = true;
   listView.hidden = false;
@@ -317,6 +319,7 @@ detailView.addEventListener("click", (ev) => {
   const action = t.closest<HTMLElement>("[data-action]")?.dataset.action;
   if (action === "back") return closeDetail();
   if (action === "share") return void share();
+  if (toggleBound(t)) return;
   const open = t.closest<HTMLElement>("[data-open]");
   if (open) return void openBook(open.dataset.open!);
   const hit = t.closest<HTMLElement>("[data-hit]");

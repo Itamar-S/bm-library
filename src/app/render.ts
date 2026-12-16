@@ -32,22 +32,52 @@ function chips(b: BookCard): string {
 
 const RARE_CHIP = `<span class="chip chip-rare">ספר נדיר</span>`;
 
-export function cardHtml(b: BookCard, i: number): string {
-  const subs = b.subs.length
-    ? `<span class="card-subs">כרוכים בו: ${b.subs
-        .map((s) => (s.match ? `<mark>${e(s.title)}</mark>` : e(s.title)))
-        .join(" · ")}</span>`
+/** A short list stays whole; a longer one shows this many and a button for the rest. */
+const BOUND_SHOWN = 3;
+
+/** The works bound in a volume, those that match the search first. `attr` is what opens one. */
+function boundHtml(subs: BookCard["subs"], attr: "data-id" | "data-open"): string {
+  if (!subs.length) return "";
+  const list = [...subs.filter((s) => s.match), ...subs.filter((s) => !s.match)];
+  const shown = list.length > BOUND_SHOWN + 1 ? BOUND_SHOWN : list.length;
+  const items = list.map(
+    (s, i) => `<li${i < shown ? "" : " hidden"}><button type="button" class="bound-item" ${attr}="${e(s.id)}">
+        <span>${s.match ? `<mark>${e(s.title)}</mark>` : e(s.title)}</span>${s.author ? ` <small>${e(s.author)}</small>` : ""}</button></li>`,
+  );
+  const rest = list.length - shown;
+  const more = rest
+    ? `<button type="button" class="bound-more" data-more aria-expanded="false"><span>עוד ${ltr(rest)} כרוכים</span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7" /></svg></button>`
     : "";
-  return `<button type="button" class="card" data-id="${e(b.id)}" style="--i:${Math.min(i, 12)}">
+  return `<div class="bound" data-shown="${shown}"><span class="bound-head">כרוכים בו</span><ul>${items.join("")}</ul>${more}</div>`;
+}
+
+/** Opens or closes the rest of a list of bound works. Returns whether the click was for that. */
+export function toggleBound(target: Element): boolean {
+  const button = target.closest<HTMLButtonElement>("[data-more]");
+  const box = button?.closest<HTMLElement>(".bound");
+  if (!button || !box) return false;
+  const open = button.getAttribute("aria-expanded") !== "true";
+  const items = [...box.querySelectorAll("li")];
+  const shown = Number(box.dataset.shown);
+  items.forEach((li, i) => (li.hidden = !open && i >= shown));
+  button.setAttribute("aria-expanded", String(open));
+  button.querySelector("span")!.innerHTML = open ? "הצגת פחות" : `עוד ${ltr(items.length - shown)} כרוכים`;
+  // Closing a long list: stay at the book, not where the list used to be
+  if (!open) (box.closest(".card") ?? box).scrollIntoView({ block: "nearest" });
+  return true;
+}
+
+export function cardHtml(b: BookCard, i: number): string {
+  return `<div class="card" style="--i:${Math.min(i, 12)}"><button type="button" class="card-open" data-id="${e(b.id)}">
     <span class="card-main">
       <span class="card-title">${e(b.title)}</span>
       ${b.author ? `<span class="card-author">${e(b.author)}</span>` : ""}
       ${b.inBook ? `<span class="card-alt">בתוך: ${e(b.inBook)}</span>` : ""}
       <span class="chips">${chips(b)}${b.rare ? RARE_CHIP : ""}${b.hasNotes ? `<span class="chip chip-gold">תיאור</span>` : ""}</span>
-      ${subs}
     </span>
     <span class="code" title="מספר מיון">${ltr(b.code)}</span>
-  </button>`;
+  </button>${boundHtml(b.subs, "data-id")}</div>`;
 }
 
 function sectionRow(s: Section, i: number, nested: boolean): string {
@@ -122,14 +152,6 @@ export function detailHtml(b: BookDetail): string {
     : b.inBook
       ? `<p class="detail-alt">בתוך: ${e(b.inBook)}</p>`
       : "";
-  const subs = b.subs.length
-    ? `<div class="detail-subs"><h3>כרוכים בו</h3><ul>${b.subs
-        .map(
-          (s) =>
-            `<li><button type="button" class="link" data-open="${e(s.id)}">${e(s.title)}</button>${s.author ? ` <span class="muted">· ${e(s.author)}</span>` : ""}</li>`,
-        )
-        .join("")}</ul></div>`
-    : "";
 
   return `<div class="detail-bar">
       <button type="button" class="icon-btn" data-action="back" aria-label="חזרה לתוצאות" title="חזרה לתוצאות">
@@ -149,7 +171,7 @@ export function detailHtml(b: BookDetail): string {
       <section class="loc" id="loc"><h3>מיקום בספרייה</h3><div class="loc-body">${locLoadingHtml()}</div></section>
       ${factHtml ? `<dl class="facts">${factHtml}</dl>` : ""}
       ${b.notes ? `<p class="notes">${e(b.notes)}</p>` : ""}
-      ${subs}
+      ${boundHtml(b.subs, "data-open")}
     </div>`;
 }
 

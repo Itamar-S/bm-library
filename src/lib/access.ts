@@ -49,6 +49,8 @@ export const errorText = (code?: string) => ERRORS[code ?? ""] ?? "הפעולה 
 
 export interface Who {
   role: Role | null;
+  /** the librarian opened the library: no code needed */
+  open?: boolean;
   kiosk?: boolean;
   label?: string;
 }
@@ -62,7 +64,11 @@ export async function whoIs(role: Role): Promise<Who> {
   return who;
 }
 
-export const hasAccess = async () => !!((await whoIs("librarian")).role || (await whoIs("library")).role);
+/** Whether this device may act without being asked for the library code. */
+export async function hasAccess(): Promise<boolean> {
+  if ((await whoIs("librarian")).role || (await whoIs("library")).role) return true;
+  return !!(await rpc<Who>("whoami", { p_token: null })).open;
+}
 
 export function forgetAccess() {
   keepToken("librarian", null);
