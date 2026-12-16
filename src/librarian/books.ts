@@ -6,10 +6,12 @@ import { placesOf, suggest, writeFree, type Place } from "../lib/numbers";
 import { placeOf } from "../lib/sections";
 import { escapeHtml as e } from "../lib/text";
 import type { Desk } from "./catalog";
+import { showFirst } from "./parts";
 import { loadSections, sectionTree } from "./sections";
 import { authorOf, booksStamp, findBooks, loadBooks } from "./store";
 
-const SHOWN = 30;
+const SHOWN = 100;
+const FIRST = 8;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const ltr = (s: string | number) => `<bdi dir="ltr">${e(s)}</bdi>`;
 const name = (b: LibraryBook) => b.title ?? "ללא שם";
@@ -29,10 +31,14 @@ const select = (field: string) => form().elements.namedItem(field) as HTMLSelect
 
 // ---- Finding
 
+let lastQuery = "";
 async function search() {
   const box = $("bookResults");
   const query = $<HTMLInputElement>("bookSearch").value;
-  if (!query.trim()) return (box.innerHTML = "");
+  if (!query.trim()) {
+    box.innerHTML = "";
+    return showFirst(box, FIRST);
+  }
   const list = await loadOnce();
   if (!list || query !== $<HTMLInputElement>("bookSearch").value) return;
   const found = findBooks(list, query);
@@ -50,6 +56,9 @@ async function search() {
         ? `<li class="muted">ועוד ${(found.length - SHOWN).toLocaleString("he")}. הוסיפו מילה כדי לצמצם.</li>`
         : "")
     : `<li class="muted">לא נמצא ספר כזה.</li>`;
+  if (query !== lastQuery) delete box.dataset.shown;
+  lastQuery = query;
+  showFirst(box, FIRST);
 }
 
 // While typing, one check per opening is enough; the form itself always asks for the latest
@@ -163,7 +172,7 @@ function showFree(): string | undefined {
   else if (next?.place)
     box.innerHTML = `<p class="warn">אין כאן מספר פנוי. ההמשך של "${e(at!.name)}" הוא ב-${ltr(next.place.range)}, והפנוי הראשון שם: <b>${ltr(next.code)}</b></p>${use}`;
   else if (next)
-    box.innerHTML = `<p class="warn">אין כאן מספר פנוי. אפשר להמשיך ל-<b>${ltr(next.code)}</b>. שימו לב: ${ltr(next.code.slice(0, 3))} עדיין לא שייך לשום תת-מדור. אחרי השמירה צרפו אותו בכרטיס "מדורים".</p>${use}`;
+    box.innerHTML = `<p class="warn">אין כאן מספר פנוי. אפשר להמשיך ל-<b>${ltr(next.code)}</b>. שימו לב: ${ltr(next.code.slice(0, 3))} עדיין לא שייך לשום תת-מדור. אחרי השמירה צרפו אותו בחלק "מדורים".</p>${use}`;
   else
     box.innerHTML = `<p class="warn">אין כאן מספר פנוי, וגם אין מספר המשך לפני תת-המדור הבא. אפשר להקליד מספר אחר.</p>`;
   return free[0];

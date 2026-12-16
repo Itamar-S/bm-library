@@ -5,6 +5,7 @@ import { fieldNames, initBooks, reloadBooks } from "./books";
 import { closePanels, initCatalog, showCatalogState } from "./catalog";
 import { initLoans, loadLoans } from "./loans";
 import { initMove } from "./move";
+import { initParts, setStatus, showFirst } from "./parts";
 import { initPeople, loadPeople } from "./people";
 import { initSections, loadSections } from "./sections";
 import { hebrewDateTime } from "../lib/hebrew-date";
@@ -60,7 +61,9 @@ interface Overview {
   log: Entry[];
 }
 
-const LOG_PAGE = 50;
+const LOG_PAGE = 50; // entries per answer
+const LOG_FIRST = 10;
+const LOG_STEP = 20;
 /** Actions that can be undone, and what the question calls them. */
 const UNDOABLE: Record<string, string> = {
   save_shelves: "את המיפוי הזה",
@@ -229,6 +232,7 @@ const deviceHtml = (d: Device) =>
 
 let libraryOpen = false;
 function showLock(open: boolean | undefined) {
+  setStatus("settings", open === undefined ? "" : open ? "הספרייה פתוחה" : "הספרייה נעולה", !!open);
   $("lockCard").hidden = open === undefined;
   libraryOpen = !!open;
   $("lockState").innerHTML = open
@@ -245,7 +249,15 @@ $("lockToggle").addEventListener("click", async () => {
   await refresh();
 });
 
-let lastId = 0;
+let log: Entry[] = [];
+let logShown = LOG_FIRST;
+let logMore = false; // the database has older entries
+function showLog() {
+  $("log").innerHTML = log.slice(0, logShown).map(entryHtml).join("") || `<li class="muted">עדיין אין פעולות</li>`;
+  $("moreLog").hidden = logShown >= log.length && !logMore;
+  setStatus("log", log[0] ? `אחרון: ${hebrewDateTime(new Date(log[0].at))}` : "עדיין ריק");
+}
+
 let loaded = false;
 async function refresh() {
   const [data, here] = await Promise.all([
@@ -259,9 +271,13 @@ async function refresh() {
     : "אחרי ההגדרה לא יצטרכו להזין במחשב הזה את קוד הספרייה. הגדירו רק מחשב שנמצא בספרייה.";
   $("kioskForm").hidden = !!here.kiosk;
   $("devices").innerHTML = data.devices.map(deviceHtml).join("") || `<li class="muted">אין מכשירים מחוברים</li>`;
-  $("log").innerHTML = data.log.map(entryHtml).join("") || `<li class="muted">עדיין אין פעולות</li>`;
-  lastId = data.log.at(-1)?.id ?? 0;
-  $("moreLog").hidden = data.log.length < LOG_PAGE;
+  showFirst($("devices"), 5);
+  $("deviceCount").textContent = String(data.devices.length);
+  $("kioskNow").textContent = here.kiosk ? "מחשב ספרייה" : "";
+  log = data.log;
+  logMore = data.log.length === LOG_PAGE;
+  showLog();
+  setStatus("books", data.books ? `${data.books.toLocaleString("he")} ספרים` : "");
   showLock(data.open);
   showCatalogState(data.books);
   if (!loaded) {
@@ -270,7 +286,7 @@ async function refresh() {
     void loadPeople();
     void loadLoans();
   }
-  if (!data.library_code_set) toast("קוד הספרייה עדיין לא הוגדר. אפשר להגדיר אותו כאן.");
+  if (!data.library_code_set) toast("קוד הספרייה עדיין לא הוגדר. אפשר להגדיר אותו בהגדרות.");
 }
 
 codeForm(login, "librarian", () => void refresh());
@@ -280,6 +296,12 @@ initBooks({ call, toast, refresh });
 initPeople({ call, toast, refresh });
 initLoans({ call, toast, refresh });
 initMove({ call, toast, refresh }, reloadBooks);
+// Others borrow and return meanwhile: the list and the log are asked for again when they are opened
+initParts((part) => {
+  if (!loaded || desk.hidden) return;
+  if (part === "loans") void loadLoans();
+  if (part === "log") void refresh();
+});
 
 $("signOut").addEventListener("click", async () => {
   const t = token("librarian");
@@ -331,11 +353,14 @@ desk.addEventListener("click", async (ev) => {
 });
 
 $("moreLog").addEventListener("click", async () => {
-  const data = await call<Overview>("librarian_overview", { p_before: lastId });
-  if (!data) return;
-  $("log").insertAdjacentHTML("beforeend", data.log.map(entryHtml).join(""));
-  lastId = data.log.at(-1)?.id ?? lastId;
-  $("moreLog").hidden = data.log.length < LOG_PAGE;
+  if (logShown + LOG_STEP > log.length && logMore) {
+    const data = await call<Overview>("librarian_overview", { p_before: log.at(-1)!.id });
+    if (!data) return;
+    log.push(...data.log);
+    logMore = data.log.length === LOG_PAGE;
+  }
+  logShown += LOG_STEP;
+  showLog();
 });
 
 let toastTimer = 0;

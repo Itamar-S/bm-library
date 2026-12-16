@@ -11,6 +11,10 @@ npm run check      # format, lint (oxlint), types (tsc-rs), tests (vitest)
 npm run build      # static site in dist/
 ```
 
+## The librarian's page
+
+`librarian.html` opens on a home screen with one large button per part (loans, books, people, sections, log, settings); the part is in the address, so the back button returns home (`src/librarian/parts.ts`). Less common actions are folded, and long lists show their first rows with a button for more.
+
 ## Data
 
 - **Books**: edit `data/tblbooks2026.xlsx` and push. The *Catalog* workflow publishes it as `books.json` in the public Supabase Storage bucket `catalog`. It needs the `SUPABASE_SECRET_KEY` repository secret.

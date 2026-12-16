@@ -73,7 +73,7 @@ function show(
   const placeHtml = [...places]
     .map(([key, many]) =>
       key.startsWith("!")
-        ? `<li class="warn">${count(many)}: ${ltr(key.slice(1))} לא שייך לשום תת-מדור. אפשר לצרף אותו בכרטיס "מדורים".</li>`
+        ? `<li class="warn">${count(many)}: ${ltr(key.slice(1))} לא שייך לשום תת-מדור. אפשר לצרף אותו בחלק "מדורים".</li>`
         : `<li>${count(many)}: ${e(key)}</li>`,
     )
     .join("");

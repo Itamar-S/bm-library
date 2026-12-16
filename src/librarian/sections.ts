@@ -19,6 +19,7 @@ import {
 } from "../lib/sections";
 import { escapeHtml as e, padCode } from "../lib/text";
 import type { Desk } from "./catalog";
+import { setStatus, showFirst } from "./parts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const books = (n: number) => (n === 1 ? "ספר אחד" : `${n.toLocaleString("he")} ספרים`);
@@ -109,7 +110,10 @@ function show(open?: number) {
     .sort((a, b) => a.at - b.at)
     .map((r) => r.html)
     .join("");
+  showFirst($("subList"), 12);
   $<HTMLButtonElement>("newSub").hidden = false;
+  const unassigned = countBooks(tree, codes).reduce((sum, s) => sum + s.loose.length, 0);
+  setStatus("sections", unassigned ? `${unassigned} מספרים לא משויכים` : `${tree.length} מדורים`);
 }
 
 /** A form for a sub-section that does not exist yet. */
@@ -216,6 +220,7 @@ export function initSections(host: Desk) {
   desk = host;
   $("sectionPick").addEventListener("change", (ev) => {
     section = Number((ev.target as HTMLSelectElement).value);
+    delete $("subList").dataset.shown;
     show();
   });
   $("sectionName").addEventListener("submit", (ev) => {

@@ -17,6 +17,7 @@ import {
 import { escapeHtml as e } from "../lib/text";
 import type { Desk } from "./catalog";
 import { readExcel, saveExcel } from "./excel";
+import { setStatus, showFirst } from "./parts";
 
 const LISTED = 100;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -55,9 +56,10 @@ function show() {
   $("peopleState").textContent = people.length
     ? `${count(people.length)} ב-${n(groups.length)} קבוצות.`
     : "עדיין אין כאן אנשים. אפשר לייבא רשימה מאקסל או להוסיף אחד אחד.";
+  setStatus("people", people.length ? `${count(people.length)}, ${n(groups.length)} קבוצות` : "הרשימה עוד ריקה");
   $<HTMLButtonElement>("exportPeople").disabled = !people.length;
   const open = new Set(
-    [...$("peopleGroups").querySelectorAll<HTMLDetailsElement>("details[open]")].map((d) => d.dataset.group),
+    [...$("peopleGroups").querySelectorAll<HTMLDetailsElement>("[data-group][open]")].map((d) => d.dataset.group),
   );
   const ids = new Map(groups.map((g) => [g.name, g.id]));
   $("peopleGroups").innerHTML = byGroup(
@@ -71,13 +73,14 @@ function show() {
         ${
           name === null
             ? ""
-            : `<form class="row group-form"><label>שם הקבוצה<input value="${e(name)}" maxlength="60" required /></label>
+            : `<details class="edit-group"><summary>שם הקבוצה והסרה</summary><form class="row group-form"><label>שם הקבוצה<input value="${e(name)}" maxlength="60" required /></label>
           <button type="submit" class="btn">שמירה</button>
-          <button type="button" class="btn danger" data-remove-group>הסרת הקבוצה</button></form>`
+          <button type="button" class="btn danger" data-remove-group>הסרת הקבוצה</button></form></details>`
         }
         <ul class="found">${list.map((p) => personHtml(p)).join("")}</ul></details>`;
     })
     .join("");
+  for (const list of $("peopleGroups").querySelectorAll<HTMLElement>(".found")) showFirst(list, 12);
   $("groupNames").innerHTML = groups.map((g) => `<option value="${e(g.name)}"></option>`).join("");
   search();
 }
@@ -85,13 +88,14 @@ function show() {
 function search() {
   const query = $<HTMLInputElement>("personSearch").value;
   const box = $("personResults");
-  if (!query.trim()) return (box.innerHTML = "");
+  if (!query.trim()) {
+    box.innerHTML = "";
+    return showFirst(box, 8);
+  }
   const found = findPeople(people, query);
-  box.innerHTML =
-    found
-      .slice(0, 30)
-      .map((p) => personHtml(p, true))
-      .join("") || `<li class="muted">לא נמצא שם כזה.</li>`;
+  box.innerHTML = found.map((p) => personHtml(p, true)).join("") || `<li class="muted">לא נמצא שם כזה.</li>`;
+  delete box.dataset.shown;
+  showFirst(box, 8);
 }
 
 // ---- One person
@@ -313,7 +317,7 @@ export function initPeople(host: Desk) {
     const person = target.closest<HTMLElement>("[data-person]");
     if (person) return void openPerson(Number(person.dataset.person));
     if (!target.closest("[data-remove-group]")) return;
-    const group = groups.find((g) => g.id === Number(target.closest("details")!.dataset.group))!;
+    const group = groups.find((g) => g.id === Number(target.closest<HTMLElement>("[data-group]")!.dataset.group))!;
     const inside = people.filter((p) => p.group === group.name).length;
     const also = inside ? ` ${count(inside)} יוסרו יחד איתה.` : "";
     void run(
@@ -326,7 +330,7 @@ export function initPeople(host: Desk) {
   $("peopleGroups").addEventListener("submit", (ev) => {
     ev.preventDefault();
     const f = ev.target as HTMLFormElement;
-    void saveGroup(Number(f.closest("details")!.dataset.group), f.querySelector("input")!.value);
+    void saveGroup(Number(f.closest<HTMLElement>("[data-group]")!.dataset.group), f.querySelector("input")!.value);
   });
 
   form().addEventListener("submit", (ev) => {

@@ -6,9 +6,11 @@ import { byGroup, compareGroups, groupLabel, listName, type Person } from "../li
 import { escapeHtml as e } from "../lib/text";
 import type { Desk } from "./catalog";
 import { saveExcel } from "./excel";
+import { setStatus } from "./parts";
 import { sectionTree } from "./sections";
 
-const PAGE = 50;
+const FIRST = 8;
+const STEP = 20;
 const DAY = 86_400_000;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const n = (x: number) => x.toLocaleString("he");
@@ -20,7 +22,7 @@ let desk: Desk;
 let rows: LoanRow[] = [];
 let complete = false; // returned loans are loaded only when they are asked for
 let loaded = false;
-let shown = PAGE;
+let shown = FIRST;
 let rules: { days: number | null; max: number | null } = { days: null, max: null };
 let editing: LoanRow | null = null;
 let due: string | null = null;
@@ -82,6 +84,13 @@ function showOptions() {
   const months = loanMonths(rows).map((m, i): [string, string] => [String(i), m]);
   fill("from", ["", "מההתחלה"], months);
   fill("to", ["", "עד היום"], months);
+  $("rulesNow").textContent = [
+    rules.days ? `${rules.days} ימים` : "",
+    rules.max ? `עד ${rules.max} ספרים` : "",
+    !rules.days && !rules.max ? "בלי הגבלה" : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
   const [days, max] = [$<HTMLInputElement>("loanDays"), $<HTMLInputElement>("loanMax")];
   if (document.activeElement !== days) days.value = String(rules.days ?? "");
   if (document.activeElement !== max) max.value = String(rules.max ?? "");
@@ -112,11 +121,24 @@ function show() {
   $("loanCount").textContent = `${found.length === 1 ? "השאלה אחת" : `${n(found.length)} השאלות`} לפי הסינון`;
   $("loanList").innerHTML = found.slice(0, shown).map(rowHtml).join("");
   $("moreLoans").hidden = found.length <= shown;
+  $("moreLoans").textContent = `הצג עוד (${n(found.length - shown)})`;
+  const f = readFilter();
+  const extra = [f.group !== null, !!f.section, f.from !== null, f.to !== null].filter(Boolean).length;
+  $("moreFilters").textContent = extra ? `סינון נוסף (${extra === 1 ? "אחד פעיל" : `${extra} פעילים`})` : "סינון נוסף";
+  setStatus(
+    "loans",
+    late
+      ? `${n(open.length)} מושאלים, ${n(late)} באיחור`
+      : open.length
+        ? `${n(open.length)} מושאלים`
+        : "אין ספרים מושאלים",
+    late > 0,
+  );
   $<HTMLButtonElement>("exportLoans").disabled = !found.length;
 }
 
 async function changeFilter() {
-  shown = PAGE;
+  shown = FIRST;
   if (needsAll() && !complete) await loadLoans();
   else show();
 }
@@ -251,7 +273,7 @@ export function initLoans(host: Desk) {
     void changeFilter();
   });
   $("moreLoans").addEventListener("click", () => {
-    shown += PAGE;
+    shown += STEP;
     show();
   });
   $("reloadLoans").addEventListener("click", () => void loadLoans());

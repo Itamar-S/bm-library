@@ -12,10 +12,10 @@
   </head>
   <body>
     <header class="bar">
-      <a class="back" href="./" aria-label="חזרה לקטלוג">
+      <a class="back" id="back" href="./" aria-label="חזרה לקטלוג">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
       </a>
-      <h1>ספרן</h1>
+      <h1 id="pageTitle">ספרן</h1>
       <button type="button" id="signOut" class="btn small" hidden>יציאה</button>
     </header>
 
@@ -28,93 +28,170 @@
       </form>
 
       <div id="desk" hidden>
-        <section class="card" id="lockCard" hidden>
-          <h2>כניסה לספרייה</h2>
-          <p id="lockState"></p>
-          <button type="button" id="lockToggle" class="btn"></button>
-        </section>
+        <nav id="home" class="home" aria-label="חלקי מסך הספרן">
+          <a href="#loans">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 4.5h9a2 2 0 0 1 2 2V20H7a2 2 0 0 1-2-2V4.5Z" />
+              <path d="M5 18a2 2 0 0 1 2-2h9M19 8v8m0 0-2.5-2.5M19 16l2.5-2.5" />
+            </svg>
+            <span><b>השאלות</b><small></small></span>
+          </a>
+          <a href="#books">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 5h4v15H4zM9.5 5h4v15h-4zM15.6 5.9l3.8-1 3.5 14.3-3.8 1z" />
+            </svg>
+            <span><b>ספרים</b><small></small></span>
+          </a>
+          <a href="#people">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="9" cy="8.5" r="3.5" />
+              <path
+                d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M16 5.4a3.5 3.5 0 0 1 0 6.2M18 14.6c2.2.8 3.5 2.7 3.5 5.4"
+              />
+            </svg>
+            <span><b>אנשים</b><small></small></span>
+          </a>
+          <a href="#sections">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3.5" y="4" width="17" height="16" rx="1.5" />
+              <path d="M3.5 9.5h17M3.5 14.7h17M10 4v5.5M15 9.5v5.2M8.5 14.7V20" />
+            </svg>
+            <span><b>מדורים</b><small></small></span>
+          </a>
+          <a href="#log">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <circle cx="12" cy="12" r="8.5" />
+              <path d="M12 7v5.2l3.4 2" />
+            </svg>
+            <span><b>יומן</b><small></small></span>
+          </a>
+          <a href="#settings">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+              <circle cx="15" cy="7" r="2" />
+              <circle cx="9" cy="17" r="2" />
+            </svg>
+            <span><b>הגדרות</b><small></small></span>
+          </a>
+        </nav>
 
-        <section class="card" id="loansCard">
-          <h2>השאלות</h2>
+        <section class="card" id="loansCard" data-part="loans" aria-label="השאלות" hidden>
           <p id="loanState" class="muted">טוען…</p>
-          <form id="loanFilter" class="filters" role="search">
-            <label class="wide">חיפוש לפי אדם, ספר או מספר קטלוגי<input type="search" name="text" /></label>
-            <label>
-              מצב
-              <select name="status">
-                <option value="open">מושאלים עכשיו</option>
-                <option value="late">באיחור</option>
-                <option value="returned">הוחזרו</option>
-                <option value="all">הכול</option>
-              </select>
-            </label>
-            <label>קבוצה<select name="group"></select></label>
-            <label>מדור<select name="section"></select></label>
-            <label>הושאלו מחודש<select name="from"></select></label>
-            <label>עד חודש<select name="to"></select></label>
-            <button type="button" id="clearLoanFilter" class="btn">ניקוי הסינון</button>
+          <form id="loanFilter" role="search">
+            <div class="search-row">
+              <label>חיפוש לפי אדם, ספר או מספר קטלוגי<input type="search" name="text" /></label>
+              <label>
+                מצב
+                <select name="status">
+                  <option value="open">מושאלים עכשיו</option>
+                  <option value="late">באיחור</option>
+                  <option value="returned">הוחזרו</option>
+                  <option value="all">הכול</option>
+                </select>
+              </label>
+            </div>
+            <details class="fold">
+              <summary id="moreFilters">סינון נוסף</summary>
+              <div class="filters">
+                <label>קבוצה<select name="group"></select></label>
+                <label>מדור<select name="section"></select></label>
+                <label>הושאלו מחודש<select name="from"></select></label>
+                <label>עד חודש<select name="to"></select></label>
+                <button type="button" id="clearLoanFilter" class="btn">ניקוי הסינון</button>
+              </div>
+            </details>
           </form>
           <p id="loanCount" class="muted" role="status"></p>
           <ul id="loanList" class="loans"></ul>
+          <button type="button" id="moreLoans" class="show-more" hidden></button>
           <div class="actions">
-            <button type="button" id="moreLoans" class="btn" hidden>הצגת עוד</button>
             <button type="button" id="reloadLoans" class="btn">רענון</button>
             <button type="button" id="exportLoans" class="btn">ייצוא לאקסל</button>
           </div>
-          <form id="loanRules" class="panel">
-            <p>כללי ההשאלה. שדה ריק הוא בלי הגבלה. שינוי הימים חל על השאלות חדשות בלבד.</p>
-            <div class="row">
-              <label>ימי השאלה<input id="loanDays" inputmode="numeric" dir="ltr" maxlength="4" /></label>
-              <label>כמות מרבית לאדם<input id="loanMax" inputmode="numeric" dir="ltr" maxlength="4" /></label>
-              <button type="submit" class="btn">שמירה</button>
-            </div>
-            <p class="muted">מי שעובר את הכמות מקבל הודעה, אבל ההשאלה לא נחסמת.</p>
-          </form>
         </section>
 
-        <section class="card">
-          <h2>ספרים</h2>
+        <section class="card" data-part="books" aria-label="ספרים" hidden>
           <form id="findBook" role="search">
             <label>חיפוש לפי שם, מחבר או מספר<input type="search" id="bookSearch" /></label>
           </form>
           <ul id="bookResults" class="found" aria-live="polite"></ul>
           <button type="button" id="newBook" class="btn primary">ספר חדש</button>
+          <div class="folds">
+            <details class="fold">
+              <summary>ייבוא וייצוא לאקסל</summary>
+              <p id="catalogState" class="muted"></p>
+              <div class="actions">
+                <label class="btn file">ייבוא מאקסל<input type="file" id="importFile" accept=".xlsx" /></label>
+                <button type="button" id="exportBooks" class="btn">ייצוא לאקסל</button>
+              </div>
+              <div id="importPanel" class="panel" aria-live="polite" hidden></div>
+            </details>
+            <details class="fold">
+              <summary>דוח חריגים</summary>
+              <p class="muted">ספרים בלי מספר, מספרים כפולים, ועוד שורות שכדאי לבדוק.</p>
+              <button type="button" id="showReport" class="btn">הצגת הדוח</button>
+              <div id="reportPanel" class="panel" hidden></div>
+            </details>
+          </div>
         </section>
 
-        <section class="card" id="peopleCard">
-          <h2>אנשים</h2>
+        <section class="card" id="peopleCard" data-part="people" aria-label="אנשים" hidden>
           <p id="peopleState" class="muted"></p>
           <form id="findPerson" role="search">
             <label>חיפוש לפי שם<input type="search" id="personSearch" /></label>
           </form>
           <ul id="personResults" class="found" aria-live="polite"></ul>
-          <div class="actions">
-            <button type="button" id="newPerson" class="btn primary">אדם חדש</button>
-            <label class="btn file">ייבוא מאקסל<input type="file" id="peopleFile" accept=".xlsx" /></label>
-            <button type="button" id="exportPeople" class="btn">ייצוא לאקסל</button>
+          <button type="button" id="newPerson" class="btn primary">אדם חדש</button>
+          <div class="folds">
+            <details class="fold" id="groupsFold">
+              <summary>קבוצות ומחזורים</summary>
+              <div id="peopleGroups" class="panel"></div>
+              <form id="newGroup" class="row">
+                <label>קבוצה חדשה<input maxlength="60" required /></label>
+                <button type="submit" class="btn">הוספה</button>
+              </form>
+            </details>
+            <details class="fold">
+              <summary>ייבוא וייצוא לאקסל</summary>
+              <div class="actions">
+                <label class="btn file">ייבוא מאקסל<input type="file" id="peopleFile" accept=".xlsx" /></label>
+                <button type="button" id="exportPeople" class="btn">ייצוא לאקסל</button>
+              </div>
+              <div id="peoplePanel" class="panel" aria-live="polite" hidden></div>
+            </details>
           </div>
-          <div id="peoplePanel" class="panel" aria-live="polite" hidden></div>
-          <div id="peopleGroups" class="panel"></div>
-          <form id="newGroup" class="row">
-            <label>קבוצה חדשה<input maxlength="60" required /></label>
-            <button type="submit" class="btn">הוספה</button>
-          </form>
         </section>
 
-        <section class="card">
-          <h2>קטלוג הספרים</h2>
-          <p id="catalogState" class="muted"></p>
-          <div class="actions">
-            <label class="btn file">ייבוא מאקסל<input type="file" id="importFile" accept=".xlsx" /></label>
-            <button type="button" id="exportBooks" class="btn">ייצוא לאקסל</button>
-            <button type="button" id="showReport" class="btn">דוח חריגים</button>
+        <section class="card" id="sectionsCard" data-part="sections" aria-label="מדורים" hidden>
+          <div class="folds first">
+            <details class="fold" id="moveCard">
+              <summary>העברת טווח מספרים</summary>
+              <form id="moveForm" novalidate>
+                <div class="trio">
+                  <label>ממספר<input name="from" dir="ltr" inputmode="decimal" maxlength="7" /></label>
+                  <label>עד מספר<input name="to" dir="ltr" inputmode="decimal" maxlength="7" /></label>
+                  <label>המספר החדש הראשון<input name="target" dir="ltr" inputmode="decimal" maxlength="7" /></label>
+                </div>
+                <fieldset class="methods">
+                  <legend>איך למספר</legend>
+                  <label class="check">
+                    <input type="radio" name="method" value="keep" checked />
+                    <span>לשמור על המרווחים<small>מספר שחסר היום יישאר חסר גם בטווח החדש</small></span>
+                  </label>
+                  <label class="check">
+                    <input type="radio" name="method" value="close" />
+                    <span>ברצף, בלי מרווחים<small>כל ספר מקבל את המספר הבא</small></span>
+                  </label>
+                  <label class="check">
+                    <input type="radio" name="method" value="free" />
+                    <span>ברצף, רק למספרים פנויים<small>מדלג על מספרים שכבר תפוסים</small></span>
+                  </label>
+                </fieldset>
+                <button type="submit" class="btn">תצוגה מקדימה</button>
+              </form>
+              <div id="movePanel" class="panel" aria-live="polite" hidden></div>
+            </details>
           </div>
-          <div id="importPanel" class="panel" aria-live="polite" hidden></div>
-          <div id="reportPanel" class="panel" hidden></div>
-        </section>
-
-        <section class="card" id="sectionsCard">
-          <h2>מדורים</h2>
           <label>מדור<select id="sectionPick"></select></label>
           <form id="sectionName" class="row">
             <label>שם המדור<input maxlength="100" required /></label>
@@ -124,71 +201,62 @@
           <button type="button" id="newSub" class="btn">תת-מדור חדש</button>
         </section>
 
-        <section class="card" id="moveCard">
-          <h2>העברת טווח מספרים</h2>
-          <form id="moveForm" novalidate>
-            <div class="trio">
-              <label>ממספר<input name="from" dir="ltr" inputmode="decimal" maxlength="7" /></label>
-              <label>עד מספר<input name="to" dir="ltr" inputmode="decimal" maxlength="7" /></label>
-              <label>המספר החדש הראשון<input name="target" dir="ltr" inputmode="decimal" maxlength="7" /></label>
-            </div>
-            <fieldset class="methods">
-              <legend>איך למספר</legend>
-              <label class="check">
-                <input type="radio" name="method" value="keep" checked />
-                <span>לשמור על המרווחים<small>מספר שחסר היום יישאר חסר גם בטווח החדש</small></span>
-              </label>
-              <label class="check">
-                <input type="radio" name="method" value="close" />
-                <span>ברצף, בלי מרווחים<small>כל ספר מקבל את המספר הבא</small></span>
-              </label>
-              <label class="check">
-                <input type="radio" name="method" value="free" />
-                <span>ברצף, רק למספרים פנויים<small>מדלג על מספרים שכבר תפוסים</small></span>
-              </label>
-            </fieldset>
-            <button type="submit" class="btn">תצוגה מקדימה</button>
-          </form>
-          <div id="movePanel" class="panel" aria-live="polite" hidden></div>
-        </section>
-
-        <section class="card">
-          <h2>המחשב הזה</h2>
-          <p id="kioskState" class="muted"></p>
-          <form id="kioskForm" class="row">
-            <label>שם המחשב<input id="kioskName" maxlength="40" value="מחשב הספרייה" required /></label>
-            <button type="submit" class="btn">הגדרה כמחשב ספרייה</button>
-          </form>
-        </section>
-
-        <section class="card">
-          <h2>קודי כניסה</h2>
-          <p class="muted">החלפת קוד הספרייה תדרוש מכל הטלפונים להזין את הקוד החדש. מחשבי הספרייה לא יושפעו.</p>
-          <form class="row" data-code="library">
-            <label>
-              קוד ספרייה חדש
-              <input type="password" autocomplete="new-password" minlength="4" maxlength="36" dir="ltr" required />
-            </label>
-            <button type="submit" class="btn">החלפה</button>
-          </form>
-          <form class="row" data-code="librarian">
-            <label>
-              סיסמת ספרן חדשה
-              <input type="password" autocomplete="new-password" minlength="6" maxlength="36" dir="ltr" required />
-            </label>
-            <button type="submit" class="btn">החלפה</button>
-          </form>
-        </section>
-
-        <section class="card">
-          <h2>מכשירים מחוברים</h2>
-          <ul id="devices" class="list"></ul>
-        </section>
-
-        <section class="card">
-          <h2>יומן פעולות</h2>
+        <section class="card" data-part="log" aria-label="יומן" hidden>
+          <p class="muted">כל מה שנעשה, מהחדש לישן. אפשר לבטל פעולה כל עוד לא נעשה אחריה שינוי באותו דבר.</p>
           <ul id="log" class="list"></ul>
-          <button type="button" id="moreLog" class="btn" hidden>פעולות קודמות</button>
+          <button type="button" id="moreLog" class="show-more" hidden>הצג עוד</button>
+        </section>
+
+        <section class="card" data-part="settings" aria-label="הגדרות" hidden>
+          <div id="lockCard" hidden>
+            <h2>כניסה לספרייה</h2>
+            <p id="lockState"></p>
+            <button type="button" id="lockToggle" class="btn"></button>
+          </div>
+          <div class="folds">
+            <details class="fold">
+              <summary>כללי השאלה<small id="rulesNow"></small></summary>
+              <form id="loanRules">
+                <p>שדה ריק הוא בלי הגבלה. שינוי הימים חל על השאלות חדשות בלבד.</p>
+                <div class="row">
+                  <label>ימי השאלה<input id="loanDays" inputmode="numeric" dir="ltr" maxlength="4" /></label>
+                  <label>כמות מרבית לאדם<input id="loanMax" inputmode="numeric" dir="ltr" maxlength="4" /></label>
+                  <button type="submit" class="btn">שמירה</button>
+                </div>
+                <p class="muted">מי שעובר את הכמות מקבל הודעה, אבל ההשאלה לא נחסמת.</p>
+              </form>
+            </details>
+            <details class="fold">
+              <summary>החלפת קודים</summary>
+              <p class="muted">החלפת קוד הספרייה תדרוש מכל הטלפונים להזין את הקוד החדש. מחשבי הספרייה לא יושפעו.</p>
+              <form class="row" data-code="library">
+                <label>
+                  קוד ספרייה חדש
+                  <input type="password" autocomplete="new-password" minlength="4" maxlength="36" dir="ltr" required />
+                </label>
+                <button type="submit" class="btn">החלפה</button>
+              </form>
+              <form class="row" data-code="librarian">
+                <label>
+                  סיסמת ספרן חדשה
+                  <input type="password" autocomplete="new-password" minlength="6" maxlength="36" dir="ltr" required />
+                </label>
+                <button type="submit" class="btn">החלפה</button>
+              </form>
+            </details>
+            <details class="fold">
+              <summary>המחשב הזה<small id="kioskNow"></small></summary>
+              <p id="kioskState" class="muted"></p>
+              <form id="kioskForm" class="row">
+                <label>שם המחשב<input id="kioskName" maxlength="40" value="מחשב הספרייה" required /></label>
+                <button type="submit" class="btn">הגדרה כמחשב ספרייה</button>
+              </form>
+            </details>
+            <details class="fold">
+              <summary>מכשירים מחוברים<small id="deviceCount"></small></summary>
+              <ul id="devices" class="list"></ul>
+            </details>
+          </div>
         </section>
       </div>
     </main>
