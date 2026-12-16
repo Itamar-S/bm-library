@@ -216,10 +216,10 @@ function renderDrawer() {
     el.innerHTML = `
       <div class="shelf-top"><span>${num === 1 ? "מדף 1 (עליון)" : `מדף ${num}`}</span><span class="tag">${locked ? "נשמר ✓" : "חובה"}</span></div>
       <div class="inputs">
-        <input class="code-in start" inputmode="decimal" placeholder="התחלה 503.42" dir="ltr" aria-label="מספר מיון בתחילת המדף" />
+        <input class="code-in start" inputmode="decimal" placeholder="התחלה 503.42" dir="ltr" aria-label="מספר קטלוגי בתחילת המדף" />
         <input class="vol-in start-vol" type="number" inputmode="numeric" min="1" placeholder="כרך" aria-label="כרך" />
         <span class="dash">-</span>
-        <input class="code-in end" inputmode="decimal" placeholder="סוף 503.89" dir="ltr" aria-label="מספר מיון בסוף המדף" />
+        <input class="code-in end" inputmode="decimal" placeholder="סוף 503.89" dir="ltr" aria-label="מספר קטלוגי בסוף המדף" />
         <input class="vol-in end-vol" type="number" inputmode="numeric" min="1" placeholder="כרך" aria-label="כרך" />
       </div>
       <div class="feedback"></div>

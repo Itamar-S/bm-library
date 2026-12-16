@@ -123,7 +123,7 @@ test("columns missing from the file leave those fields alone", () => {
   expect(compareBooks(now, file.books).changed).toHaveLength(1);
   expect(compareBooks(now, file.books, file.absent).changed).toEqual([]);
   expect(differences(now[0]!, { ...now[0]!, code: "100.02", notes: null })).toEqual([
-    { label: "מספר מיון", from: "100.01", to: "100.02" },
+    { label: "מספר קטלוגי", from: "100.01", to: "100.02" },
     { label: "הערות על הספר", from: "חשוב", to: "ריק" },
   ]);
 });

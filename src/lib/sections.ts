@@ -192,7 +192,7 @@ export function treeProblem(tree: SectionTree): string | null {
       let previous = "";
       for (const p of sub.parts) {
         if (!p.name.trim()) return `חסר שם לטווח שמתחיל ב-${p.start}.`;
-        if (!/^\d{3}\.\d{2,3}$/.test(p.start)) return `"${p.start}" הוא לא מספר מיון. צריך למשל ${sub.from}.30.`;
+        if (!/^\d{3}\.\d{2,3}$/.test(p.start)) return `"${p.start}" הוא לא מספר קטלוגי. צריך למשל ${sub.from}.30.`;
         const n = Number(p.start.slice(0, 3));
         if (n < sub.from || n > sub.to) return `${p.start} נמצא מחוץ לתת-המדור ${range}.`;
         if (p.start <= previous) return `יש שני טווחים שמתחילים ב-${p.start}.`;

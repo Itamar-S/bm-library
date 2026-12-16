@@ -50,7 +50,7 @@ function recall() {
 }
 
 function showButton() {
-  button.textContent = visitor?.name ?? (token("librarian") ? "ספרן" : "כניסה");
+  button.textContent = visitor?.name ?? "התחברות";
   button.setAttribute("aria-label", visitor ? `${visitor.name}, החלפה או יציאה` : button.textContent);
 }
 
@@ -70,7 +70,7 @@ function page(title: string, body: string) {
 function askCode(role: Role) {
   const own = role === "librarian";
   page(
-    own ? "כניסת ספרן" : "כניסה",
+    own ? "כניסת ספרן" : "התחברות",
     `<form>
       ${own ? "" : `<p class="muted">כדי לבחור שם צריך את קוד הספרייה. במכשיר הזה לא תצטרכו להזין אותו שוב.</p>`}
       <label>${own ? "סיסמת הספרן" : "קוד הספרייה"}<input type="password" autocomplete="current-password" dir="ltr" required /></label>
@@ -93,7 +93,7 @@ async function toLibrarian() {
 }
 
 async function chooseName() {
-  page("כניסה", `<p class="muted">טוען את השמות…</p><div class="sign-in-foot">${CLOSE}</div>`);
+  page("התחברות", `<p class="muted">טוען את השמות…</p><div class="sign-in-foot">${CLOSE}</div>`);
   let res: { error?: string; kiosk: boolean; people: Person[] };
   try {
     res = await rpc("people", { p_token: token() });
@@ -106,7 +106,7 @@ async function chooseName() {
     kiosk = !!(await whoIs("library")).kiosk;
   } catch {
     page(
-      "כניסה",
+      "התחברות",
       `<p>אין חיבור כרגע. בדקו את הרשת ונסו שוב.</p><button type="button" class="btn primary" data-go="names">ניסיון נוסף</button><div class="sign-in-foot">${CLOSE}</div>`,
     );
     return;
@@ -118,7 +118,7 @@ async function chooseName() {
   }
   people = res.people;
   if (!people.length) {
-    page("כניסה", `<p>רשימת השמות עוד לא הוזנה. פנו לספרן.</p><div class="sign-in-foot">${LIBRARIAN}${CLOSE}</div>`);
+    page("התחברות", `<p>רשימת השמות עוד לא הוזנה. פנו לספרן.</p><div class="sign-in-foot">${LIBRARIAN}${CLOSE}</div>`);
     return;
   }
   page(

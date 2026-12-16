@@ -76,7 +76,7 @@ export function cardHtml(b: BookCard, i: number): string {
       ${b.inBook ? `<span class="card-alt">בתוך: ${e(b.inBook)}</span>` : ""}
       <span class="chips">${chips(b)}${b.rare ? RARE_CHIP : ""}${b.hasNotes ? `<span class="chip chip-gold">תיאור</span>` : ""}</span>
     </span>
-    <span class="code" title="מספר מיון">${ltr(b.code)}</span>
+    <span class="code" title="מספר קטלוגי">${ltr(b.code)}</span>
   </button>${boundHtml(b.subs, "data-id")}</div>`;
 }
 
@@ -87,7 +87,7 @@ function sectionRow(s: Section, i: number, nested: boolean): string {
   return `<button type="button" class="sec" ${attr} style="--i:${Math.min(i, 12)}">
     <span class="sec-name">${e(s.label)}</span>
     <span class="sec-meta"><span>${ltr(s.count.toLocaleString())} ספרים</span>${
-      s.range ? `<span aria-hidden="true">·</span><span>מיון ${ltr(s.range)}</span>` : ""
+      s.range ? `<span aria-hidden="true">·</span><span>מספרים ${ltr(s.range)}</span>` : ""
     }</span>
     ${inside.length ? `<span class="sec-inside">כולל גם: ${e(inside.join(" · "))}</span>` : ""}
     <svg class="sec-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
@@ -162,7 +162,7 @@ export function detailHtml(b: BookDetail): string {
       </button>
     </div>
     <div class="detail-scroll">
-      <span class="code code-lg">מספר מיון ${ltr(b.code)}</span>
+      <span class="code code-lg">מספר קטלוגי ${ltr(b.code)}</span>
       ${b.rare ? RARE_CHIP : ""}
       <h2 class="detail-title">${e(b.title)}</h2>
       ${b.author ? `<p class="detail-author">${e(b.author)}</p>` : ""}

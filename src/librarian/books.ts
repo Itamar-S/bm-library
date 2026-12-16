@@ -179,9 +179,9 @@ function showCode() {
     lines.push(
       bound
         ? "הקלידו את מספר הספר שהוא כרוך בו."
-        : `<span class="warn">בלי מספר מיון הספר לא יופיע בחיפוש באתר.</span>`,
+        : `<span class="warn">בלי מספר קטלוגי הספר לא יופיע בחיפוש באתר.</span>`,
     );
-  else if (!code) lines.push(`<span class="warn">זה לא מספר מיון. צריך למשל ${ltr("120.05")}.</span>`);
+  else if (!code) lines.push(`<span class="warn">זה לא מספר קטלוגי. צריך למשל ${ltr("120.05")}.</span>`);
   else {
     const path = placeOf(sectionTree(), code);
     lines.push(
@@ -206,7 +206,7 @@ function showHosts(selected: number | null = Number(select("host").value) || nul
   const bound = input("bound").checked;
   $("hostField").hidden = !bound;
   $("volsField").hidden = bound;
-  $("codeLabel").textContent = bound ? "מספר המיון של הספר שהוא כרוך בו" : "מספר מיון";
+  $("codeLabel").textContent = bound ? "המספר הקטלוגי של הספר שהוא כרוך בו" : "מספר קטלוגי";
   if (!bound) return showFree();
   const list = standingAt(normalizeCode(input("code").value));
   select("host").innerHTML =
@@ -254,7 +254,7 @@ function readForm(): { book: Partial<LibraryBook> } | { problem: string; field: 
   if (!book.title) return { problem: "חסר שם הספר.", field: "title" };
   const raw = input("code").value.trim();
   const code = normalizeCode(raw);
-  if (raw && !code) return { problem: "מספר המיון לא תקין.", field: "code" };
+  if (raw && !code) return { problem: "המספר הקטלוגי לא תקין.", field: "code" };
   book.code = code;
   for (const [field, label] of [
     ["vols", "כרכים"],

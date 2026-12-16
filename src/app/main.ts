@@ -37,10 +37,10 @@ import "../lib/test-banner";
 
 const PAGE = 40;
 const PLACEHOLDERS: Record<SearchMode, string> = {
-  all: "שם ספר, מחבר או מספר מיון…",
+  all: "שם ספר, מחבר או מספר קטלוגי…",
   title: "שם הספר, למשל: האמונות והדעות",
   author: 'שם המחבר או כינויו, למשל: רש"י',
-  code: "מספר מיון, למשל: 230.02",
+  code: "מספר קטלוגי, למשל: 230.02",
 };
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;

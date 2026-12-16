@@ -198,7 +198,7 @@ export function compareBooks(current: LibraryBook[], file: LibraryBook[], keep: 
 }
 
 const LABELS: Partial<Record<keyof LibraryBook, string>> = {
-  code: "מספר מיון",
+  code: "מספר קטלוגי",
   title: "שם",
   honorific: "תואר",
   first_name: "שם פרטי",
@@ -247,14 +247,14 @@ export function findIssues(books: LibraryBook[]): Issue[] {
   return [
     {
       key: "no-code",
-      title: "בלי מספר מיון",
+      title: "בלי מספר קטלוגי",
       hint: "לא מופיעים בחיפוש באתר עד שיקבלו מספר.",
       books: books.filter((b) => !b.code),
     },
     {
       key: "shared-code",
       title: "כמה ספרים באותו מספר",
-      hint: "ספרים נפרדים על המדף שיש להם אותו מספר מיון.",
+      hint: "ספרים נפרדים על המדף שיש להם אותו מספר קטלוגי.",
       books: shared.flat().sort((a, b) => a.code!.localeCompare(b.code!) || a.id - b.id),
     },
     {
@@ -266,7 +266,7 @@ export function findIssues(books: LibraryBook[]): Issue[] {
     {
       key: "section",
       title: "המדור לא מתאים למספר",
-      hint: "המדור או תת-המדור שבקובץ שונים ממה שעולה ממספר המיון.",
+      hint: "המדור או תת-המדור שבקובץ שונים ממה שעולה מהמספר הקטלוגי.",
       books: books.filter(
         (b) =>
           b.code &&

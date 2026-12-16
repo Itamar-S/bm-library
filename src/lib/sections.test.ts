@@ -130,7 +130,7 @@ describe("editing", () => {
     expect(bad(sub(250, "מדור אחר"))).toContain("100 עד 199");
     expect(bad(sub(150, " "))).toContain("חסר שם");
     expect(bad(sub(150, "א", 150, [["151.00", "ב"]]))).toContain("מחוץ");
-    expect(bad(sub(150, "א", 150, [["150.3", "ב"]]))).toContain("לא מספר מיון");
+    expect(bad(sub(150, "א", 150, [["150.3", "ב"]]))).toContain("לא מספר קטלוגי");
     expect(
       bad(
         sub(150, "א", 150, [
