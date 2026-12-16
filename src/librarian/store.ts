@@ -1,0 +1,61 @@
+// Every book with every field, as the librarian works with it. Loaded once; after that each call asks
+// only for what changed, so two librarians see each other's work.
+
+import type { LibraryBook } from "../lib/books";
+import { normalizeText, padCode } from "../lib/text";
+import type { Desk } from "./catalog";
+
+let books: LibraryBook[] = [];
+let stamp: string | null = null;
+
+/** Null when it failed: the reason was already shown. */
+export async function loadBooks(desk: Desk): Promise<LibraryBook[] | null> {
+  const change = await desk.call<{ stamp: string | null; gone: number[]; rows: LibraryBook[] }>("librarian_books", {
+    p_since: stamp,
+  });
+  if (!change) return null;
+  if (stamp === null) books = change.rows;
+  else if (change.rows.length || change.gone.length) {
+    const byId = new Map(books.map((b) => [b.id, b]));
+    for (const id of change.gone) byId.delete(id);
+    for (const b of change.rows) byId.set(b.id, b);
+    books = [...byId.values()].sort((a, b) => a.id - b.id);
+  }
+  stamp = change.stamp;
+  return books;
+}
+
+/** What the librarian is looking at; the database refuses to overwrite anything newer. */
+export const booksStamp = () => stamp;
+
+export const authorOf = (b: LibraryBook) =>
+  [b.honorific, b.first_name, b.family].filter(Boolean).join(" ") || b.nickname || "";
+
+const texts = new WeakMap<LibraryBook, string>();
+function textOf(b: LibraryBook): string {
+  let text = texts.get(b);
+  if (text === undefined) {
+    text = normalizeText([b.title, b.honorific, b.first_name, b.family, b.nickname, b.contributors].join(" "));
+    texts.set(b, text);
+  }
+  return text;
+}
+
+/** By number ("120", "120.5") or by words from the title and the author, in any order. */
+export function findBooks(list: LibraryBook[], query: string): LibraryBook[] {
+  const q = query.trim();
+  if (/^\d{3}(\.\d*)?$/.test(q)) {
+    const exact = padCode(q);
+    return list
+      .filter((b) => b.code && (b.code.startsWith(q) || b.code === exact))
+      .sort((a, b) => a.code!.localeCompare(b.code!) || Number(!!a.parent_id) - Number(!!b.parent_id) || a.id - b.id);
+  }
+  const words = normalizeText(q).split(" ").filter(Boolean);
+  if (!words.length) return [];
+  const first = (b: LibraryBook) => (normalizeText(b.title).startsWith(words.join(" ")) ? 0 : 1);
+  return list
+    .filter((b) => words.every((w) => textOf(b).includes(w)))
+    .map((b) => [first(b), b] as const)
+    .sort(([x, a], [y, b]) => x - y || (a.code ?? "~").localeCompare(b.code ?? "~") || a.id - b.id)
+    .map(([, b]) => b);
+}

@@ -1,7 +1,8 @@
 // The librarian's desk: codes, library computers, connected devices and the action log.
 
 import { codeForm, errorText, keepToken, token, whoIs } from "../lib/access";
-import { forgetBooks, initCatalog, showCatalogState } from "./catalog";
+import { fieldNames, initBooks, reloadBooks } from "./books";
+import { closePanels, initCatalog, showCatalogState } from "./catalog";
 import { initSections, loadSections } from "./sections";
 import { hebrewDateTime } from "../lib/hebrew-date";
 import { rpc } from "../lib/rest";
@@ -29,6 +30,10 @@ interface Entry {
     added?: number;
     changed?: number;
     note?: string;
+    code?: string | null;
+    title?: string;
+    fields?: string[];
+    bound?: number;
   };
   undone_at: string | null;
 }
@@ -44,7 +49,14 @@ interface Overview {
 
 const LOG_PAGE = 50;
 /** Actions that can be undone, and what the question calls them. */
-const UNDOABLE: Record<string, string> = { save_shelves: "המיפוי", import_books: "הייבוא", save_sections: "השינוי" };
+const UNDOABLE: Record<string, string> = {
+  save_shelves: "את המיפוי הזה",
+  import_books: "את הייבוא הזה",
+  save_sections: "את השינוי הזה",
+  add_book: "את הוספת הספר",
+  edit_book: "את עריכת הספר",
+  remove_book: "את הסרת הספר",
+};
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const login = $<HTMLFormElement>("login");
 const desk = $("desk");
@@ -55,7 +67,9 @@ function show(signedIn: boolean) {
   login.hidden = signedIn;
   desk.hidden = !signedIn;
   $("signOut").hidden = !signedIn;
-  if (!signedIn) login.querySelector("input")!.focus();
+  if (signedIn) return;
+  $<HTMLDialogElement>("bookDialog").close();
+  login.querySelector("input")!.focus();
 }
 
 /** Runs a librarian function. Null when it failed: the reason was already shown. */
@@ -76,6 +90,7 @@ async function call<T extends object>(name: string, args: Record<string, unknown
 
 function describe(a: Entry): string {
   const label = e(a.detail.label);
+  const book = `${a.detail.code ? `<bdi dir="ltr">${e(a.detail.code)}</bdi> ` : ""}${e(a.detail.title)}`;
   switch (a.action) {
     case "save_shelves":
       return `מיפוי עמודה ${column(a.detail.column)}`;
@@ -83,7 +98,16 @@ function describe(a: Entry): string {
       return `ייבוא קטלוג. נוספו: ${(a.detail.added ?? 0).toLocaleString("he")}, עודכנו: ${(a.detail.changed ?? 0).toLocaleString("he")}`;
     case "save_sections":
       return `מדורים: ${e(a.detail.note)}`;
+    case "add_book":
+      return `הוספת ספר: ${book}`;
+    case "edit_book":
+      return `עריכת ספר: ${book}. השתנו: ${e(fieldNames(a.detail.fields ?? []))}`;
+    case "remove_book":
+      return `הסרת ספר: ${book}${a.detail.bound ? `, עם ${a.detail.bound} כרוכים` : ""}`;
     case "undo":
+      if (a.detail.action === "add_book") return `ביטול הוספת ספר: ${book}`;
+      if (a.detail.action === "edit_book") return `ביטול עריכת ספר: ${book}`;
+      if (a.detail.action === "remove_book") return `ביטול הסרת ספר: ${book}`;
       if (a.detail.action === "save_sections") return `ביטול שינוי במדורים: ${e(a.detail.note)}`;
       if (a.detail.action === "import_books") return "ביטול ייבוא קטלוג";
       return `ביטול מיפוי בעמודה ${column(a.detail.column)}`;
@@ -163,6 +187,7 @@ async function refresh() {
 codeForm(login, "librarian", () => void refresh());
 initCatalog({ call, toast, refresh });
 initSections({ call, toast, refresh });
+initBooks({ call, toast, refresh });
 
 $("signOut").addEventListener("click", async () => {
   const t = token("librarian");
@@ -196,11 +221,14 @@ desk.addEventListener("click", async (ev) => {
   const b = (ev.target as HTMLElement).closest<HTMLButtonElement>("button");
   if (!b) return;
   const { undo, remove, name, action } = b.dataset;
-  if (undo && confirm(`לבטל את ${UNDOABLE[action!]} הזה ולחזור למצב שלפניו?`)) {
+  if (undo && confirm(`לבטל ${UNDOABLE[action!]} ולחזור למצב שלפניו?`)) {
     b.disabled = true;
     if (await call("undo_action", { p_id: Number(undo) })) toast("הפעולה בוטלה");
-    forgetBooks();
-    if (action !== "save_shelves") void loadSections();
+    closePanels();
+    if (action !== "save_shelves") {
+      void reloadBooks();
+      void loadSections();
+    }
     await refresh();
   } else if (remove && confirm(`לנתק את "${name}"? כדי לחזור יהיה צריך להזין את הקוד.`)) {
     if (await call("remove_device", { p_id: remove })) toast("המכשיר נותק");
@@ -221,6 +249,9 @@ function toast(text: string) {
   const el = $("toast");
   el.textContent = text;
   el.hidden = false;
+  // Opened again each time, so it is above an open dialog
+  if (el.matches(":popover-open")) el.hidePopover();
+  el.showPopover();
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => (el.hidden = true), 3500);
 }

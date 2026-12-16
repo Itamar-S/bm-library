@@ -35,6 +35,15 @@
         </section>
 
         <section class="card">
+          <h2>ספרים</h2>
+          <form id="findBook" role="search">
+            <label>חיפוש לפי שם, מחבר או מספר<input type="search" id="bookSearch" /></label>
+          </form>
+          <ul id="bookResults" class="found" aria-live="polite"></ul>
+          <button type="button" id="newBook" class="btn primary">ספר חדש</button>
+        </section>
+
+        <section class="card">
           <h2>קטלוג הספרים</h2>
           <p id="catalogState" class="muted"></p>
           <div class="actions">
@@ -98,7 +107,58 @@
       </div>
     </main>
 
-    <div id="toast" class="toast" role="status" hidden></div>
+    <dialog id="bookDialog" class="book" aria-labelledby="bookHeading">
+      <form id="bookForm" novalidate autocomplete="off">
+        <h2 id="bookHeading"></h2>
+
+        <fieldset>
+          <legend>מקום בספרייה</legend>
+          <label>מדור<select name="section"></select></label>
+          <label>תת-מדור<select name="place"></select></label>
+          <div id="freeNumbers" class="free" aria-live="polite"></div>
+          <label>
+            <span id="codeLabel">מספר מיון</span>
+            <input name="code" dir="ltr" inputmode="decimal" maxlength="7" aria-describedby="codeNote" />
+          </label>
+          <p id="codeNote" class="note" aria-live="polite"></p>
+          <label class="check"><input type="checkbox" name="bound" />כרוך בתוך ספר אחר</label>
+          <label id="hostField">כרוך בתוך<select name="host"></select></label>
+        </fieldset>
+
+        <fieldset>
+          <legend>פרטי הספר</legend>
+          <label>שם הספר<input name="title" maxlength="1000" required /></label>
+          <div class="pair four">
+            <label>תואר<input name="honorific" maxlength="100" placeholder="ר'" /></label>
+            <label>שם פרטי<input name="first_name" maxlength="300" /></label>
+            <label>שם משפחה<input name="family" maxlength="300" /></label>
+            <label>כינוי<input name="nickname" maxlength="300" placeholder='רש"י' /></label>
+          </div>
+          <label>מחברים נוספים<input name="contributors" maxlength="500" /></label>
+          <label>הוצאה לאור<input name="publisher" maxlength="500" /></label>
+          <div class="pair">
+            <label>עיר<input name="city" maxlength="200" /></label>
+            <label>שנה<input name="year" maxlength="100" /></label>
+          </div>
+          <div class="pair">
+            <label id="volsField">כרכים<input name="vols" dir="ltr" inputmode="numeric" maxlength="4" /></label>
+            <label>עותקים<input name="copies" dir="ltr" inputmode="numeric" maxlength="4" /></label>
+          </div>
+          <label class="check"><input type="checkbox" name="rare" />ספר נדיר, נמצא בארון הספרים הנדירים</label>
+          <label>הערות על הספר<textarea name="notes" rows="4" maxlength="9000"></textarea></label>
+        </fieldset>
+
+        <div id="boundWorks"></div>
+        <div class="actions foot">
+          <p id="bookError" class="form-error" role="alert"></p>
+          <button type="submit" id="saveBook" class="btn primary">שמירה</button>
+          <button type="button" id="closeBook" class="btn">סגירה</button>
+          <button type="button" id="removeBook" class="btn danger">הסרה מהקטלוג</button>
+        </div>
+      </form>
+    </dialog>
+
+    <div id="toast" class="toast" role="status" popover="manual" hidden></div>
     <script type="module" src="./src/librarian/main.ts"></script>
   </body>
 </html>

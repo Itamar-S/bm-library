@@ -39,6 +39,10 @@ The catalog lives in the database table `books`. The librarian's page imports an
 
 Until the first import, the site keeps reading the older `books.json`, which the *Catalog* workflow builds from `data/tblbooks2026.xlsx`.
 
+### Single books
+
+The librarian's page also finds, adds, edits and removes single books. `src/lib/numbers.ts` suggests the first free number of a sub-section or part and, when it is full, where it goes on. A number that is already taken is allowed after a warning. Books added on the site get ids above 1,000,000, so a later Excel file never lands on them. A work bound in another book always has that book's number. The database refuses to save over a change the librarian has not seen.
+
 ## Sections
 
 A section is the first digit of a book's number. Sub-sections hold one three-digit number or several in a row, and may be divided into parts. The librarian's page edits them (names, numbers, merging, splitting); every change is a new version in `app.section_trees` and can be undone. `src/lib/sections-default.json` is the library's original list, used until the database answers.

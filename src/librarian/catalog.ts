@@ -12,7 +12,9 @@ import {
   type LibraryBook,
 } from "../lib/books";
 import { escapeHtml as e } from "../lib/text";
+import { reloadBooks } from "./books";
 import { loadSections } from "./sections";
+import { loadBooks } from "./store";
 
 export interface Desk {
   call<T extends object>(name: string, args?: Record<string, unknown>): Promise<T | null>;
@@ -27,11 +29,9 @@ const SHEET = "tblbooks";
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const n = (x: number) => x.toLocaleString("he");
 let desk: Desk;
-let books: LibraryBook[] | null = null;
 
-/** Drops what was loaded, after something changed. */
-export function forgetBooks() {
-  books = null;
+/** Closes the lists, after something changed. */
+export function closePanels() {
   $("reportPanel").hidden = true;
   $("importPanel").hidden = true;
 }
@@ -51,11 +51,6 @@ function setControls() {
   $<HTMLInputElement>("importFile").disabled = working || count === undefined;
   for (const id of ["exportBooks", "showReport"]) $<HTMLButtonElement>(id).disabled = working || !count;
   for (const b of document.querySelectorAll<HTMLButtonElement>(".panel .actions button")) b.disabled = working;
-}
-
-async function load(): Promise<LibraryBook[] | null> {
-  books ??= (await desk.call<{ rows: LibraryBook[] }>("librarian_books"))?.rows ?? null;
-  return books;
 }
 
 /** One task at a time; the button says it is working. */
@@ -107,6 +102,10 @@ async function readExcel(file: File): Promise<Cell[][]> {
 const bookLine = (b: LibraryBook, extra = "") =>
   `<li><bdi dir="ltr">${e(b.code ?? "—")}</bdi><span>${e(b.title ?? "ללא שם")}</span>${extra ? `<small>${extra}</small>` : ""}</li>`;
 
+/** The same, opening the book's form. */
+const bookButton = (b: LibraryBook, extra = "") =>
+  `<li><button type="button" data-book="${b.id}"><bdi dir="ltr">${e(b.code ?? "—")}</bdi><span>${e(b.title ?? "ללא שם")}${extra ? `<small>${extra}</small>` : ""}</span></button></li>`;
+
 const more = (total: number) =>
   total > LISTED ? `<li><span></span><small>ועוד ${n(total - LISTED)}</small></li>` : "";
 
@@ -115,14 +114,14 @@ function showReport(list: LibraryBook[]) {
   const panel = $("reportPanel");
   panel.hidden = false;
   panel.innerHTML = issues.length
-    ? `<p class="muted">שורות שכדאי לבדוק. אף אחת מהן לא מפריעה לאתר לעבוד.</p>${issues
+    ? `<p class="muted">שורות שכדאי לבדוק. אף אחת מהן לא מפריעה לאתר לעבוד. לחיצה על ספר פותחת אותו לתיקון.</p>${issues
         .map(
           (i) => `<details><summary data-count="${n(i.books.length)}">${e(i.title)}</summary>
             ${i.hint ? `<p class="muted">${e(i.hint)}</p>` : ""}
-            <ul class="rows">${i.books
+            <ul class="rows found">${i.books
               .slice(0, LISTED)
               .map((b) =>
-                bookLine(
+                bookButton(
                   b,
                   i.key === "section"
                     ? `בקובץ: מדור ${e(b.section ?? "ריק")}, תת-מדור ${e(b.subsection ?? "ריק")}`
@@ -168,7 +167,7 @@ async function previewImport(file: File) {
     return stop(`יש ספרים שונים עם אותו codeID: ${e(parsed.repeatedIds.slice(0, 10).join(", "))}. תקנו ונסו שוב.`);
   if (!parsed.books.length) return stop("אין בקובץ ספרים.");
 
-  const current = await load();
+  const current = await loadBooks(desk);
   if (!current) return (panel.hidden = true);
   const { added, changed, absent } = compareBooks(current, parsed.books, parsed.absent);
   const byId = new Map(current.map((b) => [b.id, b]));
@@ -221,7 +220,8 @@ async function runImport(list: LibraryBook[], fileName: string, button: HTMLElem
     p_file: fileName,
   });
   if (!done) return;
-  forgetBooks();
+  closePanels();
+  void reloadBooks();
   void loadSections();
   await desk.refresh();
   desk.toast(`הייבוא הושלם. נוספו: ${n(done.added)}, עודכנו: ${n(done.changed)}`);
@@ -238,7 +238,7 @@ export function initCatalog(host: Desk) {
   const exporter = $("exportBooks");
   exporter.addEventListener("click", () =>
     busy(exporter, async () => {
-      const list = await load();
+      const list = await loadBooks(desk);
       if (list) await saveExcel("קטלוג הספרייה", [{ sheet: SHEET, books: list }]);
     }),
   );
@@ -246,7 +246,7 @@ export function initCatalog(host: Desk) {
   report.addEventListener("click", () =>
     busy(report, async () => {
       $("importPanel").hidden = true;
-      const list = await load();
+      const list = await loadBooks(desk);
       if (list) showReport(list);
     }),
   );

@@ -131,6 +131,8 @@ export function parseSheet(rows: Cell[][]): ParsedSheet {
 
 const ALIAS = /(?:\s-\s*|^)(?:ראה|עיין)(?![\p{L}\p{N}_])|ראה:/u;
 
+export const isAlias = (title: string | null) => ALIAS.test(title ?? "");
+
 /** Letters and digits only, ignoring ו/י spelling differences (פרושים = פירושים). */
 const titleKey = (s: string | null) => (s ?? "").replace(/[^א-תA-Za-z0-9]/g, "").replace(/[וי]/g, "");
 
@@ -173,7 +175,7 @@ export function linkBound(books: LibraryBook[]): void {
     }
     if (!host || host === b) continue;
     b.parent_id = host.id;
-    b.alias = ALIAS.test(b.title ?? "");
+    b.alias = isAlias(b.title);
   }
 }
 
@@ -208,10 +210,16 @@ const LABELS: Partial<Record<keyof LibraryBook, string>> = {
 };
 const HEADINGS = new Map<keyof LibraryBook, string>(COLUMNS.map(([heading, field]) => [field, heading]));
 
+/** What each field is called on the page. */
+export const BOOK_LABELS = new Map<keyof LibraryBook, string>([
+  ...HEADINGS,
+  ...(Object.entries(LABELS) as [keyof LibraryBook, string][]),
+]);
+
 /** The fields that differ, for showing before an import. */
 export function differences(a: LibraryBook, b: LibraryBook) {
   return FIELDS.filter((f) => (a[f] ?? null) !== (b[f] ?? null)).map((f) => ({
-    label: LABELS[f] ?? HEADINGS.get(f) ?? f,
+    label: BOOK_LABELS.get(f) ?? f,
     from: show(a, f),
     to: show(b, f),
   }));

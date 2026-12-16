@@ -32,6 +32,7 @@ let codes: string[] = [];
 let section = 1;
 let saving = false;
 
+export const sectionTree = () => tree;
 const current = () => tree.find((s) => s.n === section)!;
 
 export async function loadSections() {
