@@ -138,11 +138,13 @@ export function findRange(
 export function facetsHtml(sections: Section[], counts: number[]): string {
   const found = sections.map((s, i) => ({ s, i, count: counts[i] ?? 0 })).filter((f) => f.count);
   if (found.length < 2) return "";
+  // Some sub-sections share a name; their numbers tell them apart.
+  const twin = (s: Section) => sections.filter((x) => x.label === s.label).length > 1;
   return `<div class="facets" role="group" aria-label="צמצום למדור">${found
     .toSorted((a, b) => b.count - a.count)
     .map(
       ({ s, i, count }) =>
-        `<button type="button" data-facet="${i}">${e(s.label)} <small>${ltr(count.toLocaleString())}</small></button>`,
+        `<button type="button" data-facet="${i}">${e(s.label)}${twin(s) ? ` (${ltr(s.range!)})` : ""} <small>${ltr(count.toLocaleString())}</small></button>`,
     )
     .join("")}</div>`;
 }
