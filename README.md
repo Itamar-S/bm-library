@@ -65,6 +65,10 @@ A loan is one physical volume (`app.loans`); a work bound in another book is bor
 
 The librarian writes to everyone, a group or chosen people (`app.messages`, `app.message_people`), also straight from the lists of late people and of people over the amount. A person sees messages after choosing a name on a device that entered the library code; opening them marks them as read. There is no personal password, so messages are not private, and there are no notifications or replies.
 
+## The map
+
+Three views (`src/scene/navigation.ts`): the 3D model, a walk among the shelves and a flat plan with the way from the entrance. Holding Shift while the mouse moves turns the view, with no button pressed; the plan never turns. A click on a case lists its shelves, and a mapped shelf opens its books.
+
 ## Searching
 
 Words are searched inside the open section, listed sub-section or shelf (`?in=100-199`), and without one the results are counted by section. A catalog number is an address: it is found in the whole library whatever section is open, with the numbers around it, or with its place when no book has it (`numberQuery`, `neighbors` in `src/lib/search.ts`).

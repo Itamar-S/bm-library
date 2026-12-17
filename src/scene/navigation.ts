@@ -1,84 +1,130 @@
 // Getting around the library.
 //
-// Two modes, one switch (the button on the canvas, O, Esc):
+// Three views, one button that goes round them (on the canvas, or O). Esc leads back to the overview:
 //
-//   Overview  The whole floor as a tilted map with north fixed, fitted to the part of the canvas the
-//             search panel leaves free. Drag pans, wheel or pinch zooms, a tap on a bookcase walks in
-//             to it. Zooming in far enough walks in too.
-//   Explore   Among the shelves. Drag orbits about what is in the middle of the view, right drag or
-//             two fingers or Shift/Alt drag pan, wheel or pinch zooms. Searching for a book lands here, facing its shelf.
+//   Overview  The whole building as a model on a table, fitted to the part of the canvas the search panel
+//             leaves free. The camera floats above it, and the building cannot be lost: it stays in the frame.
+//   Explore   A walk among the shelves at eye level. The camera stands on free floor, inside the walls, and
+//             goes along whatever is in its way. Searching for a book lands here, in the aisle facing it.
+//   Plan      The floor plan: straight down, north up, through a lens so long that it reads as flat. Moves
+//             like the overview, never tilts or turns. A search stays in it: the way from the entrance to the
+//             case is brought into view.
 //
-// Rules both modes keep:
-//   - Zoom and pan hold on to the point under the pointer (or between two fingers): it stays there
-//     while the camera moves. A double tap zooms in on a point.
-//   - The orbit point is put back on what the view centre hits at the start of every orbit, and rests
-//     at shelf height otherwise. It never goes under the floor or out of the building, so neither
-//     does the camera.
-//   - Zooming steers the view: level with the books and square to their case up close (tiltBand,
-//     yawStep), looking down on the room from afar.
-//   - A camera that would pass through a bookcase, a table or a partition glides over it instead
-//     (liftOver). Flights land where nothing stands between the camera and the shelf (sightline).
-//   - Limits clamp: the last step always lands on the limit, then further input does nothing.
-//   - A gesture takes over from a flight in progress from where the picture is, without a jump:
-//     a grab stops it dead, a zoom or a key lets it coast to a halt.
+// The same hands do the same thing in each of them:
 //
-// Keys (when not typing): arrows or WASD pan, + and - zoom, Q and E turn, O overview, Esc back.
+//   move      left drag, one finger, two fingers on a trackpad, arrows or WASD
+//   zoom      wheel, pinch, double tap, + and -       on what is under the pointer. In the walk: steps there
+//   turn      the mouse moved with Shift held, right or middle drag, two fingers twisting, Q and E
+//   tilt      the same, two fingers up or down, Page Up and Page Down
+//
+// A click or a tap on a case says which shelves it has.
+//
+// How it holds together: input only ever changes `goal`, a pose that `hold` keeps valid for the view. The
+// camera follows it, smoothed by averages alone, so it neither overshoots nor leaves what is valid on the
+// way. A flight blends from where the camera was to the goal. Taking over in mid-flight holds the pose of that
+// moment to the same rules, so a transition cannot be left half done.
 
-import CameraControls from "camera-controls";
-import { Box3, type InstancedMesh, type PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from "three";
+import { Box3, type InstancedMesh, type PerspectiveCamera, Raycaster, Vector3 } from "three";
+import { DEPTH, RADIUS, SWEEP, chairs, copier, carrels, endPanel, islands, reception, study } from "./model/room";
+import type { Column } from "./model/room";
 import {
-  FACING,
-  FLOOR_Y,
-  MIN_RADIUS,
+  BASE_FOV,
+  EYE,
   PIVOT_Y,
+  PLAN_FOV,
+  canStand,
   clamp,
-  exitDistance,
+  columnDistance,
+  dragged,
+  ease,
+  exploreFov,
   fitDistance,
-  liftOver,
-  pivotDistance,
-  sightline,
-  smoothstep,
-  tiltStep,
+  halfTan,
+  holdOver,
+  hull,
+  lensZoom,
+  lerp,
+  nearTurn,
+  planFrame,
+  sight,
+  slide,
+  standBefore,
+  standNear,
+  twoFingers,
   wheelFactor,
   wheelInput,
-  yawStep,
-  zoomDistance,
+  wheelMemory,
+  type Ground,
+  type NavMode,
   type Solid,
 } from "./nav-math";
-
-export type NavMode = "overview" | "explore";
 
 /** What navigation needs to know about a bookcase. */
 export interface NavCase {
   center: Vector3;
   width: number;
   depth: number;
-  angle: number;
   height: number;
   front: Vector3;
 }
 
 interface World<C> {
   floor: Box3;
+  ground: Ground;
   /** one box per case, in the order of `cases` */
   hitMesh: InstancedMesh;
   cases: C[];
-  /** tables, counters, partitions: what else the camera keeps clear of */
-  furniture: Solid[];
 }
 
-const BASE_FOV = 42;
-const UP = new Vector3(0, 1, 0);
-const SHELF_PLANE = new Plane(UP, -PIVOT_Y);
-const NEAR = 0.55; // closest the camera comes to what it zooms on
-const OVERVIEW_NEAR = 7; // zooming closer than this in the overview walks in among the shelves
-const MAX_POLAR = (88 * Math.PI) / 180;
-const ZOOM_SMOOTH = 0.18;
-const DRAG_SMOOTH = 0.06;
-const KEY_SMOOTH = 0.14;
-const TAP_SLOP = 6;
-const DOUBLE_TAP_MS = 320;
+/**
+ * Where the camera is: `dist` back from a point, at `turn` about the vertical (0 looks north) and `tilt` from
+ * looking straight down. On the maps the point lies at shelf height. On a walk it is the eye, and `dist` is 0.
+ */
+interface Pose {
+  x: number;
+  y: number;
+  z: number;
+  turn: number;
+  tilt: number;
+  dist: number;
+  lens: number;
+}
+const AXES = ["x", "y", "z", "turn", "tilt", "dist", "lens"] as const;
+
+interface Flight {
+  from: Pose;
+  t: number;
+  seconds: number;
+  /** Through the air, over the cases, by this much more than its ends are high. Null: straight. */
+  hop: number | null;
+  /** The way to a valid pose after an interruption: what comes next does not interrupt it again. */
+  landing: boolean;
+}
+
+const RAD = Math.PI / 180;
+/** The camera of the maps stays above the walls: no lower than this. */
+const MAP_LOW = 4.2;
+const MAP_NEAR = 6;
+const MAP_TILT = [12 * RAD, 66 * RAD] as const;
+const PLAN_NEAR = 24; // about two cases across
+/** Looking ahead, and a little down: more shelves than ceiling. */
+const LEVEL = 86 * RAD;
+const WALK_TILT = [25 * RAD, 125 * RAD] as const;
+/** Furthest back one can zoom, as a share of the distance that shows the whole building. */
+const FAR = 1.05;
+
+// Seconds of smoothing. The camera trails the goal by twice as much, and is there after about seven times.
+const FOLLOW_DRAG = 0.018;
+const FOLLOW_KEY = 0.05;
+const FOLLOW_ZOOM = 0.045;
+/** Seconds in which a flick loses most of its speed. */
+const COAST = 0.11;
 const PINCH_MIN = 24; // fingers closer than this (crossing) do not zoom: the ratio explodes
+/** Fingers twist a little in every pinch. From here on it is meant. */
+const TWIST_SLOP = 8 * RAD;
+/** Radians of turn for a drag as long as the canvas is high. */
+const ORBIT = 1.1 * Math.PI;
+const WALK_SPEED = 2.4; // metres per second, with the keys
 
 /** Held keys: [right, forward, zoom in, turn, tilt]. Physical keys, so they work in any keyboard layout. */
 const KEYS: Record<string, readonly [number, number, number, number, number?]> = {
@@ -102,191 +148,217 @@ const KEYS: Record<string, readonly [number, number, number, number, number?]> =
 
 const prefersReducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+/** The direction a pose looks in. */
+const heading = ({ turn, tilt }: Pose) =>
+  new Vector3(-Math.sin(turn) * Math.sin(tilt), -Math.cos(tilt), -Math.cos(turn) * Math.sin(tilt));
+const eyeOf = (p: Pose) => new Vector3(p.x, p.y, p.z).addScaledVector(heading(p), -p.dist);
+
 export class Navigation<C extends NavCase> {
   mode: NavMode = "overview";
   onMode: ((mode: NavMode) => void) | null = null;
   /** The case the view rests by while exploring (null: on the map, or out in the open). */
   onWhere: ((col: C | null) => void) | null = null;
-  /** A tap on a case in explore mode (null: on nothing, or a gesture began). Canvas coordinates. */
+  /** A tap on a case (null: on nothing, or a gesture began). Canvas coordinates. */
   onTap: ((col: C | null, at: { x: number; y: number }) => void) | null = null;
 
-  private controls: CameraControls;
-  private where: C | null = null;
+  /** Where the camera is going, where it is, and the halfway average that makes it set off gently. */
+  private goal: Pose = { x: 0, y: PIVOT_Y, z: 0, turn: 0, tilt: 1, dist: 40, lens: 1 };
+  private mid: Pose = { ...this.goal };
+  private pose: Pose = { ...this.goal };
+  private flight: Flight | null = null;
+  private follow = FOLLOW_DRAG;
   private moving = false;
+  /** The pose was set outright: draw it, though nothing moves. */
+  private placed = true;
+
+  private where: C | null = null;
   private ray = new Raycaster();
-  private bounds: Box3;
-  private solids: Solid[];
   private size = { w: 1, h: 1 };
   /** Where the canvas is on the page, read when it is resized: never in the middle of a gesture. */
-  private rect = { left: 0, top: 0, width: 1, height: 1 };
+  private rect = { left: 0, top: 0 };
   private insets = { right: 0, bottom: 0 };
-  /** Furthest the camera backs away from what it zooms on: a little past the overview. */
-  private far = 100;
-  private flyToken = 0;
-  private flying = false;
+  /** The insets as drawn: they ease, so the picture slides over when the sheet moves. */
+  private offset = { right: 0, bottom: 0 };
+  /** The outline without its recesses, and its middle. */
+  private outer: [number, number][];
+  private middleOf: { x: number; z: number };
+  private corners: Vector3[];
+  /** The building with its labels: the camera's near plane stays short of it. */
+  private shell: Box3;
   /** Keep a fitted view framed across rotation and sheet changes until the reader takes control. */
   private refit: (() => void) | null = null;
   private started = false;
-  private divedAt = 0;
-  /** Height the camera is held above, where it stands inside a case's footprint. */
-  private lift = 0;
   private keys = new Set<string>();
   /** The point a burst of zoom steps holds on to: the picture lags the wheel, the point must not change. */
   private anchor: { x: number; y: number; t: number; g: Vector3; col: C | null } | null = null;
-  private v1 = new Vector3();
-  private v2 = new Vector3();
-  private v3 = new Vector3();
-  private v4 = new Vector3();
-  private v5 = new Vector3();
+  /** A flick that still carries the last drag on. */
+  private coast: { vx: number; vy: number; move: (dx: number, dy: number) => void } | null = null;
+  /** Lets go of every pointer, and takes hold again where they are. Set by bindPointer. */
+  private letGo = () => {};
+  private regrip = () => {};
+  private input = new AbortController();
+  private tapTimer = 0;
 
   constructor(
     private camera: PerspectiveCamera,
     private el: HTMLElement,
     private world: World<C>,
-    onChange: () => void,
+    private onChange: () => void,
   ) {
-    const c = (this.controls = new CameraControls(camera, el));
-    // Only orbiting is left to the controls. Zoom and pan are done here (bindPointer), where they can hold
-    // on to the point under the pointer.
-    const { NONE } = CameraControls.ACTION;
-    c.mouseButtons.left = c.mouseButtons.right = c.mouseButtons.middle = c.mouseButtons.wheel = NONE;
-    c.touches.one = c.touches.two = c.touches.three = NONE;
-    c.minDistance = MIN_RADIUS;
-    c.minPolarAngle = 0.05;
-    c.maxPolarAngle = MAX_POLAR;
-    c.addEventListener("update", onChange);
-    c.addEventListener("rest", () => (this.flying = false));
-
-    this.bounds = world.floor.clone().expandByScalar(1.5);
-    this.bounds.min.y = FLOOR_Y;
-    this.bounds.max.y = 3;
-    c.setBoundary(this.bounds);
-    this.solids = world.cases.map((col) => ({
-      x: col.center.x,
-      z: col.center.z,
-      cos: Math.cos(col.angle),
-      sin: Math.sin(col.angle),
-      hw: col.width / 2,
-      hd: col.depth / 2,
-      top: col.height + 0.3,
-    }));
-    this.solids.push(...world.furniture);
+    const { outline } = world.ground;
+    this.outer = hull(outline).map(([x, z]) => [x, z]);
+    const { x, z } = world.floor.getCenter(new Vector3());
+    this.middleOf = { x, z };
+    this.corners = [-0.32, 3.1].flatMap((y) => outline.map(([px, pz]) => new Vector3(px, y, pz)));
+    this.shell = world.floor.clone().expandByScalar(1.5);
+    this.shell.max.y = 8;
+    camera.rotation.order = "YXZ";
     this.bindPointer();
   }
 
-  // ---------------------------------------------------------------- modes and flights
+  // ---------------------------------------------------------------- the views
 
   /** The whole library, long side along the long side of the free canvas. */
   overview(animate = true) {
     this.setMode("overview");
-    const { floor } = this.world;
-    const size = floor.getSize(this.v1);
-    const { x: tanX, y: tanY } = this.viewTan();
-    // Seen from the side when the free canvas is wide, along its length when it is tall
-    const fromX = size.z > size.x === tanX > tanY;
-    const back = (fromX ? new Vector3(1, 1.25, 0.25) : new Vector3(0.3, 1.3, 1)).normalize();
-    const right = new Vector3().crossVectors(UP, back).normalize();
-    const up = new Vector3().crossVectors(back, right);
-    const target = floor.getCenter(new Vector3()).setY(PIVOT_Y);
-    const corners = [0, 2.4].flatMap((y) =>
-      [floor.min.x, floor.max.x].flatMap((x) =>
-        [floor.min.z, floor.max.z].map((z) => {
-          const p = this.v2.set(x, y, z).sub(target);
-          return { x: p.dot(right), y: p.dot(up), z: p.dot(back) };
-        }),
-      ),
-    );
-    const dist = fitDistance(corners, tanX * 0.94, tanY * 0.94);
-    this.far = dist * 1.05;
-    this.fly(target.clone().addScaledVector(back, dist), target, false, animate);
+    const { x, y } = this.fitTan(BASE_FOV);
+    const aspect = x / y;
+    const [bx, by, bz] = aspect > 1.55 ? [1, 1.55, 0.16] : [0.15, clamp(0.82 / aspect, 0.47, 1.65), 1];
+    const turn = Math.atan2(bx, bz);
+    const tilt = Math.atan2(Math.hypot(bx, bz), by);
+    this.go({ ...this.whole(turn, tilt), y: PIVOT_Y, turn, tilt, lens: 1 }, animate);
     this.refit = () => this.overview(this.started);
   }
 
-  /** From the map down among the shelves, around the middle of what is in view. */
-  explore() {
+  /** The floor plan, all of it, in the free part of the canvas. */
+  plan(animate = true) {
+    this.setMode("plan");
+    this.go({ ...this.whole(0, 0), y: PIVOT_Y, turn: 0, tilt: 0, lens: lensZoom(PLAN_FOV) }, animate);
+    this.refit = () => this.plan(this.started);
+  }
+
+  /** The part of the floor plan these points are in, with room round it for the labels and the controls. */
+  planTo(points: Vector3[], animate = true) {
+    this.setMode("plan");
+    const { w, h } = this.size;
+    const pad = { left: 24, right: 96, top: 76, bottom: 78 };
+    const { m, x, z } = planFrame(points, w - this.insets.right, h - this.insets.bottom, pad);
+    const dist = Math.min((m * h) / (2 * halfTan(PLAN_FOV)), this.whole(0, 0).dist);
+    this.go({ x, z, y: PIVOT_Y, dist, turn: 0, tilt: 0, lens: lensZoom(PLAN_FOV) }, animate);
+    this.refit = () => this.planTo(points, this.started);
+  }
+
+  /** Down onto the floor: to the spot the map was zoomed in on, else just inside the entrance, facing the room. */
+  explore(door: { x: number; z: number; turn: number }, animate = true) {
     if (this.mode === "explore") return;
+    const from = this.goal;
+    const zoomedIn = !this.refit && from.dist < 0.6 * this.whole(from.turn, from.tilt).dist;
     this.setMode("explore");
-    const c = this.controls;
-    const target = c.getTarget(new Vector3(), true);
-    const r = Math.min(c.getPosition(this.v1, true).distanceTo(target), 16);
-    const polar = 1.05;
-    const azimuth = c.azimuthAngle + 0.45; // turned a little: the shelves read as 3D
-    const pos = new Vector3(Math.sin(azimuth) * Math.sin(polar), Math.cos(polar), Math.cos(azimuth) * Math.sin(polar));
-    this.fly(pos.multiplyScalar(r).add(target), target, false);
-  }
-
-  /**
-   * Stand where a reader would, looking at `target` on a case: straight in front and far enough back to
-   * see all of it if the floor is free that far, else along the aisle to one side, as far as it is free.
-   * With no room to stand at all, back off and rise until the view passes over what is in the way.
-   */
-  frameCase(col: C, target: Vector3, swoop = true) {
-    this.setMode("explore");
-    const { x: tanX, y: tanY } = this.viewTan();
-    const want = Math.min(9, Math.max((col.width * 0.85) / tanX, 0.6 / tanY));
-    const others = this.solids.filter((_, i) => this.world.cases[i] !== col);
-    const side = new Vector3(-col.front.z, 0, col.front.x);
-    const sight = (back: Vector3, dist: number) =>
-      sightline(target.x, target.y, target.z, back.x, back.z, dist, others);
-    // A slight angle reads as 3D; steeper ones look along the aisle
-    const ways = [0.12, -0.6, 0.6, -0.95, 0.95, -1.2, 1.2].map((a) => {
-      const back = col.front.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a));
-      return { back, free: sight(back, want).free };
-    });
-    const open = ways.find((w) => w.free >= Math.min(want, 2)) ?? ways.reduce((a, b) => (b.free > a.free ? b : a));
-    const { back, free } = open.free >= 1.4 ? open : ways[0]!;
-    const dist = free >= 1.4 && free < want ? free - 0.3 : want;
-    const y = Math.max(target.y + 0.35, 1, sight(back, dist).height); // low shelves are looked down on, not crawled to
-    this.fly(target.clone().addScaledVector(back, dist).setY(y), target, swoop);
-    this.refit = () => this.frameCase(col, target, false);
-  }
-
-  /** Several cases at once, from the side their books face. */
-  frameGroup(cols: C[], swoop = true) {
-    this.setMode("explore");
-    const box = new Box3();
-    for (const col of cols) {
-      box.expandByPoint(col.center.clone().setY(col.height));
-      box.expandByPoint(col.center.clone().setY(0));
+    const { ground } = this.world;
+    const spot = zoomedIn ? standNear(ground, from.x, from.z) : door;
+    let { turn } = zoomedIn ? from : door;
+    if (zoomedIn) {
+      // The way the map faces, or as near to it as there is something to see
+      const open = (a: number) => Math.min(4, sight(ground, spot, -Math.sin(a), -Math.cos(a), 4));
+      const ways = [0, 30, -30, 60, -60, 90, -90, 135, -135, 180].map((deg) => turn + deg * RAD);
+      turn = ways.reduce((best, a) => (open(a) > open(best) + 0.5 ? a : best));
     }
+    this.go(this.standing(spot, turn, LEVEL), animate);
+  }
+
+  /** In the aisle before a case, as much of it in view as the aisle allows, with the height `y` among it. */
+  inspectCase(col: C, y = col.height / 2, animate = true) {
+    this.setMode("explore");
+    const tan = this.viewTan(this.walkLens());
+    const face = col.depth / 2;
+    const wanted = columnDistance(col.width, col.height, tan.x, tan.y);
+    const spot = standBefore(this.world.ground, col, wanted);
+    const to = { x: col.center.x + col.front.x * face - spot.x, z: col.center.z + col.front.z * face - spot.z };
+    const away = Math.hypot(to.x, to.z);
+    const half = away * tan.y * 0.85;
+    const at = half * 2 > col.height ? col.height / 2 : clamp(y, half, col.height - half);
+    this.go(this.standing(spot, Math.atan2(-to.x, -to.z), Math.atan2(away, EYE - at)), animate);
+    this.refit = () => this.inspectCase(col, y, this.started);
+  }
+
+  /** Several cases at once, on the model, from the side their books face. */
+  frameGroup(cols: C[], animate = true) {
+    this.setMode("overview");
+    const box = new Box3();
+    for (const col of cols) box.expandByPoint(col.center);
     const c = box.getCenter(new Vector3());
-    const r = Math.max(2.5, box.getSize(new Vector3()).length() / 2);
-    const avgFront = cols.reduce((a, col) => a.add(col.front), new Vector3()).normalize();
-    // Low enough to look into the shelves rather than onto the counter tops
-    const dir = avgFront.lengthSq() > 0.1 ? avgFront.setY(0.7).normalize() : new Vector3(0.3, 1, 0.6).normalize();
-    // Fit the group into the free canvas, in whichever direction is narrower (portrait phones)
-    const { x: tanX, y: tanY } = this.viewTan();
-    const dist = (r / Math.sin(Math.atan(Math.min(tanX, tanY)))) * 0.9;
-    this.fly(c.clone().addScaledVector(dir, dist), c.setY(Math.max(c.y * 0.5, FLOOR_Y)), swoop);
-    this.refit = () => this.frameGroup(cols, false);
+    const r = Math.max(2.5, box.getSize(new Vector3()).length() / 2 + 1);
+    const front = cols.reduce((a, col) => a.add(col.front), new Vector3()).divideScalar(cols.length);
+    const turn = front.lengthSq() > 0.1 ? Math.atan2(front.x, front.z) : 0.15;
+    const tan = this.viewTan(1);
+    const dist = r / Math.sin(Math.atan(Math.min(tan.x, tan.y)));
+    this.go({ x: c.x, y: PIVOT_Y, z: c.z, turn, tilt: 52 * RAD, dist, lens: 1 }, animate);
+    this.refit = () => this.frameGroup(cols, this.started);
   }
 
   /** One step in (k below 1) or out, on the middle of the free canvas. */
   zoomBy(k: number) {
     const m = this.middle();
-    this.zoomAt(m.x, m.y, k, 0.3);
+    this.zoomAt(m.x, m.y, k, 0.07);
   }
 
   private setMode(mode: NavMode) {
-    const { ROTATE, TOUCH_ROTATE, NONE } = CameraControls.ACTION;
-    this.controls.mouseButtons.left = mode === "explore" ? ROTATE : NONE;
-    this.controls.touches.one = mode === "explore" ? TOUCH_ROTATE : NONE;
-    this.refit = null;
+    this.refit = this.anchor = this.coast = null;
     if (mode === this.mode) return;
     this.mode = mode;
     this.onMode?.(mode);
-    if (mode === "overview") this.locate();
+    if (mode !== "explore") this.locate();
   }
 
-  /** Names the case nearest the point the view turns about, once the camera settles. */
+  private standing(at: { x: number; z: number }, turn: number, tilt: number): Pose {
+    return { x: at.x, y: EYE, z: at.z, turn, tilt, dist: 0, lens: this.walkLens() };
+  }
+
+  /** The middle and the distance that fit the whole building into the free canvas, seen from this direction. */
+  private whole(turn: number, tilt: number) {
+    const tan = this.fitTan(this.mode === "plan" ? PLAN_FOV : BASE_FOV);
+    const back = heading({ ...this.goal, turn, tilt }).negate();
+    const right = new Vector3(Math.cos(turn), 0, -Math.sin(turn));
+    const up = new Vector3().crossVectors(back, right);
+    const target = new Vector3(this.middleOf.x, PIVOT_Y, this.middleOf.z);
+    const points = this.corners.map((p) => {
+      const q = p.clone().sub(target);
+      return { x: q.dot(right), y: q.dot(up), z: q.dot(back) };
+    });
+    // Centre the projected outline, including its recesses and nearer, larger end.
+    const shift = (axis: "x" | "y", t: number) => {
+      const extent = (sign: number) => Math.max(...points.map((p) => sign * p[axis] + t * p.z));
+      return (extent(1) - extent(-1)) / 2;
+    };
+    const dx = shift("x", tan.x),
+      dy = shift("y", tan.y);
+    target.addScaledVector(right, dx).addScaledVector(up, dy);
+    const along = (PIVOT_Y - target.y) / back.y;
+    target.addScaledVector(back, along);
+    const dist = fitDistance(
+      points.map((p) => ({ x: p.x - dx, y: p.y - dy, z: p.z - along })),
+      tan.x * 0.95,
+      tan.y * 0.96,
+    );
+    return { x: target.x, z: target.z, dist };
+  }
+
+  /** Names the case in the middle of the view, or the one the reader stands by. */
   private locate() {
     let near: C | null = null;
     if (this.mode === "explore") {
-      const t = this.controls.getTarget(new Vector3(), false);
-      let best = 3.5 ** 2;
-      for (const c of this.world.cases) {
-        const d = (c.center.x - t.x) ** 2 + (c.center.z - t.z) ** 2;
-        if (d < best) [best, near] = [d, c];
+      const eye = eyeOf(this.pose);
+      const dir = heading(this.pose).setY(0).normalize();
+      this.ray.set(eye.clone().setY(1), dir);
+      this.ray.near = 0;
+      const hit = this.ray.intersectObject(this.world.hitMesh)[0];
+      if (hit && hit.distance < 4) near = this.world.cases[hit.instanceId!] ?? null;
+      else {
+        let best = 3;
+        for (const c of this.world.cases) {
+          const d = Math.hypot(c.center.x - eye.x, c.center.z - eye.z);
+          if (d < best) [best, near] = [d, c];
+        }
       }
     }
     if (near === this.where) return;
@@ -294,369 +366,559 @@ export class Navigation<C extends NavCase> {
     this.onWhere?.(near);
   }
 
-  /** A programmed move. `swoop` lifts up and over the shelves, then dives in, rather than sliding through them. */
-  private fly(pos: Vector3, target: Vector3, swoop: boolean, animate = true) {
-    const token = ++this.flyToken;
-    const c = this.controls;
-    const set = (p: Vector3, t: Vector3, smooth: boolean) => {
-      void c.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, smooth);
-      c.normalizeRotations(); // turn the short way round
-    };
-    this.flying = animate && !prefersReducedMotion();
-    if (!this.flying) return set(pos, target, false);
-    if (!swoop) {
-      c.smoothTime = 0.5;
-      return set(pos, target, true);
+  // ---------------------------------------------------------------- what is valid, and getting there
+
+  /** The nearest pose to this one that the view allows. */
+  private hold(p: Pose): Pose {
+    if (this.mode === "explore") {
+      const eye = p.dist ? eyeOf(p) : p;
+      const { ground } = this.world;
+      const at = canStand(ground, eye.x, eye.z) ? eye : standNear(ground, eye.x, eye.z);
+      // Coming down from the air, one looks ahead rather than at the floor
+      const tilt = eye.y > EYE + 0.05 ? LEVEL : clamp(p.tilt, ...WALK_TILT);
+      return this.standing(at, p.turn, tilt);
     }
-    const from = c.getPosition(new Vector3(), false);
-    const lift = Math.min(7, from.distanceTo(pos) * 0.22);
-    const mid = from
-      .clone()
-      .lerp(pos, 0.55)
-      .setY(Math.max(from.y, pos.y) + lift);
-    const midTarget = c.getTarget(new Vector3(), false).lerp(target, 0.7);
-    c.smoothTime = 0.26;
-    set(mid, midTarget, true);
-    setTimeout(() => {
-      if (token !== this.flyToken) return;
-      c.smoothTime = 0.42;
-      set(pos, target, true);
-    }, 240);
+    const plan = this.mode === "plan";
+    const turn = plan ? nearTurn(p.turn, 0) : p.turn;
+    const tilt = plan ? 0 : clamp(p.tilt, ...MAP_TILT);
+    const home = this.whole(turn, tilt);
+    const lens = plan ? lensZoom(PLAN_FOV) : 1;
+    const far = home.dist * FAR;
+    const near = plan ? PLAN_NEAR : Math.max(MAP_NEAR, (MAP_LOW - PIVOT_Y) / Math.cos(tilt));
+    // From another view the same part of the floor fills as much of the canvas
+    const held = { ...p, turn, tilt, lens, dist: clamp((p.dist * lens) / p.lens, Math.min(near, far), far) };
+    if (Math.abs(p.y - PIVOT_Y) > 1e-6) {
+      // From off the map: what the eye is above, seen from as high up
+      const eye = eyeOf(p);
+      held.dist = clamp((eye.y - PIVOT_Y) / Math.cos(tilt), Math.min(near, far), far);
+      const ahead = heading(held).multiplyScalar(held.dist);
+      [held.x, held.y, held.z] = [eye.x + ahead.x, PIVOT_Y, eye.z + ahead.z];
+    }
+    const at = holdOver(this.outer, this.middleOf, home, held.dist / far, held);
+    return { ...held, x: at.x, z: at.z };
+  }
+
+  /** A programmed move. It ends at a set time, at the goal exactly. */
+  private go(to: Pose, animate: boolean, landing = false) {
+    this.goal = { ...to };
+    this.coast = this.anchor = null;
+    if (!animate || prefersReducedMotion()) return this.arrive();
+    const from = { ...this.pose, turn: nearTurn(to.turn, this.pose.turn) };
+    const way = Math.hypot(...eyeOf(from).sub(eyeOf(to)).toArray());
+    const walks = !from.dist && !to.dist && Math.abs(from.y - to.y) < 0.01;
+    const onFoot = walks && this.clearWay(from, to);
+    const hop = onFoot || (from.dist && to.dist) ? null : walks ? clamp(way * 0.3, 3, 7) : 0;
+    const seconds = landing
+      ? clamp(0.25 + way * 0.04, 0.3, 0.8)
+      : onFoot
+        ? clamp(0.35 + way * 0.12, 0.4, 0.9)
+        : hop === null
+          ? 0.8
+          : 1.15;
+    this.flight = { from, t: 0, seconds, hop, landing };
+  }
+
+  private clearWay(a: Pose, b: Pose) {
+    const end = slide(this.world.ground, a, b);
+    return Math.hypot(a.x - b.x, a.z - b.z) < 5 && Math.hypot(end.x - b.x, end.z - b.z) < 0.02;
+  }
+
+  private arrive() {
+    this.flight = null;
+    this.pose = { ...this.goal };
+    this.mid = { ...this.goal };
+    this.placed = true;
+  }
+
+  /** Where a flight is at its time `t` (0 to 1). The goal may still move meanwhile. */
+  private airborne({ from, hop }: Flight, t: number): Pose {
+    const to = this.goal;
+    const e = ease(t);
+    const out = { ...to };
+    for (const k of AXES) out[k] = lerp(from[k], to[k], e);
+    if (hop === null) {
+      // Between maps of different lenses: grow the picture evenly, not the distance
+      if (from.dist && to.dist) {
+        out.dist = from.dist * (to.dist / from.dist) ** e;
+        out.lens = from.lens * (to.lens / from.lens) ** e;
+      }
+      return out;
+    }
+    // Up, over, and straight down: never through the shelves beside a narrow aisle
+    const [a, b] = [eyeOf(from), eyeOf(to)];
+    const [down, up] = [from.dist > 0, to.dist > 0];
+    const over = ease(clamp(down ? t / 0.75 : up ? (t - 0.25) / 0.75 : (t - 0.15) / 0.7, 0, 1));
+    const rise = ease(clamp(down ? (t - 0.1) / 0.9 : up ? t / 0.9 : t, 0, 1));
+    const arch = Math.sin(Math.PI * t) ** 2;
+    out.x = lerp(a.x, b.x, over);
+    out.y = lerp(a.y, b.y, rise) + hop * arch;
+    out.z = lerp(a.z, b.z, over);
+    out.dist = 0;
+    if (hop) out.tilt = lerp(out.tilt, Math.min(out.tilt, 55 * RAD), arch);
+    return out;
   }
 
   /**
-   * A gesture takes over: whatever is in motion ends where the picture is now. A grab (`dead`) stops it
-   * dead, anything else lets a flight coast to a halt.
+   * A gesture takes over. A flight ends at the valid pose nearest to where it is: on the maps that is mostly
+   * right there, and on a walk the floor underneath. A grab (`dead`) also stops what is still gliding.
    */
   private interrupt(dead = false) {
-    this.refit = null;
-    this.flyToken++;
+    this.coast = null;
+    clearTimeout(this.tapTimer);
     this.onTap?.(null, { x: 0, y: 0 }); // what a tap showed is about a view that is going away
-    if (this.flying || dead) {
-      const c = this.controls;
-      const p = c.getPosition(this.v1, false);
-      const t = c.getTarget(this.v2, false);
-      c.smoothTime = 0.2;
-      void c.setLookAt(p.x, p.y, p.z, t.x, t.y, t.z, !dead);
-      c.normalizeRotations();
+    if (this.flight?.landing) return;
+    if (this.flight) {
+      this.refit = null;
+      const to = this.hold(this.pose);
+      this.flight = null;
+      if (AXES.some((k) => Math.abs(to[k] - this.pose[k]) > 1e-3)) this.go(to, true, true);
+      else this.goal = to;
+      if (!this.flight) this.arrive();
+    } else if (dead && this.moving) {
+      this.refit = this.anchor = null;
+      this.goal = { ...this.pose };
+      this.mid = { ...this.pose };
     }
-    this.flying = false;
   }
 
-  // ---------------------------------------------------------------- view
+  // ---------------------------------------------------------------- the canvas
 
   setViewport(w: number, h: number) {
     this.size = { w, h };
-    this.rect = this.el.getBoundingClientRect();
-    this.updateProjection();
+    const { left, top } = this.el.getBoundingClientRect();
+    this.rect = { left, top };
+    this.reframe();
   }
 
   /** Room the panel or bottom sheet takes over the canvas, so the view centres in what is left. */
   setInsets(right: number, bottom: number) {
     if (right === this.insets.right && bottom === this.insets.bottom) return;
     this.insets = { right, bottom };
-    this.updateProjection();
+    this.reframe();
   }
 
-  private updateProjection() {
+  private reframe() {
+    if (!this.started || prefersReducedMotion()) this.offset = { ...this.insets };
+    this.project();
+    if (this.refit) this.refit();
+    else this.goal = this.hold(this.goal);
+    this.regrip();
+  }
+
+  private project() {
     const { w, h } = this.size;
-    const { right, bottom } = this.insets;
+    const { right, bottom } = this.offset;
     // A virtual frame wider/taller than the canvas, cropped so its centre is the free area's centre.
     const fw = w + right;
     const fh = h + bottom;
-    this.camera.fov = (2 * Math.atan(Math.tan((BASE_FOV * Math.PI) / 360) * (fh / h)) * 180) / Math.PI;
+    this.camera.fov = (2 * Math.atan(halfTan(BASE_FOV) * (fh / h)) * 180) / Math.PI;
     this.camera.aspect = fw / fh;
     if (right || bottom) this.camera.setViewOffset(fw, fh, right, bottom, w, h);
     else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
-    this.refit?.();
+  }
+
+  private free() {
+    return { w: Math.max(this.size.w - this.insets.right, 80), h: Math.max(this.size.h - this.insets.bottom, 80) };
   }
 
   /** Half-view tangents of the free part of the canvas. */
-  private viewTan() {
-    const tan = Math.tan((BASE_FOV * Math.PI) / 360) / this.size.h;
-    return {
-      x: tan * Math.max(this.size.w - this.insets.right, 80),
-      y: tan * Math.max(this.size.h - this.insets.bottom, 80),
-    };
+  private viewTan(lens: number) {
+    const { w, h } = this.free();
+    const tan = halfTan(BASE_FOV) / lens / this.size.h;
+    return { x: tan * w, y: tan * h };
+  }
+
+  /** The same, clear of the controls below, and as far from the top. */
+  private fitTan(fov: number) {
+    const { x, y } = this.viewTan(lensZoom(fov));
+    return { x, y: y * Math.max(0.45, 1 - 104 / this.free().h) };
+  }
+
+  /** A natural lens over the part of the canvas one sees, however much of it the sheet covers. */
+  private walkLens() {
+    const { w, h } = this.free();
+    return (lensZoom(exploreFov(w / h)) * h) / this.size.h;
   }
 
   /** Middle of the free part of the canvas, in client coordinates. */
   private middle() {
-    const r = this.rect;
-    return { x: r.left + (r.width - this.insets.right) / 2, y: r.top + (r.height - this.insets.bottom) / 2 };
+    const { w, h } = this.size;
+    const { right, bottom } = this.offset;
+    return { x: this.rect.left + (w - right) / 2, y: this.rect.top + (h - bottom) / 2 };
   }
 
-  private ndc(x: number, y: number) {
-    const r = this.rect;
-    return new Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
+  /** Metres across a pixel, at one metre from the camera. */
+  private pixel(lens: number) {
+    return (2 * halfTan(BASE_FOV)) / lens / this.size.h;
   }
 
-  /** What is under a pixel: a point on a case, else at shelf height, else out along the ray. */
+  /** Direction through a pixel, for a camera at `p`. */
+  private through(p: Pose, x: number, y: number) {
+    const m = this.middle();
+    const u = this.pixel(p.lens);
+    const dir = heading(p);
+    const right = new Vector3(Math.cos(p.turn), 0, -Math.sin(p.turn));
+    const up = new Vector3().crossVectors(right, dir);
+    return dir
+      .addScaledVector(right, (x - m.x) * u)
+      .addScaledVector(up, (m.y - y) * u)
+      .normalize();
+  }
+
+  /** What is under a pixel: a point on a case, else on the floor (or at shelf height, seen from the maps). */
   private pick(x: number, y: number): { point: Vector3; col: C | null } {
-    this.ray.setFromCamera(this.ndc(x, y), this.camera);
+    const eye = eyeOf(this.pose);
+    const dir = this.through(this.pose, x, y);
+    this.ray.set(eye, dir);
+    this.ray.near = this.camera.near;
     const hit = this.ray.intersectObject(this.world.hitMesh)[0];
     if (hit) return { point: hit.point, col: this.world.cases[hit.instanceId!] ?? null };
-    const eye = this.camera.position;
-    const reach = Math.max(12, eye.y * 4);
-    const p = this.ray.ray.intersectPlane(SHELF_PLANE, new Vector3());
-    if (p && p.distanceTo(eye) < reach) return { point: p, col: null };
-    return { point: this.ray.ray.at(Math.min(reach, this.controls.distance), new Vector3()), col: null };
+    const walks = this.mode === "explore";
+    // Near the horizon the floor runs off to infinity
+    const drop = Math.max(-dir.y, walks ? 0.15 : 0.1);
+    const reach = (eye.y - (walks ? 0 : PIVOT_Y)) / drop;
+    return { point: dir.multiplyScalar(reach).add(eye), col: null };
   }
 
-  // ---------------------------------------------------------------- zoom and pan
+  // ---------------------------------------------------------------- moving the goal
 
-  /** Zoom by `k` (below 1: in) on what is under the pixel. */
-  zoomAt(x: number, y: number, k: number, smoothTime = ZOOM_SMOOTH) {
-    this.interrupt();
-    const now = performance.now();
-    const a = this.anchor;
-    if (!a || now - a.t > 220 || Math.abs(x - a.x) + Math.abs(y - a.y) > 3) {
-      const hit = this.aim(this.pick(x, y));
-      this.anchor = { x, y, t: now, g: hit.point, col: hit.col };
-    } else a.t = now;
-    this.glide(this.anchor!.g, x, y, k, smoothTime, this.anchor!.col);
-  }
-
-  /**
-   * Where a zoom at a case should end: in front of books. From afar it aims for shelves at eye height
-   * rather than the top or the back it happened to hit: those of the nearest case there that faces the
-   * view (its back-to-back neighbour, if need be), else round at the front of the case itself. Up close,
-   * where that would tug the picture sideways, the point is taken as it is. `col` is the case to turn to.
-   */
-  private aim(hit: { point: Vector3; col: C | null }) {
-    const { point } = hit;
-    if (!hit.col) return hit;
-    const far = smoothstep(5, 10, this.camera.position.distanceTo(point));
-    const heading = this.camera.getWorldDirection(this.v1).setY(0).normalize();
-    let col: C | null = null;
-    let best = Infinity;
-    for (const c of this.world.cases) {
-      const d = Math.hypot(c.center.x - point.x, c.center.z - point.z);
-      if (d < best && d < c.width / 2 + 1.2 && heading.dot(c.front) < -Math.cos(FACING)) [col, best] = [c, d];
-    }
-    if (!col && far === 1) col = hit.col;
-    if (!col || !far) return { point, col: col === hit.col ? col : null };
-    const off = this.v2.subVectors(point, col.center);
-    const side = this.v3.set(col.front.z, 0, -col.front.x);
-    const along = clamp(off.dot(side), 0.1 - col.width / 2, col.width / 2 - 0.1);
-    const shelves = this.v1
-      .copy(col.center)
-      .addScaledVector(side, along)
-      .addScaledVector(col.front, col.depth / 2)
-      .setY(clamp(off.y, 0.3, Math.min(col.height - 0.3, 1.5)));
-    return { point: point.lerp(shelves, far), col };
-  }
-
-  /**
-   * Move the camera so the world point `g` shows at the pixel, `k` times as far away as it is now.
-   * The view direction stays, so this is a pan, a zoom, or both at once. A zoom in explore mode steers
-   * it: tilted for the distance, and turned to face the shelves of the case `col` it is closing in on.
-   */
-  private glide(g: Vector3, x: number, y: number, k: number, smoothTime: number, col: C | null = null) {
-    const c = this.controls;
-    const pos = c.getPosition(this.v1, true);
-    const dir = c.getTarget(this.v2, true).sub(pos);
-    const radius = dir.length();
-    dir.divideScalar(radius);
-    const d = Math.max(pos.distanceTo(g), 1e-3);
-    let s = zoomDistance(d, k, NEAR, this.far);
-    if (this.mode === "overview" && s < Math.min(d, OVERVIEW_NEAR)) this.setMode("explore");
-    if (this.mode === "explore" && s !== d) {
-      const polar = Math.acos(clamp(-dir.y, -1, 1));
-      const tilted = clamp(polar + tiltStep(polar, s, s / d), c.minPolarAngle, c.maxPolarAngle);
-      let heading = Math.atan2(dir.x, dir.z);
-      if (col) heading += yawStep(heading, Math.atan2(-col.front.x, -col.front.z), s, s / d);
-      dir.set(Math.sin(heading) * Math.sin(tilted), -Math.cos(tilted), Math.cos(heading) * Math.sin(tilted));
-    }
-    // The pixel's ray in the view as it will be
-    const right = this.v3.crossVectors(dir, UP).normalize();
-    const up = this.v4.crossVectors(right, dir);
-    const n = this.ndc(x, y);
-    const px = this.v5.set(n.x, n.y, 0.5).applyMatrix4(this.camera.projectionMatrixInverse);
-    const u = right.multiplyScalar(px.x).addScaledVector(up, px.y).addScaledVector(dir, -px.z).normalize();
-    // A plain pan keeps the camera's height, like sliding a map, where the ray meets the point's level cleanly
-    if (k === 1 && Math.abs(u.y) > 0.05) {
-      const level = (pos.y - g.y) / -u.y;
-      if (level > d / 3 && level < d * 3) s = level;
-    }
-    pos.copy(g).addScaledVector(u, -s);
-    pos.y = Math.max(pos.y, FLOOR_Y + 0.2);
-    // The orbit point stops at the wall the view runs into, so the camera can still come up to that wall
-    const wall = exitDistance(pos.x, pos.z, dir.x, dir.z, this.bounds);
-    const r = Math.max(
-      Math.min(pivotDistance(pos.y, dir.y, (radius * s) / d, Math.max(12, pos.y * 4)), wall),
-      MIN_RADIUS,
-    );
-    // Out of the building: slide the camera back with its orbit point rather than turn it
-    const target = this.v4.copy(pos).addScaledVector(dir, r);
-    const held = this.bounds.clampPoint(target, this.v3);
-    pos.add(held).sub(target);
-    c.smoothTime = smoothTime;
-    void c.setLookAt(pos.x, pos.y, pos.z, held.x, held.y, held.z, true);
-    c.normalizeRotations();
+  private set(next: Pose, follow: number) {
+    this.goal = this.hold(next);
+    this.follow = follow;
     this.refit = null;
   }
 
-  /** Put the orbit point on what the middle of the view shows, without moving the picture. */
-  private repivot() {
-    const c = this.controls;
-    const pos = c.getPosition(this.v1, false);
-    const target = c.getTarget(this.v2, false);
-    const radius = pos.distanceTo(target);
-    const dir = target.sub(pos).divideScalar(radius);
-    const reach = Math.max(10, pos.y * 3);
-    this.ray.set(pos, dir);
-    const hit = this.ray.intersectObject(this.world.hitMesh)[0];
-    const r =
-      hit && hit.distance < reach ? Math.max(hit.distance, MIN_RADIUS) : pivotDistance(pos.y, dir.y, radius, reach);
-    const pivot = dir.multiplyScalar(r).add(pos);
-    if (this.bounds.containsPoint(pivot)) void c.setLookAt(pos.x, pos.y, pos.z, pivot.x, pivot.y, pivot.z, false);
+  /** The map `p`, slid level until the world point `g` shows at the pixel. */
+  private slid(p: Pose, g: Vector3, x: number, y: number): Pose {
+    const dir = this.through(p, x, y);
+    if (dir.y > -0.1) dir.setY(-0.1);
+    const back = heading(p).multiplyScalar(p.dist);
+    const s = (PIVOT_Y - back.y - g.y) / -dir.y;
+    return { ...p, x: g.x - dir.x * s + back.x, z: g.z - dir.z * s + back.z };
   }
 
+  /** Where a world point shows, for a camera at `p`. */
+  private pixelOf(p: Pose, g: Vector3) {
+    const m = this.middle();
+    const v = g.clone().sub(eyeOf(p));
+    const dir = heading(p);
+    const right = new Vector3(Math.cos(p.turn), 0, -Math.sin(p.turn));
+    const up = new Vector3().crossVectors(right, dir);
+    const depth = Math.max(v.dot(dir), 0.1) * this.pixel(p.lens);
+    return { x: m.x + v.dot(right) / depth, y: m.y - v.dot(up) / depth };
+  }
+
+  /** Zoom by `k` (below 1: in) on what is under the pixel. */
+  zoomAt(x: number, y: number, k: number, follow = FOLLOW_ZOOM) {
+    this.interrupt();
+    const now = performance.now();
+    const a = this.anchor;
+    if (!a || now - a.t > 250 || Math.abs(x - a.x) + Math.abs(y - a.y) > 3) {
+      const { point: g, col } = this.pick(x, y);
+      this.anchor = { x, y, t: now, g, col };
+    } else a.t = now;
+    const { g, col } = this.anchor!;
+    if (this.mode === "explore") return this.approach(g, col, k, follow);
+    const at = this.pixelOf(this.goal, g);
+    const next = this.hold({ ...this.goal, dist: this.goal.dist * k });
+    this.set(this.slid({ ...this.goal, dist: next.dist }, g, at.x, at.y), follow);
+  }
+
+  /** On a walk a zoom is steps: towards the point and back, with the shelf looked at kept in sight. */
+  private approach(g: Vector3, col: C | null, k: number, follow: number) {
+    const from = this.goal;
+    const [dx, dz] = [g.x - from.x, g.z - from.z];
+    const away = Math.hypot(dx, dz);
+    if (away < 0.05) return;
+    const step = clamp(clamp(away, 1, 7) * (1 - k), -2, Math.max(away - 0.1, 0));
+    const at = slide(this.world.ground, from, { x: from.x + (dx / away) * step, z: from.z + (dz / away) * step });
+    let { tilt } = from;
+    if (col) tilt += Math.atan2(Math.hypot(g.x - at.x, g.z - at.z), EYE - g.y) - Math.atan2(away, EYE - g.y);
+    this.set({ ...from, ...at, tilt }, follow);
+  }
+
+  /** Walks `right` and `forward` metres, along what is in the way. */
+  private stroll(right: number, forward: number, follow: number) {
+    const { goal } = this;
+    const [sin, cos] = [Math.sin(goal.turn), Math.cos(goal.turn)];
+    const to = { x: goal.x + cos * right - sin * forward, z: goal.z - sin * right - cos * forward };
+    this.set({ ...goal, ...slide(this.world.ground, goal, to) }, follow);
+  }
+
+  /** Moves what is in view by so many pixels. */
+  private shift(dx: number, dy: number, follow: number, depth = 3) {
+    if (this.mode === "explore") {
+      const m = this.pixel(this.goal.lens) * depth;
+      // The floor at that depth goes by faster than what stands on it
+      return this.stroll(-dx * m, dy * m * clamp(depth / EYE, 1, 2.2), follow);
+    }
+    const { goal } = this;
+    const m = this.pixel(goal.lens) * goal.dist;
+    const right = -dx * m;
+    const north = (dy * m) / Math.cos(goal.tilt);
+    const [sin, cos] = [Math.sin(goal.turn), Math.cos(goal.turn)];
+    const x = goal.x + cos * right - sin * north;
+    const z = goal.z - sin * right - cos * north;
+    this.set({ ...goal, x, z }, follow);
+  }
+
+  /** Turns and tilts with the hand: the model about the middle of the view, or on a walk the head. */
+  private look(dx: number, dy: number) {
+    if (this.mode === "plan") return;
+    const { goal } = this;
+    if (this.mode === "explore") {
+      const a = this.pixel(goal.lens) * 1.5;
+      return this.set({ ...goal, turn: goal.turn + dx * a, tilt: goal.tilt + dy * a }, FOLLOW_DRAG);
+    }
+    const a = ORBIT / this.size.h;
+    this.set({ ...goal, turn: goal.turn - dx * a, tilt: this.tilted(-dy * a) }, FOLLOW_DRAG);
+  }
+
+  /** The tilt of the model, turned as far as the camera stays above the walls at this distance. */
+  private tilted(by: number) {
+    const low = Math.acos(clamp((MAP_LOW - PIVOT_Y) / this.goal.dist, 0, 1));
+    return Math.min(this.goal.tilt + by, Math.max(low, MAP_TILT[0]));
+  }
+
+  // ---------------------------------------------------------------- mouse, trackpad and fingers
+
   private bindPointer() {
-    const el = this.el;
-    /** Pointers on the canvas; `button` is the mouse button that went down (0 for fingers). */
-    const pts = new Map<number, { x: number; y: number; button: number }>();
-    /** The world point held under the pointer, or between two fingers, and the case a pinch closes in on. */
-    let grab: { point: Vector3; col: C | null } | null = null;
-    let spread = 0;
-    let tap: { x: number; y: number; t: number } | null = null; // a press that may still be a tap
-    let lastTap = { x: 0, y: 0, t: 0 };
+    const { el } = this;
+    const { signal } = this.input;
+    type Spot = { x: number; y: number };
+    /** Pointers on the canvas; `turns` for a drag that turns the view. */
+    const pts = new Map<number, Spot & { turns: boolean }>();
+    /** Where the pointer went down, or a finger was left over, until it becomes a drag. */
+    let press: Spot | null = null;
+    let slop = 6;
+    /** Moves the view by the pixels one pointer has gone. */
+    let drag: ((dx: number, dy: number) => void) | null = null;
+    /** Two fingers: where they came down, and what they turned out to be doing. */
+    let pair: { from: [Spot, Spot]; move: (() => void) | null } | null = null;
+    let trail: (Spot & { t: number })[] = [];
+    let tap: (Spot & { t: number }) | null = null;
+    let downAt = 0;
+    /** Where the mouse last was with Shift held and no button down: from there on it turns the view. */
+    let hover: Spot | null = null;
 
-    const pans = () => {
-      const [first] = pts.values();
-      return !!first && (pts.size > 1 || this.mode === "overview" || first.button !== 0);
-    };
-    const hold = () => {
+    const tapped = (at: Spot) =>
+      this.onTap?.(this.pick(at.x, at.y).col, { x: at.x - this.rect.left, y: at.y - this.rect.top });
+
+    const two = () => {
       const [a, b] = [...pts.values()];
-      if (!a) return null;
-      return b
-        ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) }
-        : { x: a.x, y: a.y, d: 0 };
+      return [a!, b!] as [Spot, Spot];
     };
-    /** Take hold of the world again whenever the fingers on it change, so nothing jumps. */
-    const regrab = () => {
-      const h = hold();
-      grab = !h || !pans() ? null : h.d ? this.aim(this.pick(h.x, h.y)) : this.pick(h.x, h.y);
-      spread = h?.d ? Math.max(h.d, PINCH_MIN) : 0;
+    const span = ([a, b]: [Spot, Spot]) => ({
+      x: (a.x + b.x) / 2,
+      y: (a.y + b.y) / 2,
+      d: Math.max(Math.hypot(a.x - b.x, a.y - b.y), PINCH_MIN),
+      a: Math.atan2(b.y - a.y, b.x - a.x),
+    });
+
+    /** Takes hold of the world where the pointer is now. */
+    const grab = (at: Spot & { turns: boolean }) => {
+      if (at.turns && this.mode !== "plan") return (dx: number, dy: number) => this.look(dx, dy);
+      const { point } = this.pick(at.x, at.y);
+      if (this.mode === "explore") {
+        const depth = clamp(point.distanceTo(eyeOf(this.pose)), 1.2, 5);
+        return (dx: number, dy: number) => this.shift(dx, dy, FOLLOW_DRAG, depth);
+      }
+      let { x, y } = at;
+      return (dx: number, dy: number) => {
+        [x, y] = [x + dx, y + dy];
+        this.set(this.slid(this.goal, point, x, y), FOLLOW_DRAG);
+      };
     };
 
-    const tapAt = (x: number, y: number) => {
-      const now = performance.now();
-      const hit = this.pick(x, y);
-      if (now - lastTap.t < DOUBLE_TAP_MS && Math.hypot(x - lastTap.x, y - lastTap.y) < 30) {
-        lastTap.t = 0;
-        this.onTap?.(null, { x, y });
-        return this.zoomAt(x, y, 0.4, 0.3);
-      }
-      lastTap = { x, y, t: now };
-      if (this.mode === "overview" && hit.col) {
-        this.divedAt = now;
-        return this.frameCase(hit.col, hit.col.center.clone().setY(Math.min(hit.col.height * 0.55, 1.4)));
-      }
-      this.onTap?.(hit.col, { x: x - this.rect.left, y: y - this.rect.top });
+    /** Two fingers side by side tilt, or on a walk look round. Else they zoom, turn and move at once. */
+    const grabPair = (how: "pinch" | "upright" | "level") => {
+      let last = span(two());
+      if (how !== "pinch" && (this.mode === "explore" || (this.mode === "overview" && how === "upright")))
+        return () => {
+          const now = span(two());
+          this.look(this.mode === "explore" ? now.x - last.x : 0, now.y - last.y);
+          last = now;
+        };
+      const { point, col } = this.pick(last.x, last.y);
+      let twist = 0;
+      return () => {
+        const now = span(two());
+        const k = clamp(last.d / now.d, 0.5, 2);
+        const by = nearTurn(0, now.a - last.a);
+        last = now;
+        const was = Math.max(Math.abs(twist) - TWIST_SLOP, 0) * Math.sign(twist);
+        twist += by;
+        const turn = Math.max(Math.abs(twist) - TWIST_SLOP, 0) * Math.sign(twist) - was;
+        if (this.mode === "explore") {
+          this.approach(point, col, k, FOLLOW_DRAG);
+          if (turn) this.set({ ...this.goal, turn: this.goal.turn + turn }, FOLLOW_DRAG);
+          return;
+        }
+        const next = { ...this.goal, dist: this.goal.dist * k };
+        if (this.mode === "overview") next.turn += turn;
+        this.set(this.slid({ ...next, dist: this.hold(next).dist }, point, now.x, now.y), FOLLOW_DRAG);
+      };
     };
 
-    // Set the binding before camera-controls reads it, and keep it for the entire drag.
+    /** Starts over with the pointers there are: nothing jumps when a finger joins or leaves. */
+    const regrip = () => {
+      drag = pair = null;
+      trail = [];
+      if (pts.size > 1) {
+        press = null;
+        const [a, b] = two();
+        pair = { from: [{ ...a }, { ...b }], move: null };
+      } else {
+        const [p] = pts.values();
+        press = p ? { x: p.x, y: p.y } : null;
+      }
+    };
+    this.regrip = () => void (pts.size && regrip());
+    this.letGo = () => {
+      pts.clear();
+      tap = null;
+      regrip();
+    };
+
     el.addEventListener(
       "pointerdown",
       (e) => {
-        if (e.pointerType === "mouse")
-          this.controls.mouseButtons.left =
-            this.mode === "explore" && !e.shiftKey && !e.altKey
-              ? CameraControls.ACTION.ROTATE
-              : CameraControls.ACTION.NONE;
+        if (e.pointerType === "mouse" && pts.size) return; // a second button changes nothing
+        el.setPointerCapture(e.pointerId);
+        hover = null;
+        this.interrupt(true);
+        const turns = e.button !== 0 || e.shiftKey || e.altKey || e.ctrlKey;
+        pts.set(e.pointerId, { x: e.clientX, y: e.clientY, turns });
+        slop = e.pointerType === "mouse" ? 3 : 6;
+        if (pts.size > 1) tap = null;
+        downAt = pts.size > 1 ? -Infinity : e.timeStamp;
+        if (e.pointerType === "touch")
+          el.dispatchEvent(new CustomEvent("mapinput", { bubbles: true, detail: "touch" }));
+        regrip();
       },
-      true,
+      { signal },
     );
-    el.addEventListener("pointerdown", (e) => {
-      // The second click of a double click on a case in the overview: let the walk-in finish
-      if (performance.now() - this.divedAt < 400) return;
-      el.setPointerCapture(e.pointerId);
-      this.interrupt(true);
-      pts.set(e.pointerId, {
-        x: e.clientX,
-        y: e.clientY,
-        button: e.pointerType === "mouse" ? (e.shiftKey || e.altKey ? 2 : e.button) : 0,
-      });
-      // Only the main button taps: a right or middle click is a pan that went nowhere
-      tap = pts.size === 1 && e.button === 0 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
-      if (pts.size === 1 && !pans()) this.repivot();
-      regrab();
-    });
-    const lift = (e: PointerEvent) => {
-      if (!pts.delete(e.pointerId)) return;
-      regrab();
-      if (tap && !pts.size && e.type === "pointerup" && performance.now() - tap.t < 500) tapAt(e.clientX, e.clientY);
-      tap = null;
+
+    const turnByHand = (e: PointerEvent) => {
+      if (e.pointerType !== "mouse" || !e.shiftKey || e.buttons || pts.size || this.mode === "plan") {
+        hover = null;
+        return;
+      }
+      if (hover) this.look(e.clientX - hover.x, e.clientY - hover.y);
+      else this.interrupt(true);
+      hover = { x: e.clientX, y: e.clientY };
     };
-    el.addEventListener("pointermove", (e) => {
+    el.addEventListener("pointerleave", () => (hover = null), { signal });
+
+    el.addEventListener(
+      "pointermove",
+      (e) => {
+        const p = pts.get(e.pointerId);
+        if (!p) return turnByHand(e);
+        // The button came up where the page could not see it (another window took the focus mid-drag)
+        if (e.pointerType === "mouse" && !e.buttons) return lift(e);
+        const [dx, dy] = [e.clientX - p.x, e.clientY - p.y];
+        [p.x, p.y] = [e.clientX, e.clientY];
+        if (pair) {
+          if (!pair.move) {
+            const how = twoFingers(pair.from, two());
+            if (how) pair.move = grabPair(how);
+          } else pair.move();
+          return;
+        }
+        if (press) {
+          if (!dragged(press, p.x, p.y, slop)) return;
+          // The trembling is left out, so the picture sets off without a jump
+          const [x, y] = [p.x - press.x, p.y - press.y];
+          const rest = 1 - slop / Math.hypot(x, y);
+          drag = grab({ ...p, ...press });
+          press = null;
+          drag(x * rest, y * rest);
+        } else drag?.(dx, dy);
+        trail.push({ x: p.x, y: p.y, t: e.timeStamp });
+        while (e.timeStamp - trail[0]!.t > 80) trail.shift();
+      },
+      { signal },
+    );
+
+    const lift = (e: PointerEvent) => {
       const p = pts.get(e.pointerId);
       if (!p) return;
-      // The button came up where the page could not see it (another window took the focus mid-drag)
-      if (e.pointerType === "mouse" && !e.buttons) return lift(e);
-      p.x = e.clientX;
-      p.y = e.clientY;
-      if (tap && Math.hypot(p.x - tap.x, p.y - tap.y) > TAP_SLOP) tap = null;
-      const h = hold();
-      if (tap || !h || !grab || !pans()) return;
-      let k = 1;
-      if (spread && h.d > PINCH_MIN) {
-        k = clamp(spread / h.d, 0.5, 2);
-        spread = h.d;
+      pts.delete(e.pointerId);
+      const ended = e.type === "pointerup";
+      if (ended && drag && trail.length > 1 && !prefersReducedMotion()) {
+        const [a, b] = [trail[0]!, trail.at(-1)!];
+        const speed = Math.hypot(b.x - a.x, b.y - a.y) / Math.max(b.t - a.t, 8);
+        const share = speed && Math.min(1, 2.5 / speed) / Math.max(b.t - a.t, 8);
+        // Held still before letting go: it stays where it was put
+        if (speed > 0.1 && e.timeStamp - b.t < 50)
+          this.coast = { vx: (b.x - a.x) * share * 1000, vy: (b.y - a.y) * share * 1000, move: drag };
       }
-      this.glide(grab.point, h.x, h.y, k, DRAG_SMOOTH, h.d ? grab.col : null);
-    });
-    el.addEventListener("pointerup", lift);
-    el.addEventListener("pointercancel", lift);
-    // Right drag pans and a long press is a hold: neither opens the browser's menu
-    el.addEventListener("contextmenu", (e) => e.preventDefault());
-    let lastPan = -Infinity;
+      if (ended && press && e.pointerType === "touch" && e.timeStamp - downAt < 300) {
+        if (tap && e.timeStamp - tap.t < 350 && !dragged(tap, p.x, p.y, 32)) {
+          tap = null;
+          this.zoomAt(p.x, p.y, 0.5, 0.07);
+        } else {
+          tap = { x: p.x, y: p.y, t: e.timeStamp };
+          // Not yet: a second tap makes it a zoom
+          this.tapTimer = window.setTimeout(() => tapped(p), 300);
+        }
+      } else {
+        tap = null;
+        if (ended && press && e.pointerType !== "touch" && e.button === 0) tapped(p);
+      }
+      regrip();
+    };
+    for (const name of ["pointerup", "pointercancel", "lostpointercapture"] as const)
+      el.addEventListener(name, lift, { signal });
+    addEventListener("blur", () => this.letGo(), { signal });
+    // Right drag turns and a long press is a hold: neither opens the browser's menu
+    el.addEventListener("contextmenu", (e) => e.preventDefault(), { signal });
+    // Nor does the middle button start the browser's own scrolling
+    el.addEventListener("mousedown", (e) => e.button === 1 && e.preventDefault(), { signal });
+
+    const memory = wheelMemory();
     el.addEventListener(
       "wheel",
       (e) => {
         e.preventDefault();
         // Read first: Firefox reports a wheel's lines as pixels to a page that reads the deltas before the mode
-        const { deltaMode } = e;
-        const input = wheelInput(e.deltaX, e.deltaY, deltaMode, e.ctrlKey, e.timeStamp - lastPan < 140);
+        const { deltaMode: mode } = e;
+        const legacy = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY ?? 0;
+        const sample = { dx: e.deltaX, dy: e.deltaY, mode, ctrl: e.ctrlKey, legacy, t: e.timeStamp };
+        const input = wheelInput(sample, memory);
         el.dispatchEvent(new CustomEvent("mapinput", { bubbles: true, detail: input }));
+        if (pts.size) return; // a drag is under way: it has the view
         if (input === "pan") {
-          lastPan = e.timeStamp;
           this.interrupt();
-          this.controls.smoothTime = DRAG_SMOOTH;
-          this.pan(e.deltaX / this.size.h, -e.deltaY / this.size.h);
-          return;
-        }
-        lastPan = -Infinity;
-        this.zoomAt(e.clientX, e.clientY, wheelFactor(e.deltaY, deltaMode, e.ctrlKey, this.size.h));
+          this.anchor = null;
+          this.shift(-e.deltaX, -e.deltaY, FOLLOW_DRAG);
+        } else this.zoomAt(e.clientX, e.clientY, wheelFactor(sample), input === "pinch" ? 0.03 : FOLLOW_ZOOM);
       },
-      { passive: false },
+      { passive: false, signal },
     );
-    // Safari desktop sends cumulative gesture values. Touchscreens already use pointer events.
-    if (matchMedia("(pointer: fine)").matches) {
-      let scale = 1,
-        rotation = 0;
-      for (const name of ["gesturestart", "gesturechange"]) {
-        el.addEventListener(
-          name,
-          (event) => {
-            event.preventDefault();
-            const e = event as MouseEvent & { scale: number; rotation: number };
-            if (name === "gesturechange") {
-              if (e.scale > 0 && scale !== e.scale) this.zoomAt(e.clientX, e.clientY, scale / e.scale);
-              if (this.mode === "explore" && rotation !== e.rotation) {
-                this.interrupt();
-                void this.controls.rotate(((rotation - e.rotation) * Math.PI) / 180, 0, true);
-              }
-            }
-            scale = e.scale;
-            rotation = e.rotation;
-          },
-          { passive: false },
-        );
-      }
-    }
+
+    // Safari reports a trackpad pinch as a gesture with running totals. Fingers on its screen are pointers too.
+    let scale = 1,
+      rotation = 0;
+    for (const name of ["gesturestart", "gesturechange", "gestureend"])
+      el.addEventListener(
+        name,
+        (event) => {
+          event.preventDefault();
+          if (pts.size) return;
+          const e = event as MouseEvent & { scale: number; rotation: number };
+          if (name === "gesturechange") {
+            if (e.scale > 0 && scale !== e.scale) this.zoomAt(e.clientX, e.clientY, scale / e.scale, 0.03);
+            if (this.mode !== "plan" && rotation !== e.rotation)
+              this.set({ ...this.goal, turn: this.goal.turn + (e.rotation - rotation) * RAD }, 0.03);
+          }
+          scale = e.scale;
+          rotation = e.rotation;
+        },
+        { passive: false, signal },
+      );
   }
 
   // ---------------------------------------------------------------- keys and the frame loop
@@ -676,41 +938,98 @@ export class Navigation<C extends NavCase> {
     this.keys.clear();
   }
 
-  private pan(dx: number, dz: number) {
-    const c = this.controls;
-    this.anchor = null;
-    const pos = c.getPosition(this.v1, true);
-    const target = c.getTarget(this.v2, true);
-    const step = Math.max(pos.distanceTo(target), 3);
-    const fwd = this.v3.subVectors(target, pos).setY(0).normalize();
-    target.addScaledVector(fwd, dz * step).addScaledVector(this.v4.crossVectors(fwd, UP), dx * step);
-    void c.moveTo(target.x, target.y, target.z, true);
-    this.refit = null;
-  }
-
-  /** Held keys move the camera every frame: even motion, not the keyboard's repeat rate. */
+  /** Held keys move the goal every frame: even motion, not the keyboard's repeat rate. */
   private stepKeys(dt: number) {
-    let dx = 0;
-    let dz = 0;
-    let zoom = 0;
-    let turn = 0,
-      tilt = 0;
+    let [right, forward, zoom, turn, tilt] = [0, 0, 0, 0, 0];
     for (const code of this.keys) {
       const k = KEYS[code]!;
-      dx += k[0];
-      dz += k[1];
+      right += k[0];
+      forward += k[1];
       zoom += k[2];
       turn += k[3];
       tilt += k[4] ?? 0;
     }
-    const c = this.controls;
-    c.smoothTime = KEY_SMOOTH;
-    if (dx || dz) this.pan(dx * 0.9 * dt, dz * 0.9 * dt);
-    if ((turn || tilt) && this.mode === "explore") void c.rotate(turn * 1.5 * dt, tilt * dt, true);
     if (zoom) {
       const m = this.middle();
-      this.zoomAt(m.x, m.y, Math.exp(-zoom * 1.5 * dt), KEY_SMOOTH);
+      this.zoomAt(m.x, m.y, Math.exp(-zoom * 1.4 * dt), FOLLOW_KEY);
     }
+    const walks = this.mode === "explore";
+    if (right || forward) {
+      const slant = right && forward ? Math.SQRT1_2 : 1;
+      this.anchor = null;
+      if (walks) this.stroll(right * slant * WALK_SPEED * dt, forward * slant * WALK_SPEED * dt, FOLLOW_KEY);
+      else {
+        const px = 0.8 * this.size.h * slant * dt;
+        this.shift(-right * px, forward * px, FOLLOW_KEY);
+      }
+    }
+    if ((turn || tilt) && this.mode !== "plan") {
+      // On a walk the head turns the way the key points, on the model the camera goes round that way
+      const by = (walks ? -1 : 1) * turn * 1.5 * dt;
+      const next = walks ? this.goal.tilt + tilt * dt : this.tilted(tilt * dt);
+      this.set({ ...this.goal, turn: this.goal.turn + by, tilt: next }, FOLLOW_KEY);
+    }
+  }
+
+  private stepCoast(dt: number) {
+    const { coast } = this;
+    if (!coast) return;
+    coast.move(coast.vx * dt, coast.vy * dt);
+    const slower = Math.exp(-dt / COAST);
+    coast.vx *= slower;
+    coast.vy *= slower;
+    if (Math.hypot(coast.vx, coast.vy) < 12) this.coast = null;
+  }
+
+  /** The camera after `dt` more seconds. True while it is on its way. */
+  private advance(dt: number) {
+    const { flight, goal, mid, pose } = this;
+    if (flight) {
+      flight.t += dt / flight.seconds;
+      if (flight.t >= 1) this.arrive();
+      else this.pose = this.airborne(flight, flight.t);
+      return true;
+    }
+    // A tenth of a pixel or so from the goal is there
+    const scale = Math.max(pose.dist, 1) / pose.lens;
+    const off = (p: Pose) =>
+      Math.max(Math.hypot(goal.x - p.x, goal.y - p.y, goal.z - p.z), Math.abs(goal.dist - p.dist)) / scale +
+      Math.abs(goal.turn - p.turn) +
+      Math.abs(goal.tilt - p.tilt) +
+      Math.abs(goal.lens - p.lens);
+    if (off(pose) + off(mid) < 3e-4) {
+      const last = off(pose) > 0;
+      if (last) this.arrive();
+      return last;
+    }
+    const share = prefersReducedMotion() ? 1 : 1 - Math.exp(-dt / this.follow);
+    const before = { x: pose.x, z: pose.z };
+    for (const k of AXES) {
+      mid[k] = lerp(mid[k], goal[k], share);
+      pose[k] = lerp(pose[k], mid[k], share);
+    }
+    if (this.mode === "explore") {
+      // The straight line to the goal may cut a corner that the goal itself went round
+      const at = slide(this.world.ground, before, pose);
+      [pose.x, pose.z] = [at.x, at.z];
+      const left = (p: { x: number; z: number }) => Math.hypot(goal.x - p.x, goal.z - p.z);
+      // Held up by something, and no closer than before: this is where it ends
+      if (Math.hypot(at.x - before.x, at.z - before.z) < 1e-3 && left(at) > 1e-4 && left(at) >= left(before))
+        [goal.x, goal.z, mid.x, mid.z] = [at.x, at.z, at.x, at.z];
+    }
+    return true;
+  }
+
+  /** The sheet moved: the middle of the view follows it. */
+  private easeOffset(dt: number) {
+    const { offset, insets } = this;
+    const [dr, db] = [insets.right - offset.right, insets.bottom - offset.bottom];
+    if (!dr && !db) return false;
+    const share = Math.abs(dr) + Math.abs(db) < 0.5 ? 1 : 1 - Math.exp(-dt / 0.08);
+    offset.right += dr * share;
+    offset.bottom += db * share;
+    this.project();
+    return true;
   }
 
   /** Once a frame. True when the camera moved. */
@@ -718,21 +1037,95 @@ export class Navigation<C extends NavCase> {
     this.started = true;
     dt = Math.min(dt, 0.1); // after a hitch the motion carries on; it does not leap to its end
     if (this.keys.size) this.stepKeys(dt);
-    const moved = this.controls.update(dt);
-    // settled (a cut under reduced motion moves for one frame, and fires no rest event)
-    if (this.moving && !moved) this.locate();
+    this.stepCoast(dt);
+    const slid = this.easeOffset(dt);
+    const moved = this.advance(dt) || slid || this.placed;
+    this.placed = false;
+    if (moved) {
+      this.place();
+      this.onChange();
+    } else if (this.moving) this.locate();
     this.moving = moved;
-    // The controls write the camera every frame, moved or not, so the lift is put back every frame too
-    const eye = this.camera.position;
-    if (moved) this.lift = liftOver(eye.x, eye.z, this.solids);
-    if (eye.y < this.lift) {
-      eye.y = this.lift;
-      this.camera.lookAt(this.controls.getTarget(this.v1, false));
-    }
     return moved;
   }
 
-  dispose() {
-    this.controls.dispose();
+  private place() {
+    const { camera, pose } = this;
+    camera.position.copy(eyeOf(pose));
+    camera.rotation.set(pose.tilt - Math.PI / 2, pose.turn, 0);
+    // The near plane just short of the building keeps depth precise from as high up as the plan is seen
+    const away = this.shell.distanceToPoint(camera.position);
+    const near = Math.max(0.05, away / 2);
+    if (near !== camera.near || pose.lens !== camera.zoom) {
+      camera.near = near;
+      camera.far = Math.max(400, away + 100);
+      camera.zoom = pose.lens;
+      camera.updateProjectionMatrix();
+    }
+    camera.updateMatrixWorld();
   }
+
+  dispose() {
+    clearTimeout(this.tapTimer);
+    this.input.abort();
+  }
+}
+
+// ---------------------------------------------------------------- what stands on the floor
+
+/** The shapes of the room as one walks round them, cut to the furniture itself. `blocks`: boxes for all the rest. */
+export function roomSolids(columns: Iterable<Column>, blocks: { c: Vector3; hx: number; hz: number }[]): Solid[] {
+  const box = (x: number, z: number, yaw: number, w: number, d: number, tall: boolean, round = 0): Solid => ({
+    x,
+    z,
+    cos: Math.cos(yaw),
+    sin: Math.sin(yaw),
+    hw: w / 2,
+    hd: d / 2,
+    round,
+    tall,
+  });
+  const ring = (x: number, z: number, mid: number, half: number, from: number, to: number): Solid => ({
+    x,
+    z,
+    cos: Math.cos(mid),
+    sin: Math.sin(mid),
+    hw: 0,
+    hd: (to - from) / 2,
+    arc: { r: (from + to) / 2, half },
+    tall: true,
+  });
+  const solids: Solid[] = [];
+  // The round cases stand in half rings, closed at the ends and in the middle
+  for (const { x, z } of islands)
+    for (const side of [-1, 1])
+      solids.push(ring(x, z, (side * Math.PI) / 2, SWEEP + 0.02, RADIUS - DEPTH - 0.03, RADIUS + DEPTH + 0.03));
+  for (const c of columns)
+    if (!c.arc) solids.push(box(c.center.x, c.center.z, c.angle, c.width + 2 * endPanel, c.depth + 0.02, true));
+  for (const { x, z } of islands) solids.push(box(x, z, 0, 1.76, 1.76, false, 0.88));
+  for (const { x, z, w, d, oval } of study) solids.push(box(x, z, 0, w, d, false, oval ? d / 2 : 0.03));
+  for (const { x, z, yaw, w, d } of carrels) solids.push(box(x, z, yaw, w, d, true));
+  // A chair's back leans out behind the seat
+  for (const { x, z, yaw, rolling } of chairs)
+    solids.push(box(x + 0.04 * Math.sin(yaw), z + 0.04 * Math.cos(yaw), yaw, 0.5, 0.54, false, rolling ? 0.25 : 0.08));
+  // The desk: a half round counter to sit at, and the bowed front before it
+  solids.push(
+    ring(reception.x, reception.z, Math.PI / 2, Math.PI / 2 - 0.12, 0.46, 1.24),
+    ring(reception.x, reception.z + 1.45, -Math.PI / 2, 0.85, 1.77, 1.96),
+  );
+  // The model's own boxes are wider than these: they hold the chairs as well
+  const drawn = [
+    ...islands.flatMap(({ x, z }) => [-1, 1].map((side) => ({ x, z: z + side * RADIUS }))),
+    ...study,
+    { x: reception.x, z: reception.z + 0.39 },
+    ...carrels.map(({ x, z, yaw }) => ({ x: x + 0.21 * Math.sin(yaw), z: z + 0.21 * Math.cos(yaw) })),
+  ];
+  for (const { c, hx, hz } of blocks) {
+    if (drawn.some((p) => Math.hypot(p.x - c.x, p.z - c.z) < 0.02)) continue;
+    // The bins and the carton by the door, and the copier. Walls are thinner, piers thicker
+    const thin = Math.min(hx, hz);
+    const low = Math.hypot(c.x - copier.x, c.z - copier.z) < 0.02 || (thin > 0.2 && thin < 0.25);
+    solids.push(box(c.x, c.z, 0, 2 * hx, 2 * hz, !low));
+  }
+  return solids;
 }

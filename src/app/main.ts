@@ -13,9 +13,9 @@ import {
   type Submission,
 } from "../lib/shelves";
 import type { BookDetail, SearchMode, Section } from "../lib/types";
-import { escapeHtml, padCode } from "../lib/text";
+import { compressNumbers, escapeHtml, padCode } from "../lib/text";
 import type { LibraryScene } from "../scene/library";
-import type { NavMode } from "../scene/navigation";
+import { nextView, startView, type NavMode } from "../scene/nav-math";
 import { CatalogClient } from "./catalog-client";
 import {
   cardHtml,
@@ -59,10 +59,12 @@ const results = $("results");
 const sentinel = $("sentinel");
 const detailView = $("detailView");
 const toastEl = $("toast");
-const colTip = $("colTip");
 const nav = $("nav");
 const navHint = $("navHint");
-const navMode = $("navMode");
+const colTip = $("colTip");
+const navView = $("navView");
+const navViews = $("navViews");
+const navTool = $("navTool");
 const navWhere = $("navWhere");
 const guide = $("guide");
 
@@ -78,6 +80,31 @@ interface Place {
   label: string;
   steps: string[];
 }
+
+/**
+ * Storage can be blocked (private mode, embedded views): then nothing is remembered. `forTab` keeps it only while
+ * the tab is open.
+ */
+function stored(key: string, set?: string, forTab = false): string | null {
+  try {
+    const store = forTab ? sessionStorage : localStorage;
+    if (set) store.setItem(key, set);
+    return store.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+const VIEW_KEY = "bm.view";
+/** The view of an earlier visit, from when the choice outlived the tab: every visit now opens on the model. */
+try {
+  localStorage.removeItem(VIEW_KEY);
+} catch {}
+/**
+ * The view the reader chose. A search may leave it for a look at the shelf, and closing the book returns to it.
+ * It lasts while the tab is open, through reloads; a new visit starts on the 3D model.
+ */
+let chosenView = startView(params.get("view"), stored(VIEW_KEY, undefined, true));
 
 const state = {
   mode: readMode(params),
@@ -402,8 +429,9 @@ function closeDetail(viaHistory = true) {
   listView.hidden = false;
   if (card) results.querySelector<HTMLElement>(card)?.focus(); // back to the keyboard's place in the list
   document.title = "קטלוג הספרייה";
+  const zoomed = scene?.hasFocus && chosenView === "plan";
   scene?.clearFocus();
-  scene?.overview();
+  if (zoomed || scene?.mode !== chosenView) scene?.show(chosenView);
   // A book opened from a link has no page of ours behind it: going back would leave the catalog
   if (viaHistory && history.state?.inApp) history.back();
   else syncUrl();
@@ -420,8 +448,9 @@ function renderLocation(fly: boolean) {
     currentHits = [];
     body.innerHTML = rareHtml();
     // Not left standing at the shelf of the book before
-    if (scene?.hasFocus) scene.overview();
+    const stood = scene?.hasFocus;
     scene?.clearFocus();
+    if (stood) scene?.show(chosenView);
     return;
   }
   if (shelfLoadFailed) {
@@ -436,12 +465,15 @@ function renderLocation(fly: boolean) {
 }
 
 function focusHits(hits: ShelfHit[]) {
+  colTip.hidden = true;
   if (!scene || !hits.length) return scene?.clearFocus();
   const first = hits[0]!;
   const label =
-    hits.length > 1 && new Set(hits.map((h) => h.col)).size > 1
+    new Set(hits.map((h) => h.col)).size > 1
       ? `${hits.length} מדפים`
-      : `${placeText(first.col, " · ")} · מדף ${first.shelf}`;
+      : hits.length > 1
+        ? `${placeText(first.col, " · ")} · מדפים ${compressNumbers(hits.map((h) => h.shelf))}`
+        : `${placeText(first.col, " · ")} · מדף ${first.shelf}`;
   scene.focus(hits, label);
 }
 
@@ -465,7 +497,9 @@ detailView.addEventListener("click", (ev) => {
 
 async function share() {
   if (!state.detail) return;
-  const url = location.href;
+  const link = new URL(location.href);
+  link.searchParams.set("view", chosenView);
+  const url = link.href;
   try {
     if (navigator.share) await navigator.share({ title: state.detail.title, url });
     else {
@@ -488,6 +522,9 @@ function urlFor(book?: string) {
   const range = pendingScope ?? scope()?.range;
   if (range) p.set("in", range);
   if (book) p.set("book", book);
+  // The overview goes without saying, unless this device would open in another view
+  if (chosenView !== "overview" || startView(null, stored(VIEW_KEY, undefined, true)) !== "overview")
+    p.set("view", chosenView);
   const s = p.toString();
   return s ? `?${s}` : location.pathname;
 }
@@ -515,6 +552,7 @@ window.addEventListener("popstate", () => {
   if (id) void openBook(id, false);
   else closeDetail(false);
   if (searched) void runSearch();
+  else syncUrl(); // the entry may name a view chosen before this one
 });
 
 document.addEventListener("keydown", (ev) => {
@@ -525,6 +563,7 @@ document.addEventListener("keydown", (ev) => {
   } else if (ev.key === "Escape") {
     if (!guide.hidden) closeGuide();
     else if (!colTip.hidden) colTip.hidden = true;
+    else if (navViews.hasAttribute("data-open")) closeViewMenu();
     else if (state.detail) closeDetail();
     else if (input.value) {
       input.value = "";
@@ -535,10 +574,10 @@ document.addEventListener("keydown", (ev) => {
     } else if (state.open.length) {
       state.open = state.open.slice(0, -1);
       void runSearch();
-    } else if (scene?.mode === "explore") scene.overview();
-  } else if (!ev.ctrlKey && !ev.metaKey && !ev.altKey && mapHasKeys()) {
+    } else if (scene && scene.mode !== "overview") showView("overview");
+  } else if (!ev.defaultPrevented && !ev.ctrlKey && !ev.metaKey && !ev.altKey && mapHasKeys()) {
     if (ev.code === "KeyO") {
-      if (!ev.repeat) toggleMode();
+      if (!ev.repeat && scene) showView(nextView(scene.mode));
     } else if (scene?.key(ev.code, true)) ev.preventDefault();
   }
 });
@@ -563,21 +602,17 @@ type Input = "touch" | "trackpad" | "mouse";
 let device: Input = matchMedia("(pointer: fine)").matches ? "trackpad" : "touch";
 
 function updateHints(mode: NavMode) {
-  const mouse = device === "mouse";
-  const pan = mouse ? "גררו בלחצן ימני להזזה" : "החליקו בשתי אצבעות להזזה";
-  const zoom = mouse ? "גלגלו לזום" : "צבטו לזום";
-  $("guideMove").textContent =
-    device === "trackpad" ? "במשטח המגע, החליקו בשתי אצבעות להזזה וצבטו לזום" : "גררו את המפה להזזה, " + zoom;
-  $("guideZoom").textContent =
-    device === "touch"
-      ? "בסיור גררו לסיבוב והחליקו בשתי אצבעות להזזה"
-      : "בסיור לחצו וגררו לסיבוב, או גררו עם Shift להזזה";
-  navHint.textContent =
-    mode === "overview" ? pan + ", " + zoom + ", לחצו על ארון כדי להיכנס" : "גררו לסיבוב, " + pan + ", " + zoom;
+  const [move, zoom, turn] = {
+    mouse: ["גררו להזזה", "גלגלו לזום", "החזיקו Shift והזיזו את העכבר לסיבוב"],
+    trackpad: ["החליקו בשתי אצבעות להזזה", "צבטו לזום", "החזיקו Shift והזיזו את הסמן לסיבוב"],
+    touch: ["גררו להזזה", "צבטו לזום", "סובבו בשתי אצבעות"],
+  }[device];
+  navHint.textContent = [move, zoom, ...(mode === "plan" ? [] : [turn])].join(", ");
 }
 
 $("scene").addEventListener("mapinput", (ev) => {
-  const next = (ev as CustomEvent).detail === "wheel" ? "mouse" : "trackpad";
+  const { detail } = ev as CustomEvent<"wheel" | "pan" | "pinch" | "touch">;
+  const next = detail === "touch" ? "touch" : detail === "wheel" ? "mouse" : "trackpad";
   if (device === next) return;
   device = next;
   updateHints(scene!.mode);
@@ -586,30 +621,62 @@ $("scene").addEventListener("mapinput", (ev) => {
 /** Map keys work while nothing else has the keyboard: the page itself, the map's own buttons, a book's bar. */
 const mapHasKeys = () => {
   const a = document.activeElement;
-  return !a || a === document.body || nav.contains(a) || !!a.closest(".detail-bar");
+  return !a || a === document.body || a === $("scene") || nav.contains(a) || !!a.closest(".detail-bar");
 };
 
-/** What the mode button does next: its words and its tooltip. */
-const MODE_BUTTON: Record<NavMode, [string, string]> = {
-  overview: ["סיור בין המדפים", "כניסה אל בין המדפים (O)"],
-  explore: ["חזרה למבט על", "חזרה למפת הספרייה כולה (O או Esc)"],
-};
+const VIEW_NAMES: Record<NavMode, string> = { overview: "תלת-ממד", explore: "סיור", plan: "מבט על" };
 
-const toggleMode = () => (scene?.mode === "explore" ? scene.overview() : scene?.explore());
+function showView(mode: NavMode) {
+  chosenView = mode;
+  stored(VIEW_KEY, mode, true);
+  syncUrl();
+  scene?.show(mode);
+}
+
+function setTool(tool: "pan" | "orbit") {
+  nav.dataset.tool = tool;
+  navTool.title = tool === "pan" ? "מעבר לכפתורי סיבוב" : "מעבר לכפתורי הזזה";
+  navTool.setAttribute("aria-label", navTool.title);
+}
 
 let hintTimer = 0;
 function showMode(mode: NavMode) {
   colTip.hidden = true;
-  nav.dataset.mode = mode;
-  const [text, tip] = MODE_BUTTON[mode];
-  $("navModeText").textContent = text;
-  navMode.title = tip;
-  nav.dataset.tool = mode === "overview" ? "pan" : "orbit";
+  nav.dataset.mode = $("scene").dataset.view = mode;
+  const name = VIEW_NAMES[mode];
+  const next = `מעבר לתצוגת ${VIEW_NAMES[nextView(mode)]}`;
+  $("navViewText").textContent = name;
+  $("navStatus").textContent = `תצוגה נוכחית: ${name}`;
+  navView.title = `${next} (O)`;
+  navView.setAttribute("aria-label", `תצוגה: ${name}. ${next}`);
+  for (const b of navViews.querySelectorAll<HTMLElement>("[data-view]"))
+    b.setAttribute("aria-pressed", String(b.dataset.view === mode));
+  setTool(mode === "explore" ? "orbit" : "pan");
   updateHints(mode);
   navHint.classList.add("is-on");
   clearTimeout(hintTimer);
   hintTimer = window.setTimeout(() => navHint.classList.remove("is-on"), 4500);
 }
+
+// A long press on the view button opens all the views. A mouse or the keyboard opens them by resting on it (app.css).
+let menuTimer = 0;
+let menuOpened = false;
+const closeViewMenu = () => navViews.removeAttribute("data-open");
+navView.addEventListener("pointerdown", (ev) => {
+  menuOpened = false;
+  clearTimeout(menuTimer);
+  if (ev.pointerType === "mouse") return;
+  menuTimer = window.setTimeout(() => {
+    menuOpened = true;
+    navViews.setAttribute("data-open", "");
+  }, 420);
+});
+for (const end of ["pointerup", "pointerleave", "pointercancel"])
+  navView.addEventListener(end, () => clearTimeout(menuTimer));
+navView.addEventListener("contextmenu", (ev) => ev.preventDefault());
+document.addEventListener("pointerdown", (ev) => {
+  if (!navViews.contains(ev.target as Node)) closeViewMenu();
+});
 
 /** "Where am I": the row and column the view rests by. */
 function showWhere(col: { id: string } | null) {
@@ -648,10 +715,15 @@ addEventListener("blur", releaseButton);
 nav.addEventListener("click", (ev) => {
   const button = (ev.target as Element).closest<HTMLButtonElement>("button");
   if (!button) return;
-  const { nav: action, key } = button.dataset;
-  if (action === "mode") toggleMode();
-  else if (action === "reset") scene?.overview();
-  else if (action === "switch") nav.dataset.tool = nav.dataset.tool === "pan" ? "orbit" : "pan";
+  const { nav: action, key, view } = button.dataset;
+  if (view) {
+    closeViewMenu();
+    showView(view as NavMode);
+  } else if (action === "next") {
+    if (menuOpened && ev.detail) return; // the click that ends a long press
+    closeViewMenu();
+    if (scene) showView(nextView(scene.mode));
+  } else if (action === "tool") setTool(nav.dataset.tool === "pan" ? "orbit" : "pan");
   else if (key && (!ev.detail || !repeating)) {
     if (key === "Equal" || key === "Minus") scene?.zoom(key === "Equal" ? 0.6 : 1 / 0.6);
     else {
@@ -667,18 +739,8 @@ nav.addEventListener("click", (ev) => {
 
 const GUIDE_SEEN = "bm.guide.seen";
 
-/** Storage can be blocked (private mode, embedded views): then the guide simply shows again. */
-function guideSeen(set?: true): boolean {
-  try {
-    if (set) localStorage.setItem(GUIDE_SEEN, "1");
-    return localStorage.getItem(GUIDE_SEEN) === "1";
-  } catch {
-    return false;
-  }
-}
-
 function showGuide() {
-  if (guideSeen() || state.detail) return;
+  if (stored(GUIDE_SEEN) || state.detail) return;
   guide.hidden = false;
   // A dialog takes the keyboard, unless a search is already being typed
   if (document.activeElement === document.body) $("guideOk").focus({ preventScroll: true });
@@ -686,7 +748,7 @@ function showGuide() {
 
 function closeGuide() {
   if (guide.hidden || guide.classList.contains("out")) return;
-  guideSeen(true);
+  stored(GUIDE_SEEN, "1");
   guide.classList.add("out");
   setTimeout(() => (guide.hidden = true), 250);
 }
@@ -723,10 +785,10 @@ function showColumnTip(col: { id: string } | null, at: { x: number; y: number })
     <ul>${rows}</ul>`;
   colTip.dataset.col = col.id;
   colTip.hidden = false;
-  // Keep the list and its close button between the mode row and the movement controls.
+  // Keep the list and its close button clear of the place name above and the controls below.
   const bounds = nav.getBoundingClientRect();
   const top = bounds.top + 52;
-  const bottom = bounds.bottom - 60;
+  const bottom = bounds.bottom - 80;
   colTip.style.maxHeight = `${bottom - top}px`;
   const { offsetWidth: w, offsetHeight: h } = colTip;
   colTip.style.left = `${Math.max(bounds.left, Math.min(at.x - w / 2, bounds.right - w))}px`;
@@ -767,6 +829,7 @@ async function startScene() {
   scene.onColumnClick = showColumnTip;
   scene.onMode = showMode;
   scene.onWhere = showWhere;
+  if (chosenView !== "overview") scene.show(chosenView, false);
   showMode(scene.mode);
   nav.hidden = false;
   showGuide();

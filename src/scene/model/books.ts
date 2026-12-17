@@ -8,7 +8,7 @@ import {
   type Scene,
 } from "three";
 import { BINDINGS, rng, spineTexture } from "../textures";
-import { carrels, BOARD, DEPTH, type Column } from "./room";
+import { shelfBottom, carrels, BOARD, DEPTH, type Column } from "./room";
 
 export async function buildBooks(scene: Scene, columns: Column[], aniso: number, pause: () => Promise<void>) {
   const rand = rng(42);
@@ -26,7 +26,7 @@ export async function buildBooks(scene: Scene, columns: Column[], aniso: number,
       // Several lower decks in the steel aisles are empty.
       if (col.steel && k < 2 && rand() < 0.19) continue;
       if ((col.id === "r5" || col.id === "r6") && k < 4) continue;
-      const base = col.base + k * gap + BOARD;
+      const base = shelfBottom(col, col.shelves - k);
       let x = -span / 2 + 0.01 * rand();
       const end = x + span * (rand() < 0.065 ? 0.42 : 0.83 + rand() * 0.155);
       while (end - x > 0.024) {
@@ -66,14 +66,19 @@ export async function buildBooks(scene: Scene, columns: Column[], aniso: number,
     }
     await pause();
   }
-  // Reference books on the shelf over the computer bench share the atlas, but have no catalogue IDs.
-  for (const { x, z, pc } of carrels) {
-    if (!pc) continue;
-    const count = 8 + Math.floor(rand() * 13);
+  // Reference books on the shelf above each desk share the atlas, but have no catalogue IDs.
+  for (const { x, z, yaw, w, d, books } of carrels) {
+    const count = books + Math.floor(rand() * (books ? 10 : 4)),
+      back = d / 2 - 0.19;
     for (let i = 0; i < count; i++) {
       const height = 0.21 + rand() * 0.1;
-      book.position.set(x - 0.47 + i * 0.045, 1.32 + height / 2, z + 0.19);
-      book.rotation.set(0, Math.PI, 0);
+      const u = 0.06 - w / 2 + i * 0.045;
+      book.position.set(
+        x + u * Math.cos(yaw) - back * Math.sin(yaw),
+        1.26 + height / 2,
+        z - u * Math.sin(yaw) - back * Math.cos(yaw),
+      );
+      book.rotation.set(0, yaw, 0);
       book.scale.set(0.044, height, 0.22);
       book.updateMatrix();
       matrices.push(book.matrix.clone());

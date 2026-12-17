@@ -230,8 +230,7 @@ svg {
   position: fixed;
   z-index: 50;
   inset-block-end: 10px;
-  left: 50%;
-  translate: -50% 0;
+  left: 8px;
   padding: 3px 12px;
   font-size: 12px;
   font-weight: 700;

@@ -469,7 +469,7 @@ async function init() {
   if (cfg) shelfConfig = cfg;
   else {
     const w = $("configWarning");
-    w.textContent = "⚠ shelf_config.json לא נטען, לכן נקבעו 3 מדפים לעמודות D-G ו-5 לשאר.";
+    w.textContent = "קובץ הגדרות המדפים לא נטען. מוצגת התצורה השמורה ביישום.";
     w.hidden = false;
   }
   mapEl.inert = true;

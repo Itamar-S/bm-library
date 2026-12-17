@@ -78,6 +78,15 @@ describe("shelves", () => {
       row("A1", 3, "106", "110"), // newer row for the same shelf wins
     ]),
   );
+  it("returns both inclusive sides of a shared call number in shelf order", () => {
+    const shared = [row("D3", 3, "208.03", "208.44"), row("D3", 2, "206.81", "208.03")];
+    for (const entries of [shared, shared.toReversed()]) {
+      expect(findLocations(toRanges(latestByShelf(entries)), "208.03", 0).hits).toEqual([
+        { col: "d3", shelf: 2, vols: [] },
+        { col: "d3", shelf: 3, vols: [] },
+      ]);
+    }
+  });
   it("splits a multi-volume set across shelves", () => {
     expect(findLocations(ranges, "100.01", 3).hits).toEqual([
       { col: "a1", shelf: 1, vols: [1, 2] },
