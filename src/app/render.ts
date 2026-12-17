@@ -90,11 +90,9 @@ function sectionRow(s: Section, i: number, nested: boolean): string {
   const inside = nested && s.range && s.children ? s.children.slice(1).map((c) => c.label) : [];
   return `<button type="button" class="sec" ${attr} style="--i:${Math.min(i, 12)}">
     <span class="sec-name">${e(s.label)}</span>
-    <span class="sec-meta"><span>${ltr(s.count.toLocaleString())} ספרים</span>${
-      s.range ? `<span aria-hidden="true">·</span><span>מספרים ${ltr(s.range)}</span>` : ""
-    }</span>
+    <span class="sec-meta">${ltr(s.count.toLocaleString())} ספרים</span>
+    ${s.range ? `<span class="sec-range"><span class="sr-only">מספרים </span>${ltr(s.range)}</span>` : ""}
     ${inside.length ? `<span class="sec-inside">כולל גם: ${e(inside.join(" · "))}</span>` : ""}
-    <svg class="sec-go" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7" /></svg>
   </button>`;
 }
 

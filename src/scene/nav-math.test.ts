@@ -7,6 +7,7 @@ import {
   canStand,
   columnDistance,
   crosses,
+  dive,
   dragged,
   ease,
   exploreFov,
@@ -145,6 +146,25 @@ describe("easing", () => {
     expect(nearTurn(3, -3)).toBeCloseTo(2 * Math.PI - 3);
     expect(nearTurn(0, 0.5)).toBe(0.5);
     expect(Math.abs(nearTurn(20, 0) - 20)).toBeLessThanOrEqual(Math.PI);
+  });
+});
+
+describe("dive", () => {
+  const map = { x: 2, y: 1.1, z: -3, turn: 0.2, tilt: 0.8, dist: 30, lens: 1 };
+  const foot = { x: -6, y: 1.6, z: 4, turn: 1.8, tilt: 1.5, dist: 0, lens: 0.8 };
+  it("leaves from the eye of the map and lands on the spot, looking the way it should", () => {
+    const start = dive(map, foot, 0);
+    expect(start.x).toBeCloseTo(2 + 30 * Math.sin(0.8) * Math.sin(0.2));
+    expect(start.y).toBeCloseTo(1.1 + 30 * Math.cos(0.8));
+    expect(start.tilt).toBeCloseTo(0.8);
+    const end = dive(map, foot, 1);
+    for (const k of ["x", "y", "z", "turn", "tilt", "lens"] as const) expect(end[k]).toBeCloseTo(foot[k]);
+  });
+  it("looks down at the floor as long as it is up in the air", () => {
+    for (let t = 0; t <= 1; t += 0.05) {
+      const { y, tilt } = dive(map, foot, t);
+      if (y > 4) expect(tilt).toBeLessThan((75 * Math.PI) / 180);
+    }
   });
 });
 

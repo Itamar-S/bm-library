@@ -114,9 +114,9 @@ body {
 .col-tip {
   position: fixed;
   z-index: 3;
+  display: flex;
+  flex-direction: column;
   min-width: 210px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
   padding: 12px 14px;
   border-radius: 14px;
   background: var(--surface-solid);
@@ -129,7 +129,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: -4px -6px 6px 0;
+  margin-block: -6px 2px;
+  margin-inline-end: -10px;
 }
 
 .col-tip strong {
@@ -142,17 +143,28 @@ body {
 }
 
 .col-tip ul {
+  overflow-y: auto;
+  overscroll-behavior: contain;
   list-style: none;
   margin: 0;
   padding: 0;
   font-size: 13px;
 }
 
+@supports (animation-timeline: scroll()) {
+  .col-tip ul {
+    mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent);
+    animation: more-to-see linear both;
+    animation-timeline: scroll(self);
+  }
+}
+
 .col-tip li {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 3px 0;
+  min-height: 32px;
   border-top: 1px solid var(--line);
 }
 
@@ -216,8 +228,10 @@ body {
   scale: 0.95;
 }
 
-.nav button:hover {
-  color: var(--text);
+@media (hover: hover) {
+  .nav button:hover {
+    color: var(--text);
+  }
 }
 
 /* Where the view rests while exploring */
@@ -262,9 +276,11 @@ body {
   width: var(--size);
   height: var(--size);
 }
-.nav-tools button:hover,
-.nav-view:hover {
-  background: var(--raise-hover);
+@media (hover: hover) {
+  .nav-tools button:hover,
+  .nav-view:hover {
+    background: var(--raise-hover);
+  }
 }
 .nav-tools button:active {
   background: var(--gold-soft);
@@ -372,8 +388,10 @@ body {
   font-size: 11px;
   font-weight: 500;
 }
-.nav-menu button:hover {
-  background: var(--raise-hover);
+@media (hover: hover) {
+  .nav-menu button:hover {
+    background: var(--raise-hover);
+  }
 }
 .nav-menu button[aria-pressed="true"] {
   color: var(--gold);
@@ -418,6 +436,10 @@ body {
 }
 .nav-where:not([hidden]) ~ .nav-hint {
   top: 46px;
+}
+/* The name of the shelf that was found stands there, and must not be covered */
+.scene:has(.scene-label) ~ .nav .nav-hint {
+  opacity: 0;
 }
 
 /* ---------------------------------------------------------------- first-visit guide */
@@ -479,11 +501,13 @@ body {
   gap: 12px;
   font-size: 14px;
   line-height: 1.4;
-  color: #d5d5d9;
+  text-wrap: pretty;
+  color: #d6d0c4;
 }
 
 .guide li b {
   font-weight: 600;
+  white-space: nowrap;
   color: var(--text);
 }
 
@@ -501,9 +525,9 @@ body {
   width: 100%;
   min-height: 46px;
   border-radius: 13px;
-  font-weight: 600;
-  color: var(--bg);
-  background: var(--text);
+  font-weight: 700;
+  color: var(--gold-ink);
+  background: var(--gold);
   transition: scale 0.15s var(--ease);
 }
 
@@ -515,7 +539,6 @@ body:has(.guide:not([hidden])) :is(.nav-hint, .nav-tools) {
   visibility: hidden;
 }
 
-.modes button,
 .ghost-link,
 button.link {
   min-width: 44px;
@@ -566,7 +589,7 @@ button.link {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 18px 20px 12px;
+  padding: 16px 20px 10px;
 }
 
 .brand {
@@ -593,19 +616,15 @@ button.link {
   font-weight: 600;
   color: var(--muted);
   text-decoration: none;
-  padding: 7px 11px;
-  border: 1px solid var(--line);
+  padding-inline: 9px;
   border-radius: 999px;
   white-space: nowrap;
-  transition:
-    color 0.2s,
-    border-color 0.2s;
+  transition: color 0.2s;
 }
 
 @media (hover: hover) {
   .ghost-link:hover {
     color: var(--text);
-    border-color: var(--line-strong);
   }
 }
 
@@ -640,6 +659,7 @@ button.link {
   height: 52px;
   padding-inline: 46px 44px;
   font-size: 16px;
+  text-overflow: ellipsis;
   background: rgba(0, 0, 0, 0.28);
   border: 1px solid var(--line-strong);
   border-radius: 16px;
@@ -652,6 +672,11 @@ button.link {
 
 .search input::placeholder {
   color: var(--muted);
+}
+
+/* The clear button takes the place of the key */
+.search input:not(:placeholder-shown) {
+  padding-inline-end: 14px;
 }
 
 .search input:focus {
@@ -684,34 +709,48 @@ button.link {
 
 .modes {
   display: flex;
-  gap: 6px;
-  padding: 12px 16px 10px;
+  gap: 2px;
+  padding: 8px 16px;
   overflow-x: auto;
   scrollbar-width: none;
 }
 
+/* Slim pills: a finger reaches 5px past what it sees */
+:is(.modes, .facets, .scope) button,
+#signIn {
+  position: relative;
+  min-height: 34px;
+}
+
+:is(.modes, .facets, .scope) button::after,
+#signIn::after {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
+}
+
 .modes button {
   flex: none;
-  padding: 7px 13px;
+  min-width: 44px;
+  padding-inline: 13px;
   font-size: 13px;
   font-weight: 600;
   color: var(--muted);
-  border: 1px solid var(--line);
   border-radius: 999px;
   transition:
     background 0.2s,
-    color 0.2s,
-    border-color 0.2s;
+    color 0.2s;
 }
 
-.modes button:hover {
-  color: var(--text);
+@media (hover: hover) {
+  .modes button:hover {
+    color: var(--text);
+  }
 }
 
 .modes button[aria-checked="true"] {
-  background: var(--text);
-  border-color: var(--text);
-  color: var(--bg);
+  background: var(--gold-soft);
+  color: var(--gold);
 }
 
 /* ---------------------------------------------------------------- views */
@@ -757,7 +796,7 @@ button.link {
 }
 
 .list-head {
-  padding: 4px 8px 8px;
+  padding: 2px 8px 6px;
   font-size: 13px;
   color: var(--muted);
 }
@@ -795,9 +834,11 @@ button.link {
   animation-delay: calc(min(var(--i, 0), 9) * 22ms);
 }
 
-.card:hover {
-  background: var(--raise-hover);
-  border-color: var(--line);
+@media (hover: hover) {
+  .card:hover {
+    background: var(--raise-hover);
+    border-color: var(--line);
+  }
 }
 
 .card:has(> .card-open:active) {
@@ -805,12 +846,12 @@ button.link {
 }
 
 .card-open {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 3px 12px;
   width: 100%;
-  padding: 13px 14px;
+  padding: 11px 14px;
   text-align: start;
   border-radius: inherit;
 }
@@ -827,11 +868,21 @@ button.link {
   overflow-wrap: anywhere;
 }
 
+/* The tags have the whole width, under the number too */
 .card-main {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
+  display: contents;
+}
+
+.card-main > * {
+  grid-column: 1 / -1;
+}
+
+.card-main > .card-title {
+  grid-column: 1;
+}
+
+.card-open > .code {
+  grid-area: 1 / 2;
 }
 
 .card-title {
@@ -855,7 +906,7 @@ button.link {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin: 0 14px 12px;
+  margin: 0 14px 11px;
 }
 
 .bound-head {
@@ -900,9 +951,11 @@ button.link {
   background: var(--gold-soft);
 }
 
-.bound-item:hover,
-.bound-more:hover {
-  background: var(--raise-hover);
+@media (hover: hover) {
+  .bound-item:hover,
+  .bound-more:hover {
+    background: var(--raise-hover);
+  }
 }
 
 .bound-item small {
@@ -932,7 +985,7 @@ button.link {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  margin-top: 3px;
+  margin-top: 2px;
 }
 
 .chips:empty {
@@ -1028,11 +1081,18 @@ button.link {
 
 .crumbs {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 0 8px;
   align-items: center;
-  padding: 2px 8px 10px;
+  margin-top: -6px;
+  padding: 0 8px;
   font-size: 13px;
   color: var(--muted);
+}
+
+.crumbs .link {
+  min-width: 0;
+  text-decoration: none;
 }
 
 .sec-list {
@@ -1044,10 +1104,10 @@ button.link {
 .sec {
   display: grid;
   grid-template-columns: 1fr auto;
-  grid-template-areas: "name go" "meta go";
+  grid-template-areas: "name range" "meta range";
   align-items: center;
   column-gap: 12px;
-  padding: 12px 14px;
+  padding: 8px 14px;
   border-radius: 14px;
   text-align: start;
   transition: background 0.18s;
@@ -1055,37 +1115,38 @@ button.link {
   animation-delay: calc(min(var(--i, 0), 9) * 22ms);
 }
 
-.sec:hover {
-  background: var(--raise-hover);
+@media (hover: hover) {
+  .sec:hover {
+    background: var(--raise-hover);
+  }
 }
 
 .sec-name {
   grid-area: name;
-  font-size: 16px;
-  font-weight: 500;
+  font: 500 16px/1.35 var(--font);
 }
 
-.sec-meta {
-  grid-area: meta;
-  display: flex;
-  gap: 6px;
+.sec-meta,
+.sec-range {
   font-size: 13px;
   color: var(--muted);
 }
 
-.sec-go {
-  grid-area: go;
-  width: 18px;
-  height: 18px;
-  color: var(--faint);
-  transition:
-    transform 0.2s var(--ease),
-    color 0.2s;
+.sec-meta {
+  grid-area: meta;
 }
 
-.sec:hover .sec-go {
-  color: var(--gold);
-  transform: translateX(-3px);
+/* Where a book's number is on a card, so the two lists read alike */
+.sec-range {
+  grid-area: range;
+  font-weight: 500;
+  transition: color 0.2s;
+}
+
+@media (hover: hover) {
+  .sec:hover .sec-range {
+    color: var(--gold);
+  }
 }
 
 /* ---------------------------------------------------------------- book page */
@@ -1190,9 +1251,11 @@ button.link {
   animation: rise 0.45s var(--ease) both;
 }
 
-.loc-card:hover {
-  border-color: rgba(242, 196, 107, 0.6);
-  transform: translateY(-1px);
+@media (hover: hover) {
+  .loc-card:hover {
+    border-color: rgba(242, 196, 107, 0.6);
+    transform: translateY(-1px);
+  }
 }
 
 .loc-card.skeleton {
@@ -1411,8 +1474,18 @@ button.link {
   .nav-where {
     padding-inline: 8px;
   }
-  .modes button {
-    padding-inline: 10px;
+}
+
+/* Too narrow for the bar in the middle: it stands at the far end from the view button, which it must leave room for */
+@media (max-width: 900px) {
+  .nav-tools {
+    left: 0;
+    translate: none;
+    transition: opacity 0.18s;
+  }
+  /* the open list of views lies over the bar */
+  .nav:has(.nav-views[data-open]) .nav-tools {
+    opacity: 0;
   }
 }
 
@@ -1468,7 +1541,9 @@ button.link {
   .grabber {
     display: grid;
     place-items: center;
-    height: 44px;
+    position: relative;
+    z-index: 1;
+    height: 28px;
     touch-action: none;
     cursor: grab;
     user-select: none;
@@ -1481,8 +1556,15 @@ button.link {
     background: var(--line-strong);
   }
 
+  /* Over a book there is no header to drag: the handle reaches down between the two buttons */
+  .panel:has(.detail:not([hidden])) .grabber::after {
+    content: "";
+    position: absolute;
+    inset: 0 25% -16px;
+  }
+
   .panel-head {
-    padding: 2px 18px 10px;
+    padding: 0 18px 8px;
     user-select: none;
     touch-action: none;
   }
@@ -1511,14 +1593,13 @@ button.link {
     right: max(10px, env(safe-area-inset-right));
     bottom: calc(var(--free-b, 0px) + 8px);
   }
-  /* at the far end from the view button, which it must leave room for */
-  .nav-tools {
-    left: 0;
-    translate: none;
-  }
   .nav-where {
     font-size: 12px;
     padding-inline: 8px;
+  }
+  /* one name at a time: the shelf that was found says where this is */
+  .scene:has(.scene-label) ~ .nav .nav-where {
+    display: none;
   }
   body:has(.panel[data-sheet="full"]) :is(.nav, .guide) {
     display: none;
@@ -1673,23 +1754,16 @@ button.link {
 .head-links {
   display: flex;
   flex: none;
-  gap: 6px;
-}
-
-.head-links .ghost-link {
-  padding-inline: 9px;
+  align-items: center;
+  gap: 2px;
 }
 
 .brand :is(h1, p) {
   white-space: nowrap;
 }
 
-.crumbs {
-  flex-wrap: wrap;
-}
-
 .sec:has(.sec-inside) {
-  grid-template-areas: "name go" "meta go" "inside go";
+  grid-template-areas: "name range" "meta range" "inside range";
 }
 
 .sec-inside {
@@ -1701,6 +1775,12 @@ button.link {
 .col-tip .link {
   font: inherit;
   white-space: nowrap;
+}
+
+@media (pointer: fine) {
+  .col-tip .link {
+    min-height: 32px;
+  }
 }
 
 @media (hover: none) {
@@ -1719,8 +1799,10 @@ button.link {
 /* Signing in */
 
 #signIn {
-  position: relative;
   max-width: 116px;
+  padding-inline: 13px;
+  color: var(--text);
+  background: var(--raise-hover);
 }
 
 #signIn span {
@@ -1921,7 +2003,7 @@ button.link {
 
 @container (max-width: 390px) {
   #signIn {
-    max-width: 84px;
+    max-width: 92px;
   }
 }
 
@@ -2149,10 +2231,9 @@ button.link {
 /* My books and messages, on the main screen */
 
 .mine {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
   gap: 8px;
-  padding: 12px 12px 4px;
+  padding: 2px 4px 10px;
 }
 
 .view:not(:has(.results[data-kind="browse"])) .mine {
@@ -2161,20 +2242,24 @@ button.link {
 
 .mine button {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 48px;
-  padding: 6px;
+  min-height: 44px;
+  padding: 4px 8px;
   font-size: 14px;
   font-weight: 600;
+  white-space: nowrap;
   background: var(--raise);
   border: 1px solid var(--line-strong);
   border-radius: 13px;
 }
 
-.mine button:hover {
-  background: var(--raise-hover);
+@media (hover: hover) {
+  .mine button:hover {
+    background: var(--raise-hover);
+  }
 }
 
 .mine .is-new {
@@ -2206,7 +2291,7 @@ button.link {
 /* Searching inside a section */
 
 .scope {
-  padding: 2px 4px 8px;
+  padding: 2px 4px 6px;
 }
 
 .scope button {
@@ -2214,9 +2299,8 @@ button.link {
   align-items: center;
   gap: 8px;
   max-width: 100%;
-  min-height: 44px;
-  padding: 4px 14px;
-  font-size: 14px;
+  padding: 4px 13px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--gold);
   text-align: start;
@@ -2224,8 +2308,10 @@ button.link {
   border-radius: 999px;
 }
 
-.scope button:hover {
-  background: var(--raise-hover);
+@media (hover: hover) {
+  .scope button:hover {
+    background: var(--raise-hover);
+  }
 }
 
 .scope svg {
@@ -2237,22 +2323,37 @@ button.link {
 .facets {
   display: flex;
   gap: 6px;
-  margin-inline: -4px;
-  padding: 0 4px 6px;
+  margin: -6px -12px 0;
+  padding: 6px 12px 10px;
   overflow-x: auto;
+}
+
+/* The row fades at the end that has more chips (more-to-see in base.css) */
+@supports (animation-timeline: scroll()) {
+  .facets {
+    mask-image: linear-gradient(to left, transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent);
+    animation: more-to-see linear both;
+    animation-timeline: scroll(self inline);
+  }
 }
 
 .facets button {
   flex: none;
-  min-height: 44px;
   padding-inline: 13px;
   font-size: 13px;
-  border: 1px solid var(--line-strong);
+  background: var(--raise);
+  border: 1px solid var(--line);
   border-radius: 999px;
 }
 
-.facets button:hover {
-  background: var(--raise-hover);
+@media (hover: hover) {
+  .facets button:hover {
+    background: var(--raise-hover);
+  }
+}
+
+.facets button::after {
+  inset: -6px 0; /* its border counts too */
 }
 
 .facets small {
