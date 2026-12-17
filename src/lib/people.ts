@@ -45,8 +45,9 @@ export const LATE = "מאחרים בהחזרה";
 export const HEAVY = "מעל הכמות";
 
 /** How a message reached the person who reads it. */
-export function sentTo(everyone: boolean, via: string | null): string {
+export function sentTo(everyone: boolean, via?: string | null): string {
   if (everyone) return "הודעה לכולם";
+  if (via === undefined) return "הודעה"; // a database without 20261218090000_message_groups.sql
   if (!via) return "הודעה אישית";
   if (via === LATE) return `הודעה ל${LATE}`;
   if (via === HEAVY) return `הודעה למי ש${HEAVY}`;

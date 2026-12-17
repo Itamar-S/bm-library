@@ -52,6 +52,11 @@ export async function rpc<T>(name: string, args: Record<string, unknown>): Promi
     headers: headers({ "Content-Type": "application/json" }),
     body: JSON.stringify(args),
   });
+  if (res.status === 404 && "p_via" in args) {
+    // Until 20261218090000_message_groups.sql is applied, send_message() has no p_via
+    const { p_via: _, ...known } = args;
+    return rpc<T>(name, known);
+  }
   if (!res.ok) throw new Error(`${name}: ${res.status} ${(await res.text()).slice(0, 200)}`);
   const text = await res.text();
   return (text ? JSON.parse(text) : null) as T;
