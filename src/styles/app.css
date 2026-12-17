@@ -270,7 +270,7 @@ body {
 }
 .nav-pan,
 .nav-orbit {
-  border-right: 1px solid var(--line-strong);
+  margin-right: 8px;
 }
 .nav-tools button {
   width: var(--size);
@@ -298,8 +298,11 @@ body {
 @media (pointer: coarse) {
   .nav-tools {
     --size: 40px;
-    height: 36px;
-    padding: 0;
+    height: 40px;
+    padding-block: 0;
+  }
+  .nav-tools button {
+    height: 48px;
   }
 }
 
@@ -1515,16 +1518,82 @@ body:not(.can-mark) .english {
   }
 }
 
-/* Too narrow for the bar in the middle: it stands at the far end from the view button, which it must leave room for */
+/* Too narrow for a button apart from the bar: it becomes the last one in it, and its list opens above */
 @media (max-width: 900px) {
-  .nav-tools {
-    left: 0;
-    translate: none;
-    transition: opacity 0.18s;
+  .nav {
+    align-items: flex-end;
+    justify-content: center;
+    gap: 0;
   }
-  /* the open list of views lies over the bar */
-  .nav:has(.nav-views[data-open]) .nav-tools {
-    opacity: 0;
+  .nav-where {
+    position: absolute;
+    top: 0;
+    left: 0;
+  }
+  .nav-tools {
+    position: static;
+    translate: none;
+    padding-left: 4px;
+    border: 0;
+    border-radius: 999px 0 0 999px;
+    box-shadow: none;
+  }
+  .nav-views {
+    position: relative;
+    display: block;
+    padding: 2px 4px;
+    background: var(--surface-solid);
+    border-radius: 0 999px 999px 0;
+  }
+  .nav button.nav-view {
+    width: 46px;
+    height: 34px;
+    background: none;
+    border: 0;
+    border-radius: 999px;
+    box-shadow: none;
+  }
+  .nav-view::before {
+    content: "";
+    position: absolute;
+    inset: 2px 0;
+    background: var(--gold-soft);
+    border-radius: inherit;
+  }
+  .nav-view svg {
+    width: 20px;
+    height: 20px;
+  }
+  .nav-view-text {
+    display: none;
+  }
+  .nav-menu {
+    right: 0;
+    bottom: calc(100% + 8px);
+    border-radius: 16px;
+    translate: 0 8px;
+  }
+  .nav-menu::after {
+    inset: auto 0 -9px;
+    width: auto;
+    height: 9px;
+  }
+  body:has(.guide:not([hidden])) .nav-views {
+    border-radius: 999px;
+  }
+}
+
+@media (max-width: 900px) and (pointer: coarse) {
+  .nav-views {
+    height: 40px;
+    padding-block: 0;
+  }
+  .nav button.nav-view {
+    height: 48px;
+    margin-top: -4px;
+  }
+  .nav-view::before {
+    inset: 8px 0;
   }
 }
 
@@ -1595,11 +1664,33 @@ body:not(.can-mark) .english {
     background: var(--line-strong);
   }
 
-  /* Over a book there is no header to drag: the handle reaches down between the two buttons */
-  .panel:has(.detail:not([hidden])) .grabber::after {
-    content: "";
-    position: absolute;
-    inset: 0 25% -16px;
+  /* Over a book there is no header to drag: the two buttons stand beside the handle, in one strip that all drags */
+  .panel:has(.detail:not([hidden])) {
+    .views {
+      border-top: 0;
+    }
+    .grabber::after {
+      content: "";
+      position: absolute;
+      inset: 0 0 -40px;
+    }
+  }
+
+  /* It lies over the handle, and lets a finger through between the buttons */
+  .detail {
+    z-index: 2;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .detail-bar {
+    margin-top: -18px;
+  }
+
+  .detail-bar button,
+  .detail-scroll,
+  .borrow {
+    pointer-events: auto;
   }
 
   .panel-head {
@@ -1693,10 +1784,15 @@ body:not(.can-mark) .english {
   }
 }
 
-/* Too narrow for the bar and the view button side by side */
-@media (max-width: 359px) {
-  .nav-views {
-    bottom: 46px;
+@media (max-width: 380px) {
+  .nav-tools {
+    --size: 37px;
+  }
+}
+
+@media (max-width: 345px) {
+  .nav-tools {
+    --size: 33px;
   }
 }
 
