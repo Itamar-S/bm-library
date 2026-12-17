@@ -1319,9 +1319,17 @@ button.link {
   border-radius: 999px;
   background: var(--text);
   color: var(--bg);
+  text-align: center;
   font-weight: 600;
   box-shadow: var(--shadow);
   animation: toast-in 0.3s var(--ease) both;
+}
+
+/* Above the bar for borrowing */
+@media (max-width: 760px) {
+  body:has(.detail:not([hidden])) .toast {
+    inset-block-end: 88px;
+  }
 }
 
 .toast.out {
@@ -1619,6 +1627,7 @@ button.link {
   .guide,
   .toast,
   .boot,
+  .borrow,
   .grabber,
   .ghost-link,
   .search kbd,
@@ -1925,12 +1934,15 @@ button.link {
 /* Borrowing */
 
 .loan {
-  display: grid;
-  gap: 12px;
   margin: 0 0 18px;
-  padding: 10px 14px 14px;
-  border-radius: 16px;
-  background: var(--raise);
+}
+
+.loan h3 {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--muted);
 }
 
 .loan p {
@@ -1938,44 +1950,62 @@ button.link {
   font-size: 14px;
 }
 
-.loan-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 36px;
-}
-
-.loan-head .link {
+/* At the bottom of the book's page, in sight wherever the page is scrolled to */
+.borrow {
   flex: none;
-  min-height: 44px;
-  margin-block: -4px;
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.loan .loan-state {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
+  min-height: 72px;
+  padding: 11px 16px;
+  border-top: 1px solid var(--line);
+}
+
+.borrow form {
+  flex: none;
+  display: flex;
+  gap: 8px;
+}
+
+.loan-state {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
   font-size: 15px;
   font-weight: 600;
+  line-height: 1.35;
 }
 
-.loan-state::before {
+.loan-state span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.loan-state small {
+  font-weight: 400;
+}
+
+.loan-state:has(> span)::before {
   content: "";
   flex: none;
   width: 8px;
   height: 8px;
   border-radius: 50%;
   background: var(--ok);
+  transition: background 0.3s;
 }
 
 .loan-state.gone::before {
   background: var(--danger);
 }
 
-.loan-note,
+.loan-state.yours::before {
+  background: var(--gold);
+}
+
 .my-books .done {
   padding: 10px 12px;
   color: var(--text);
@@ -1993,7 +2023,8 @@ button.link {
 }
 
 .loan-wait {
-  min-height: 96px;
+  flex: 1;
+  min-height: 48px;
 }
 
 .loan-list {
@@ -2017,6 +2048,7 @@ button.link {
 }
 
 .loan small,
+.borrow small,
 .my-book small {
   display: block;
   font-size: 13px;
@@ -2041,68 +2073,47 @@ button.link {
   background: var(--raise-hover);
 }
 
-/* One row: the volume, and the button beside it */
-.loan-row {
-  display: flex;
-  gap: 8px;
-}
-
-.loan-vol {
-  display: flex;
-  align-items: center;
-  flex: 0 1 148px;
-  min-width: 0;
+.borrow input {
+  width: 72px;
   height: 48px;
-  padding-inline-start: 14px;
-  cursor: text;
+  padding: 0 6px;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: center;
+  color: var(--text);
   background: rgba(0, 0, 0, 0.3);
   border: 1px solid var(--line-strong);
   border-radius: 12px;
+  outline: none;
   transition:
     background 0.2s,
     border-color 0.2s,
     box-shadow 0.2s;
 }
 
-.loan-vol span {
-  font-size: 14px;
-  color: var(--muted);
-}
-
-.loan-vol input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0 10px;
-  font-size: 17px;
-  font-weight: 600;
-  text-align: center;
-  color: var(--text);
-  background: none;
-  border: 0;
-  outline: none;
-}
-
-.loan-vol input::placeholder {
+.borrow input::placeholder {
   font-weight: 400;
   color: var(--faint);
 }
 
-.loan-vol:focus-within {
+.borrow input:focus {
   border-color: var(--gold);
   box-shadow: 0 0 0 4px var(--gold-soft);
 }
 
-.loan-vol:has([aria-invalid="true"]) {
+.borrow input[aria-invalid="true"] {
   background: rgba(240, 138, 126, 0.2);
   border-color: var(--danger);
   box-shadow: 0 0 0 4px rgba(240, 138, 126, 0.16);
 }
 
-.loan-take {
-  flex: 1;
+.borrow .loan-back {
   min-height: 48px;
-  padding: 6px 16px;
+}
+
+.loan-take {
+  min-height: 48px;
+  padding: 6px 22px;
   font-weight: 700;
   color: var(--gold-ink);
   background: var(--gold);
@@ -2117,10 +2128,6 @@ button.link {
 
 .loan-take.quiet:hover {
   background: var(--line-strong);
-}
-
-.loan form small {
-  margin-top: 8px;
 }
 
 .names .loan-back {
