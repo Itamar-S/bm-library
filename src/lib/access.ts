@@ -129,6 +129,8 @@ export function codeForm(form: HTMLFormElement, role: Role, done: () => void) {
   const button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
   const error = form.querySelector<HTMLElement>("[role=alert]")!;
   form.noValidate = true; // an empty field is refused like a wrong code
+  input.inputMode = "numeric"; // phones open the number pad
+  let wrong = 0;
   followKeyboard();
   input.addEventListener("input", () => {
     input.removeAttribute("aria-invalid");
@@ -142,6 +144,8 @@ export function codeForm(form: HTMLFormElement, role: Role, done: () => void) {
       error.classList.toggle("sr-only", problem === "wrong_code");
       error.textContent = problem ? errorText(problem) : "";
       if (problem === "offline") return input.select();
+      // A code may also have letters, which the number pad cannot type
+      if (problem === "wrong_code" && ++wrong === 2) input.inputMode = "text";
       if (problem) return refuse(input);
       input.value = "";
       done();
