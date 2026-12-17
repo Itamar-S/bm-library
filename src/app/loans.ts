@@ -7,7 +7,7 @@ import { ask, calm, working } from "../lib/ask";
 import { hebrewDate } from "../lib/hebrew-date";
 import { isLate, parseVols } from "../lib/loans";
 import { rpc } from "../lib/rest";
-import { escapeHtml as e } from "../lib/text";
+import { compressNumbers, escapeHtml as e } from "../lib/text";
 import type { BookDetail } from "../lib/types";
 import { askWho, currentVisitor, forgetVisitor } from "./sign-in";
 
@@ -98,6 +98,28 @@ function listHtml({ out }: BookLoans, many: boolean, me: number | undefined): st
     )}</ul>${rows.length > SHOWN && !all ? `<button type="button" class="link" data-all-loans>הצגת כל ${rows.length} המושאלים</button>` : ""}`;
 }
 
+/** What will be borrowed, as it is typed; until then, which volumes there are. */
+function volsNote(text: string, vols: number): string {
+  const chosen = parseVols(text, vols);
+  if (!chosen) return `בספר הזה יש כרכים ${ltr(`1-${vols}`)}.`;
+  return chosen.length === 1
+    ? `יושאל כרך ${ltr(chosen[0]!)}.`
+    : `יושאלו ${chosen.length} כרכים: ${ltr(compressNumbers(chosen))}.`;
+}
+
+/** How to write one volume or several, with examples this book has. */
+function volHelpHtml(vols: number, typed: string): string {
+  const few = Math.min(vols, 4);
+  const rows: [string, string][] = [
+    ["2", "רק כרך 2"],
+    [`1-${few}`, few === 2 ? "שני הכרכים" : `כל הכרכים מ-1 עד ${few}`],
+  ];
+  if (vols > 2) rows.push(vols > 6 ? ["1, 3, 7", "רק שלושת הכרכים האלה"] : ["1, 3", "רק שני הכרכים האלה"]);
+  return `<div class="vol-help" id="volHelp"><h4>אילו כרכים לקחת?</h4>
+    <dl>${rows.map(([write, means]) => `<dt>${ltr(write)}</dt><dd>${means}</dd>`).join("")}</dl>
+    <p role="status">${volsNote(typed, vols)}</p></div>`;
+}
+
 function render() {
   const list = root.querySelector<HTMLElement>("#loan");
   const bar = root.querySelector<HTMLElement>("#borrow");
@@ -145,7 +167,7 @@ function render() {
         ? ""
         : `<form novalidate>${
             many
-              ? `<input inputmode="text" dir="ltr" autocomplete="off" aria-label="מספר כרך, 1 עד ${vols}. אפשר כמה יחד: 1-3" placeholder="כרך" value="${e(typed)}" />`
+              ? `<input inputmode="text" dir="ltr" autocomplete="off" aria-label="מספרי הכרכים" aria-describedby="volHelp" placeholder="כרך" value="${e(typed)}" />${volHelpHtml(vols!, typed)}`
               : ""
           }<button type="submit" class="loan-take${gone ? " quiet" : ""}">השאלה</button></form>`
     }`;
@@ -251,7 +273,12 @@ export function initLoans(view: HTMLElement, book: () => BookDetail | null, say:
     ev.preventDefault();
     void working(form.querySelector(".loan-take"), () => borrow(b));
   });
-  view.addEventListener("input", (ev) => (ev.target as HTMLElement).removeAttribute("aria-invalid"));
+  view.addEventListener("input", (ev) => {
+    const input = ev.target as HTMLInputElement;
+    input.removeAttribute("aria-invalid");
+    const note = input.closest(".borrow")?.querySelector(".vol-help p");
+    if (note) note.innerHTML = volsNote(input.value, now!.vols!);
+  });
   view.addEventListener("click", (ev) => {
     const t = ev.target as HTMLElement;
     const b = current();

@@ -134,6 +134,10 @@ export function initSheet(panel: HTMLElement, grabber: HTMLElement, onInsets: (r
   return {
     expand: () => setSnap("full"),
     half: () => setSnap("half"),
+    /** Pulls a low sheet up until this many pixels of it show. */
+    makeRoom: (pixels: number) => {
+      if (phone.matches && visible(snap) < pixels) setSnap(visible("half") < pixels ? "full" : "half");
+    },
     reportInsets,
   };
 }
