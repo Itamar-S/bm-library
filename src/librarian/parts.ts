@@ -1,6 +1,8 @@
 // The librarian's page is a home screen with large buttons and one part at a time behind them. The
 // part is in the address (#loans), so the browser's back button returns to the home screen.
 
+import { calm } from "../lib/ask";
+
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const parts = [...document.querySelectorAll<HTMLElement>("[data-part]")];
 const TITLE = document.title;
@@ -34,8 +36,7 @@ function flowTo(now: string) {
     (now ? (target ?? $("pageTitle")) : tile(was))?.focus({ preventScroll: true });
     target = null;
   };
-  if (!document.startViewTransition || !from || !to || matchMedia("(prefers-reduced-motion: reduce)").matches)
-    return show();
+  if (!document.startViewTransition || !from || !to || calm()) return show();
   from.style.viewTransitionName = "part";
   const flow = document.startViewTransition(() => {
     from.style.viewTransitionName = "";
@@ -91,8 +92,7 @@ export function setBadge(part: string, count: number, kind: "late" | "new") {
 export function fill(list: HTMLElement, html: string) {
   const first = !!list.querySelector(".waiting");
   list.innerHTML = html;
-  if (first && !matchMedia("(prefers-reduced-motion: reduce)").matches)
-    list.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250, easing: "ease-out" });
+  if (first && !calm()) list.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250, easing: "ease-out" });
 }
 
 const STEP = 20;

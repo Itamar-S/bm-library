@@ -53,14 +53,18 @@ export async function working(button: Element | null | undefined, task: () => Pr
 export const waitingRows = (rows: number) =>
   `<li class="waiting skeleton" aria-hidden="true"><span></span><span></span></li>`.repeat(rows);
 
+/** The same curve as --ease in base.css: starts gently and settles slowly. */
+export const EASE = "cubic-bezier(0.32, 0.72, 0, 1)";
+export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 /** Folds a row away and takes it out, so it does not come back while the list is asked for again. */
 export async function foldAway(row: HTMLElement | null | undefined): Promise<void> {
   if (!row) return;
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return row.remove();
+  if (calm()) return row.remove();
   row.style.overflow = "clip";
   row.style.minHeight = "0";
   const from = { height: `${row.offsetHeight}px`, opacity: 1 };
   const to = { height: "0", opacity: 0, paddingBlock: "0" };
-  await row.animate([from, to], { duration: 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }).finished.catch(() => {});
+  await row.animate([from, to], { duration: 280, easing: EASE }).finished.catch(() => {});
   row.remove();
 }

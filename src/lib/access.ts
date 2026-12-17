@@ -3,7 +3,7 @@
 // The server checks the token on every action: nothing here is a lock by itself.
 
 import { STORE } from "../config";
-import { working } from "./ask";
+import { calm, working } from "./ask";
 import { rpc } from "./rest";
 
 export type Role = "library" | "librarian";
@@ -34,6 +34,7 @@ export function keepToken(role: Role, value: string | null) {
 export const token = (role?: Role) => (role ? read(role) : (read("librarian") ?? read("library")));
 
 const ERRORS: Record<string, string> = {
+  offline: "אין חיבור כרגע. בדקו את הרשת ונסו שוב.",
   wrong_code: "הקוד שגוי. נסו שוב.",
   too_many: "יותר מדי ניסיונות. נסו שוב בעוד רבע שעה.",
   not_set: "הקוד עדיין לא הוגדר. פנו לספרן.",
@@ -86,7 +87,7 @@ export function forgetAccess() {
 
 const deviceLabel = () => (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "טלפון" : "מחשב");
 
-/** Signs in and keeps the token. Returns what went wrong, or null. */
+/** Signs in and keeps the token. Returns the code of what went wrong, or null. */
 export async function signIn(role: Role, code: string): Promise<string | null> {
   try {
     const res = await rpc<{ error?: string; token?: string }>("sign_in", {
@@ -94,26 +95,54 @@ export async function signIn(role: Role, code: string): Promise<string | null> {
       p_code: code,
       p_label: deviceLabel(),
     });
-    if (!res.token) return errorText(res.error);
+    if (!res.token) return res.error ?? "failed";
     keepToken(role, res.token);
     return null;
   } catch {
-    return "אין חיבור כרגע. בדקו את הרשת ונסו שוב.";
+    return "offline";
   }
 }
 
-/** Wires a code form: one field, one button, one line for errors. */
+/** The on-screen keyboard covers part of the window: what asks for a code stands in the middle of the rest. */
+function followKeyboard() {
+  const view = window.visualViewport;
+  if (!view) return;
+  view.onresize = () => {
+    const covered = Math.max(0, innerHeight - view.height * view.scale);
+    document.documentElement.style.setProperty("--covered", `${covered}px`);
+  };
+}
+
+/** A wrong code: the field turns red and shakes. */
+function refuse(input: HTMLInputElement) {
+  input.setAttribute("aria-invalid", "true");
+  input.focus();
+  input.select();
+  if (calm()) return;
+  const translate = [0, -9, 8, -6, 4, -2, 0].map((x) => `${x}px`);
+  input.animate({ translate }, { duration: 420, easing: "ease-out" });
+}
+
+/** Wires a code form: one field and one button. A wrong code needs no words; anything else says what happened. */
 export function codeForm(form: HTMLFormElement, role: Role, done: () => void) {
   const input = form.querySelector("input")!;
   const button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
   const error = form.querySelector<HTMLElement>("[role=alert]")!;
+  form.noValidate = true; // an empty field is refused like a wrong code
+  followKeyboard();
+  input.addEventListener("input", () => {
+    input.removeAttribute("aria-invalid");
+    error.textContent = "";
+  });
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
-    if (!input.value.trim()) return;
+    if (!input.value.trim()) return refuse(input);
     void working(button, async () => {
       const problem = await signIn(role, input.value);
-      error.textContent = problem ?? "";
-      if (problem) return input.select();
+      error.classList.toggle("sr-only", problem === "wrong_code");
+      error.textContent = problem ? errorText(problem) : "";
+      if (problem === "offline") return input.select();
+      if (problem) return refuse(input);
       input.value = "";
       done();
     });
@@ -126,7 +155,7 @@ export function askForCode(): Promise<void> {
     const dialog = document.createElement("dialog");
     dialog.className = "access";
     dialog.setAttribute("aria-labelledby", "accessTitle");
-    dialog.innerHTML = `<form>
+    dialog.innerHTML = `<form class="code-form">
         <h2 id="accessTitle">כניסה לספרייה</h2>
         <p class="muted">הזינו את קוד הספרייה. במכשיר הזה לא תצטרכו להזין אותו שוב.</p>
         <label>קוד הספרייה<input type="password" autocomplete="current-password" dir="ltr" required /></label>

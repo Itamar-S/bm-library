@@ -4,7 +4,7 @@
 
 import { STORE } from "../config";
 import { codeForm, errorText, keepToken, token, type Role } from "../lib/access";
-import { foldAway, waitingRows, working } from "../lib/ask";
+import { calm, EASE, foldAway, waitingRows, working } from "../lib/ask";
 import { hebrewDate, hebrewDateTime } from "../lib/hebrew-date";
 import { isLate } from "../lib/loans";
 import { byGroup, findPeople, fullName, groupLabel, listName, sentTo, type Person } from "../lib/people";
@@ -83,7 +83,7 @@ function showButton() {
   const name = visitor?.name ?? "התחברות";
   const waiting = [unread ? newMessages(unread) : "", late ? lateBooks(late) : ""].filter(Boolean);
   button.innerHTML = `<span>${e(name)}</span>${waiting.length ? `<i class="badge ${late ? "late" : "new"}">${late + unread}</i>` : ""}`;
-  button.setAttribute("aria-label", visitor ? [name, ...waiting, "החלפה או יציאה"].join(", ") : name);
+  button.setAttribute("aria-label", visitor ? [name, ...waiting, "החלפת משתמש או יציאה"].join(", ") : name);
 }
 
 export function showCounts(now: Counts) {
@@ -109,27 +109,53 @@ const waiting = (rows: number) => `<ul class="waiting-list" role="status" aria-l
 /** The page in the window. An answer that arrives after it was left must not replace what is there now. */
 let turn = 0;
 
-/** `list` pages keep one height, so the window does not jump while they fill. Redrawing one does not animate. */
+function openWindow() {
+  if (dialog.open) return;
+  dialog.replaceChildren(); // it opens whole, not from what it showed last time
+  dialog.showModal();
+}
+
+/** Redrawing a page does not animate; a new one takes the place of the last, which fades out under it. */
 function page(title: string, body: string, { list = false, foot = CLOSE, redraw = false, back = false } = {}): number {
-  const scroll = redraw ? (dialog.querySelector(".names")?.scrollTop ?? 0) : 0;
-  const before = dialog.open ? dialog.offsetHeight : 0;
+  const old = dialog.querySelector<HTMLElement>(".sign-in-page:not(.is-old)");
+  const scroll = old?.querySelector(".names")?.scrollTop ?? 0;
+  const [before, tall] = old ? [dialog.offsetHeight, old.offsetHeight] : [0, 0];
+  const motion = !old || redraw ? "" : back ? " is-new is-back" : " is-new";
   dialog.classList.toggle("is-list", list);
-  dialog.innerHTML = `<div class="sign-in-page${redraw ? "" : back ? " is-new is-back" : " is-new"}"><h2 id="signInTitle" tabindex="-1">${title}</h2>${body}<div class="sign-in-foot">${foot}</div></div>`;
+  dialog.innerHTML = `<div class="sign-in-page${motion}"><h2 id="signInTitle" tabindex="-1">${title}</h2>${body}<div class="sign-in-foot">${foot}</div></div>`;
   if (redraw) dialog.querySelector(".names")?.scrollTo(0, scroll);
   // What had the keyboard is gone: go on from the title
   else if (dialog.open) dialog.querySelector("h2")!.focus({ preventScroll: true });
-  if (before) resizeFrom(before);
+  if (old && !calm()) {
+    glide(before);
+    if (!redraw) leave(old, tall, scroll, back);
+  }
   return ++turn;
 }
 
 let resizing: Animation | undefined;
 /** The window is as tall as what is in it, and glides from one height to the next. */
-function resizeFrom(before: number) {
+function glide(before: number) {
   resizing?.cancel();
   const after = dialog.offsetHeight;
-  if (before === after || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (before === after) return;
   const at = (height: number) => ({ height: `${height}px`, overflow: "clip" });
-  resizing = dialog.animate([at(before), at(after)], { duration: 320, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  resizing = dialog.animate([at(before), at(after)], { duration: 420, easing: EASE });
+}
+
+/** The last page goes out the other way while the new one comes in. */
+function leave(old: HTMLElement, height: number, scroll: number, back: boolean) {
+  old.className = "sign-in-page is-old";
+  old.inert = true;
+  old.style.height = `${height}px`;
+  old.querySelector("h2")!.removeAttribute("id");
+  dialog.append(old);
+  old.querySelector(".names")?.scrollTo(0, scroll);
+  const to = { opacity: 0, transform: `translateX(${back ? -24 : 24}px)` };
+  old.animate(to, { duration: 180, easing: "ease-out", fill: "forwards" }).finished.then(
+    () => old.remove(),
+    () => old.remove(),
+  );
 }
 
 /** On a touch screen the keyboard would cover the list that is there to choose from. */
@@ -141,7 +167,7 @@ function askCode(role: Role) {
   const own = role === "librarian";
   page(
     own ? "כניסת ספרן" : "התחברות",
-    `<form>
+    `<form class="code-form">
       ${own ? "" : `<p class="muted">מזינים את הקוד פעם אחת בכל מכשיר.</p>`}
       <label>${own ? "סיסמת הספרן" : "קוד הספרייה"}<input type="password" autocomplete="current-password" dir="ltr" required /></label>
       <p class="access-error" role="alert"></p>
@@ -390,7 +416,7 @@ function menuHtml(): string {
   return [
     row("loans", "הספרים שלי", books),
     row("messages", "הודעות", unread ? `<i class="badge new">${newMessages(unread)}</i>` : ""),
-    row("names", "החלפת שם"),
+    row("names", "החלפת משתמש"),
     row("out", "יציאה"),
   ].join("");
 }
@@ -412,7 +438,7 @@ function showVisitor(back = false) {
 
 function open() {
   recall(); // another tab may have changed it
-  if (!dialog.open) dialog.showModal();
+  openWindow();
   if (visitor) showVisitor();
   else void chooseName();
 }
@@ -428,13 +454,13 @@ export function forgetVisitor() {
 
 export function openMyLoans() {
   if (!currentVisitor()) return;
-  if (!dialog.open) dialog.showModal();
+  openWindow();
   void showLoans();
 }
 
 export function openMyMessages() {
   if (!currentVisitor()) return;
-  if (!dialog.open) dialog.showModal();
+  openWindow();
   void showMessages();
 }
 
@@ -442,7 +468,7 @@ export function openMyMessages() {
 export function askWho(): Promise<Visitor | null> {
   const before = visitor;
   keep(null);
-  if (!dialog.open) dialog.showModal();
+  openWindow();
   void chooseName();
   return new Promise((resolve) =>
     dialog.addEventListener(

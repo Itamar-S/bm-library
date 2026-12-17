@@ -181,7 +181,7 @@ export class LibraryScene {
       antialias: true,
       powerPreference: "high-performance",
     });
-    this.resolution = new MotionResolution(this.fullRatio());
+    this.resolution = this.motionResolution();
     this.renderer.setPixelRatio(this.resolution.full);
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
@@ -831,13 +831,18 @@ export class LibraryScene {
     return Math.min(devicePixelRatio, this.coarse ? 1.75 : 2);
   }
 
+  /** Phones start a little less sharp in motion, so that the first flight is already smooth. */
+  private motionResolution() {
+    return new MotionResolution(this.fullRatio(), undefined, this.coarse ? 2 : 0);
+  }
+
   private resize() {
     const { clientWidth: w, clientHeight: h } = this.container;
     if (!w || !h) return;
     // Browser zoom and a move to another screen change the pixel ratio under a running page
     const full = this.fullRatio();
     if (full !== this.resolution.full) {
-      this.resolution = new MotionResolution(full);
+      this.resolution = this.motionResolution();
       this.renderer.setPixelRatio(full);
     }
     this.setScale(1);
@@ -851,10 +856,12 @@ export class LibraryScene {
     if (this.disposed) return;
     this.timer.update();
     const dt = this.timer.getDelta();
-    const moved = this.nav.update(dt);
+    // Behind an open window the room stands still and leaves the time to the window
+    const covered = document.querySelector("dialog:modal") !== null;
+    const moved = !covered && this.nav.update(dt);
     const t = this.timer.getElapsed();
     // Pulse for a few seconds after arriving, then hold still so rendering can stop
-    const settling = this.pulse.length > 0 && t - this.focusedAt < PULSE_SECONDS && !prefersReducedMotion();
+    const settling = !covered && this.pulse.length > 0 && t - this.focusedAt < PULSE_SECONDS && !prefersReducedMotion();
     if (settling) {
       for (const p of this.pulse) p.mat.opacity = p.base * (0.8 + 0.2 * Math.sin((t - this.focusedAt) * 3));
       for (const ring of this.rings) {

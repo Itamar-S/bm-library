@@ -17,7 +17,8 @@ export function initSheet(panel: HTMLElement, grabber: HTMLElement, onInsets: (r
   const visible = (s: Snap) => sheetHeight(s, panel.offsetHeight, innerHeight);
 
   function reportInsets() {
-    if (phone.matches) onInsets(0, snap === "full" ? 0 : visible(snap));
+    // Under a full sheet the 3D view stays as it was: moving it unseen only slows the slide down
+    if (phone.matches) onInsets(0, visible(snap === "full" ? "half" : snap));
     else onInsets(innerWidth - panel.offsetLeft + 8, 0);
   }
 

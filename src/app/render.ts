@@ -43,15 +43,17 @@ function boundHtml(subs: BookCard["subs"], attr: "data-id" | "data-open"): strin
   const list = [...subs.filter((s) => s.match), ...subs.filter((s) => !s.match)];
   const shown = list.length > BOUND_SHOWN + 1 ? BOUND_SHOWN : list.length;
   const items = list.map(
-    (s, i) => `<li${i < shown ? "" : " hidden"}><button type="button" class="bound-item" ${attr}="${e(s.id)}">
+    (
+      s,
+      i,
+    ) => `<li${i < shown ? "" : " hidden"}><button type="button" class="bound-item${s.match ? " found" : ""}" ${attr}="${e(s.id)}">
         <span>${s.match ? `<mark>${e(s.title)}</mark>` : e(s.title)}</span>${s.author ? ` <small>${e(s.author)}</small>` : ""}</button></li>`,
   );
   const rest = list.length - shown;
   const more = rest
-    ? `<button type="button" class="bound-more" data-more aria-expanded="false"><span>עוד ${ltr(rest)} כרוכים</span>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7" /></svg></button>`
+    ? `<button type="button" class="bound-more" data-more aria-expanded="false">עוד ${ltr(rest)}</button>`
     : "";
-  return `<div class="bound" data-shown="${shown}"><span class="bound-head">כרוכים בו</span><ul>${items.join("")}</ul>${more}</div>`;
+  return `<div class="bound" data-shown="${shown}"><span class="bound-head">באותו כרך</span><ul>${items.join("")}</ul>${more}</div>`;
 }
 
 /** Opens or closes the rest of a list of bound works. Returns whether the click was for that. */
@@ -64,7 +66,7 @@ export function toggleBound(target: Element): boolean {
   const shown = Number(box.dataset.shown);
   items.forEach((li, i) => (li.hidden = !open && i >= shown));
   button.setAttribute("aria-expanded", String(open));
-  button.querySelector("span")!.innerHTML = open ? "הצגת פחות" : `עוד ${ltr(items.length - shown)} כרוכים`;
+  button.innerHTML = open ? "פחות" : `עוד ${ltr(items.length - shown)}`;
   // Closing a long list: stay at the book, not where the list used to be
   if (!open) (box.closest(".card") ?? box).scrollIntoView({ block: "nearest" });
   return true;
@@ -208,7 +210,7 @@ export function detailHtml(b: BookDetail): string {
 
   return `<div class="detail-bar">
       <button type="button" class="icon-btn" data-action="back" aria-label="חזרה לתוצאות" title="חזרה לתוצאות">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-5.5-5.5L19 12l-5.5 5.5" /></svg>
       </button>
       <button type="button" class="icon-btn" data-action="share" aria-label="שיתוף קישור לספר" title="שיתוף קישור לספר">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 13v6h14v-6" /></svg>
