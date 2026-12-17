@@ -1,6 +1,7 @@
 // The books card: finding a book, and the form that adds or changes one. The form opens from the
 // search, from the report of rows to check, and from another book's form.
 
+import { ask, askLeave, waitingRows, working } from "../lib/ask";
 import { BOOK_LABELS, isAlias, normalizeCode, type LibraryBook } from "../lib/books";
 import { placesOf, suggest, writeFree, type Place } from "../lib/numbers";
 import { placeOf } from "../lib/sections";
@@ -23,6 +24,9 @@ let editing: LibraryBook | null = null;
 let before = ""; // the form as it opened, to notice unsaved changes
 let autoCode = ""; // the number the form filled in by itself, which another place may replace
 let saving = false;
+/** What the form was filled from: the database refuses to save over anything newer. */
+let seen: string | null = null;
+let opening = 0;
 
 const dialog = () => $<HTMLDialogElement>("bookDialog");
 const form = () => $<HTMLFormElement>("bookForm");
@@ -39,7 +43,9 @@ async function search() {
     box.innerHTML = "";
     return showFirst(box, FIRST);
   }
+  if (!books.length) box.innerHTML = waitingRows(4);
   const list = await loadOnce();
+  if (!list) box.innerHTML = "";
   if (!list || query !== $<HTMLInputElement>("bookSearch").value) return;
   const found = findBooks(list, query);
   box.innerHTML = found.length
@@ -47,7 +53,7 @@ async function search() {
         .slice(0, SHOWN)
         .map(
           (b) =>
-            `<li><button type="button" data-book="${b.id}">${ltr(b.code ?? "—")}<span>${e(name(b))}<small>${e(
+            `<li><button type="button" data-book="${b.id}">${ltr(b.code ?? "ללא")}<span>${e(name(b))}<small>${e(
               [authorOf(b), b.parent_id ? "כרוך בספר אחר" : ""].filter(Boolean).join(" · "),
             )}</small></span></button></li>`,
         )
@@ -63,7 +69,7 @@ async function search() {
 
 // While typing, one check per opening is enough; the form itself always asks for the latest
 let loading: Promise<LibraryBook[] | null> | null = null;
-async function loadOnce() {
+export async function loadOnce() {
   if (books.length) return books;
   loading ??= load();
   const list = await loading;
@@ -88,9 +94,39 @@ export async function reloadBooks() {
 
 /** Opens the form for a book, or for a new one (inside `host`, when given). */
 export async function openBook(id: number | null, host?: number) {
-  if (!(await load())) return;
-  editing = id === null ? null : (books.find((b) => b.id === id) ?? null);
-  if (id !== null && !editing) return desk.toast("הספר הזה כבר לא קיים.");
+  // The form opens with what is in memory; a change by someone else arrives a moment later
+  if (!books.length && !(await load())) return;
+  const book = id === null ? null : (books.find((b) => b.id === id) ?? null);
+  if (id !== null && !book) return desk.toast("הספר הזה כבר לא קיים.");
+  fillForm(book, host);
+  if (!dialog().open) dialog().showModal();
+  dialog().scrollTop = 0;
+  if (!book && !host) select("section").focus({ preventScroll: true });
+  else $("bookHeading").focus({ preventScroll: true });
+  await checkNewer(book);
+}
+
+/** Brings a form that was not touched up to date. One that was keeps its stamp, so saving it is refused. */
+async function checkNewer(book: LibraryBook | null) {
+  const now = ++opening;
+  if (!(await load()) || now !== opening || !dialog().open) return;
+  const fresh = book && books.find((b) => b.id === book.id);
+  if (fresh === undefined) {
+    dialog().close();
+    return desk.toast("הספר הזה כבר לא קיים.");
+  }
+  if (fresh !== book) {
+    if (snapshot() === before) fillForm(fresh);
+    return;
+  }
+  seen = booksStamp();
+  showFree();
+  showCode();
+}
+
+function fillForm(book: LibraryBook | null, host?: number) {
+  editing = book;
+  seen = booksStamp();
   form().reset();
   autoCode = "";
   const b = editing;
@@ -117,10 +153,6 @@ export async function openBook(id: number | null, host?: number) {
   showCode();
   showBoundWorks();
   before = snapshot();
-  if (!dialog().open) dialog().showModal();
-  dialog().scrollTop = 0;
-  if (!b && !host) select("section").focus();
-  else input("title").focus();
 }
 
 const TEXT = [
@@ -238,7 +270,7 @@ function showBoundWorks() {
     <button type="button" class="btn small" id="addBound">הוספת חיבור שכרוך בו</button>`;
 }
 
-const leave = () => !saving && (snapshot() === before || confirm("לצאת בלי לשמור את השינויים?"));
+const leave = async () => !saving && (snapshot() === before || askLeave());
 
 function useCode(code: string) {
   input("code").value = autoCode = code;
@@ -293,20 +325,19 @@ async function save(takenOk = false) {
   }
   if (saving) return;
   saving = true;
-  $<HTMLButtonElement>("saveBook").disabled = true;
   const res = await desk.call<{ id?: number; taken?: boolean; unchanged?: boolean }>("save_book", {
     p_id: editing?.id ?? null,
-    p_stamp: booksStamp(),
+    p_stamp: seen,
     p_book: read.book,
     p_taken_ok: takenOk,
   });
   saving = false;
-  $<HTMLButtonElement>("saveBook").disabled = false;
   if (!res) return;
   if (res.taken) {
     const there = standingAt(read.book.code ?? null);
     const who = there.length ? ` אצל "${there.slice(0, 3).map(name).join('", "')}"` : "";
-    if (confirm(`המספר ${read.book.code} כבר תפוס${who}. לשמור בכל זאת את שני הספרים באותו מספר?`)) await save(true);
+    const body = `המספר ${read.book.code} תפוס${who}. אחרי השמירה שני הספרים יהיו באותו מספר.`;
+    if (await ask("המספר כבר תפוס. לשמור בכל זאת?", { body, yes: "שמירה" })) await save(true);
     return;
   }
   dialog().close();
@@ -321,21 +352,24 @@ async function save(takenOk = false) {
 }
 
 async function changed() {
-  await reloadBooks();
-  void loadSections();
-  await desk.refresh();
+  await Promise.all([reloadBooks(), loadSections(), desk.refresh()]);
 }
 
 async function remove() {
   const b = editing!;
   const works = books.filter((x) => x.parent_id === b.id).length;
   const also = works ? ` יחד איתו ${works === 1 ? "יוסר החיבור שכרוך" : `יוסרו ${works} החיבורים שכרוכים`} בו.` : "";
-  if (saving || !confirm(`להסיר את "${name(b)}" מהקטלוג?${also} אפשר לבטל את ההסרה ביומן הפעולות.`)) return;
+  const body = `${also} אפשר לבטל את ההסרה ביומן הפעולות.`.trim();
+  if (saving || !(await ask(`להסיר את "${name(b)}" מהקטלוג?`, { body, yes: "הסרה", danger: true }))) return;
   saving = true;
-  const args = { p_id: b.id, p_stamp: booksStamp() };
+  const args = { p_id: b.id, p_stamp: seen };
   let res = await desk.call<{ loans?: number }>("remove_book", args);
   if (res?.loans)
-    res = confirm("הספר הזה עדיין מושאל. להסיר אותו בכל זאת? ההשאלה תישאר פתוחה ברשימת ההשאלות.")
+    res = (await ask("הספר הזה עדיין מושאל. להסיר אותו בכל זאת?", {
+      body: "ההשאלה תישאר פתוחה ברשימת ההשאלות.",
+      yes: "הסרה",
+      danger: true,
+    }))
       ? await desk.call("remove_book", { ...args, p_loans_ok: true })
       : null;
   saving = false;
@@ -363,18 +397,18 @@ export function initBooks(host: Desk) {
     ev.preventDefault();
     void search();
   });
-  $("newBook").addEventListener("click", () => void openBook(null));
+  $("newBook").addEventListener("click", (ev) => void working(ev.currentTarget as Element, () => openBook(null)));
   // Any [data-book] button on the page opens that book: results, report rows, bound works
-  document.addEventListener("click", (ev) => {
+  document.addEventListener("click", async (ev) => {
     const button = (ev.target as HTMLElement).closest<HTMLButtonElement>("button[data-book]");
-    if (button && (!dialog().open || leave())) void openBook(Number(button.dataset.book));
+    if (button && (!dialog().open || (await leave()))) void openBook(Number(button.dataset.book));
   });
 
   const f = form();
   f.addEventListener("input", () => ($("bookError").textContent = ""));
   f.addEventListener("submit", (ev) => {
     ev.preventDefault();
-    void save();
+    void working($("saveBook"), () => save());
   });
   select("section").addEventListener("change", () => {
     showPlaces("");
@@ -399,14 +433,15 @@ export function initBooks(host: Desk) {
     showHosts();
     showCode();
   });
-  f.addEventListener("click", (ev) => {
+  f.addEventListener("click", async (ev) => {
     const button = (ev.target as HTMLElement).closest("button");
     if (button?.dataset.use) useCode(button.dataset.use);
-    else if (button?.id === "addBound" && leave()) void openBook(null, editing!.id);
-    else if (button?.id === "removeBook") void remove();
-    else if (button?.id === "closeBook" && leave()) dialog().close();
+    else if (button?.id === "addBound" && (await leave())) void openBook(null, editing!.id);
+    else if (button?.id === "removeBook") void working(button, remove);
+    else if (button?.id === "closeBook" && (await leave())) dialog().close();
   });
-  dialog().addEventListener("cancel", (ev) => {
-    if (!leave()) ev.preventDefault();
+  dialog().addEventListener("cancel", async (ev) => {
+    ev.preventDefault();
+    if (await leave()) dialog().close();
   });
 }

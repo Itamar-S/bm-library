@@ -170,6 +170,16 @@ const catalog = new CatalogClient(
 // ------------------------------------------------------------------ search + browse
 
 let searchSeq = 0;
+let depth = 0;
+
+/** Going deeper enters from the left, the way the arrows point, and going back from the right. */
+function showFlow() {
+  const now = state.open.length + (state.listed ? 1 : 0);
+  if (now === depth) delete results.dataset.flow;
+  else results.dataset.flow = now > depth ? "deeper" : "back";
+  depth = now;
+  listView.classList.remove("is-back");
+}
 
 /** Where typed words are searched: the listed sub-section or shelf, or else the open section. */
 function scope(): Place | null {
@@ -243,6 +253,7 @@ async function runSearch(resetScroll = true) {
   const within = scope();
   if (!q && !state.listed) {
     showScope(within, false);
+    showFlow();
     listHead.textContent = state.open.length ? "" : "עיון לפי מדורים";
     results.innerHTML = sectionsHtml(state.sections, state.open);
     results.dataset.kind = "browse";
@@ -255,6 +266,7 @@ async function runSearch(resetScroll = true) {
   state.total = total;
   state.shown = items.length;
   results.dataset.kind = "results";
+  showFlow();
   showScope(within, !!q && !byNumber);
   const cards = items.map(cardHtml).join("");
   if (!q) {
@@ -426,6 +438,7 @@ function closeDetail(viaHistory = true) {
   const card = detailView.querySelector(":focus-visible") && `[data-id="${CSS.escape(state.detail.id)}"]`;
   state.detail = null;
   detailView.hidden = true;
+  listView.classList.add("is-back"); // the list itself returns, its rows do not enter one by one again
   listView.hidden = false;
   if (card) results.querySelector<HTMLElement>(card)?.focus(); // back to the keyboard's place in the list
   document.title = "קטלוג הספרייה";
@@ -862,11 +875,12 @@ syncShelves((rows) => {
 // ------------------------------------------------------------------ boot
 
 initSignIn($<HTMLButtonElement>("signIn"), (id) => void openBook(id));
-initMine($("mine"), $("signIn"));
+initMine($("mine"));
 initLoans(detailView, () => state.detail, toast);
 input.value = params.get("q") || "";
 setMode(state.mode);
 void runSearch();
+document.body.classList.add("is-up"); // the panel shows grey rows while the catalog loads: no need to cover it
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   addEventListener("load", () => void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`));
   // A new deploy's worker takes over: reload once so the page and its files match

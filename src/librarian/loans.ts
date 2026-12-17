@@ -1,5 +1,6 @@
 // The loans card: who has what, with filters; returning, extending and correcting; the rules.
 
+import { ask, foldAway, working } from "../lib/ask";
 import { hebrewDate } from "../lib/hebrew-date";
 import {
   daysLate,
@@ -13,12 +14,13 @@ import {
   type LoanRow,
   type LoanStatus,
 } from "../lib/loans";
-import { byGroup, compareGroups, fullName, groupLabel, listName, type Person } from "../lib/people";
+import { byGroup, compareGroups, fullName, groupLabel, listName } from "../lib/people";
 import { escapeHtml as e } from "../lib/text";
 import type { Desk } from "./catalog";
 import { saveExcel } from "./excel";
 import { writeTo } from "./messages";
-import { setStatus, showFirst } from "./parts";
+import { fill, setBadge, setStatus, showFirst } from "./parts";
+import { loadPeople, peopleNow } from "./people";
 import { sectionTree } from "./sections";
 
 const FIRST = 8;
@@ -34,6 +36,7 @@ let desk: Desk;
 let rows: LoanRow[] = [];
 let complete = false; // returned loans are loaded only when they are asked for
 let loaded = false;
+let answer = "";
 let shown = FIRST;
 let rules: { days: number | null; max: number | null } = { days: null, max: null };
 let editing: LoanRow | null = null;
@@ -46,6 +49,9 @@ export async function loadLoans(): Promise<void> {
     p_all: all,
   });
   if (!res) return;
+  const now = JSON.stringify([all, res]);
+  if (now === answer) return;
+  answer = now;
   rows = res.rows;
   rules = { days: res.days, max: res.max };
   complete = all;
@@ -121,11 +127,11 @@ function tagHtml(r: LoanRow): string {
 function rowHtml(r: LoanRow): string {
   const late = !r.returned_at && isLate(r.due_at);
   const dates = r.returned_at
-    ? `${e(date(r.borrowed_at))} עד ${e(date(r.returned_at))}`
-    : `מאז ${e(date(r.borrowed_at))}${r.due_at ? ` · <span${late ? ` class="late"` : ""}>${late ? "היה להחזיר עד" : "להחזיר עד"} ${e(date(r.due_at))}</span>` : ""}`;
+    ? `<span>${e(date(r.borrowed_at))} עד ${e(date(r.returned_at))}</span>`
+    : `<span>מאז ${e(date(r.borrowed_at))}</span>${r.due_at ? `<span${late ? ` class="late"` : ""}>${late ? "היה להחזיר עד" : "להחזיר עד"} ${e(date(r.due_at))}</span>` : ""}`;
   return `<li><span class="loan-who"><b>${e(listName(r))}</b>
       <small>${e(groupLabel(r.group))}${r.phone ? ` · ${ltr(r.phone)}` : ""}</small></span>
-    <span class="loan-what">${tagHtml(r)}${r.code ? `${ltr(r.code)} ` : ""}${e(title(r))}<small>${dates}</small></span>
+    <span class="loan-what">${tagHtml(r)}${r.code ? `${ltr(r.code)} ` : ""}${e(title(r))}<small class="facts-line">${dates}</small></span>
     <span class="loan-do">${r.returned_at ? "" : `<button type="button" class="btn small" data-return="${r.id}">החזרה</button>`}
       <button type="button" class="btn small" data-edit="${r.id}">תיקון</button></span></li>`;
 }
@@ -138,8 +144,8 @@ function show() {
   $("loanState").innerHTML = open.length
     ? `מושאלים עכשיו: <b>${n(open.length)}</b>${late ? `, מהם באיחור: <b class="late">${n(late)}</b>` : ""}.`
     : "אין כרגע ספרים מושאלים.";
-  $("loanCount").textContent = `${found.length === 1 ? "השאלה אחת" : `${n(found.length)} השאלות`} לפי הסינון`;
-  $("loanList").innerHTML = found.slice(0, shown).map(rowHtml).join("");
+  $("loanCount").textContent = found.length === 1 ? "השאלה אחת" : `${n(found.length)} השאלות`;
+  fill($("loanList"), found.slice(0, shown).map(rowHtml).join("") || `<li class="muted">אין השאלות כאלה.</li>`);
   $("moreLoans").hidden = found.length <= shown;
   $("moreLoans").textContent = `הצג עוד (${n(found.length - shown)})`;
   showView();
@@ -153,8 +159,8 @@ function show() {
       : open.length
         ? `${n(open.length)} מושאלים`
         : "אין ספרים מושאלים",
-    late > 0,
   );
+  setBadge("loans", late, "late");
   $<HTMLButtonElement>("exportLoans").disabled = !found.length;
 }
 
@@ -205,10 +211,10 @@ function showView() {
   const note =
     view === "late"
       ? listed.length
-        ? "מי שעבר אצלו תאריך ההחזרה, מהאיחור הארוך לקצר."
-        : "אין כרגע אף אחד באיחור. השאלה שנרשמה בלי תאריך החזרה לא נחשבת באיחור."
+        ? "מהאיחור הארוך לקצר."
+        : "אין מאחרים. השאלה בלי תאריך החזרה לא נספרת."
       : rules.max === null
-        ? "עוד לא נקבעה כמות מרבית. קובעים אותה בהגדרות, בכללי השאלה."
+        ? "לא נקבעה כמות מרבית. קובעים אותה בהגדרות."
         : listed.length
           ? `מי שיש אצלו יותר מ-${n(rules.max)} ספרים.`
           : `אין אף אחד עם יותר מ-${n(rules.max)} ספרים.`;
@@ -229,14 +235,20 @@ async function changeFilter() {
   else show();
 }
 
-async function giveBack(id: number) {
+async function giveBack(id: number, button: HTMLElement) {
   const r = rows.find((x) => x.id === id)!;
-  if (busy || !confirm(`לרשום שהספר "${title(r)}" הוחזר?`)) return;
+  if (busy || !(await ask(`לרשום שהספר "${title(r)}" הוחזר?`, { yes: "הספר הוחזר" }))) return;
   busy = true;
   const res = await desk.call("return_loans", { p_ids: `{${id}}` });
   busy = false;
-  if (res) desk.toast("הספר הוחזר");
-  await changed();
+  if (res) {
+    desk.toast("הספר הוחזר");
+    if (!needsAll()) await foldAway(button.closest("li"));
+    rows = rows.map((x) => (x.id === id ? { ...x, returned_at: new Date().toISOString() } : x));
+    answer = "";
+    show();
+  }
+  void changed();
 }
 
 async function changed() {
@@ -249,18 +261,19 @@ const dialog = () => $<HTMLDialogElement>("loanDialog");
 const input = (name: string) => $<HTMLFormElement>("loanForm").elements.namedItem(name) as HTMLInputElement;
 
 async function openLoan(id: number) {
-  const res = await desk.call<{ people: Person[] }>("librarian_people");
+  if (!peopleNow().length && !(await loadPeople())) return;
+  const people = peopleNow();
   editing = rows.find((r) => r.id === id) ?? null;
   const r = editing;
-  if (!res || !r) return;
+  if (!r) return;
   due = r.due_at;
   $("loanBook").innerHTML = `${r.code ? `${ltr(r.code)} ` : ""}${e(r.title ?? "ללא שם")}`;
-  const gone = res.people.some((p) => p.id === r.person_id)
+  const gone = people.some((p) => p.id === r.person_id)
     ? ""
     : `<option value="${r.person_id}">${e(listName(r))} (הוסר מהרשימה)</option>`;
   input("person").innerHTML =
     gone +
-    byGroup(res.people)
+    byGroup(people)
       .map(
         (g) =>
           `<optgroup label="${e(groupLabel(g.name))}">${g.people.map((p) => `<option value="${p.id}">${e(listName(p))}</option>`).join("")}</optgroup>`,
@@ -273,6 +286,7 @@ async function openLoan(id: number) {
   $("loanError").textContent = "";
   showDue();
   dialog().showModal();
+  $("loanHeading").focus({ preventScroll: true });
 }
 
 const showDue = () => ($("loanDue").textContent = due ? `להחזיר עד ${date(due)}` : "בלי תאריך החזרה");
@@ -285,10 +299,10 @@ async function saveLoan(change: Record<string, unknown>, done: string) {
   if (!res) return;
   dialog().close();
   desk.toast(res.unchanged ? "לא היה שינוי" : done);
-  if (!res.unchanged) await changed();
+  if (!res.unchanged) void changed();
 }
 
-function submit() {
+async function submit() {
   const r = editing!;
   const change: Record<string, unknown> = { person_id: Number(input("person").value), due_at: due };
   if ((r.vols ?? 1) > 1) {
@@ -300,7 +314,7 @@ function submit() {
     }
     if (text) change.vol = vol;
   }
-  void saveLoan(change, "נשמר");
+  await saveLoan(change, "נשמר");
 }
 
 // ---- Excel
@@ -347,6 +361,7 @@ async function exportLoans() {
 
 export function initLoans(host: Desk) {
   desk = host;
+  addEventListener("sections", () => loaded && showOptions());
   const filter = $("loanFilter");
   let timer = 0;
   filter.addEventListener("submit", (ev) => ev.preventDefault());
@@ -362,7 +377,7 @@ export function initLoans(host: Desk) {
     shown += STEP;
     show();
   });
-  $("reloadLoans").addEventListener("click", () => void loadLoans());
+  $("reloadLoans").addEventListener("click", (ev) => void working(ev.currentTarget as Element, loadLoans));
   $("exportLoans").addEventListener("click", () => {
     exportLoans().catch((err: unknown) => {
       console.error(err);
@@ -383,12 +398,11 @@ export function initLoans(host: Desk) {
     const button = (ev.target as HTMLElement).closest("button");
     const person = listed.find((b) => b.id === Number(button?.dataset.write));
     if (person && view !== "list") writeTo([person], fullName(person), REMIND[view].text);
-    if (button?.dataset.return) void giveBack(Number(button.dataset.return));
-    if (button?.dataset.edit) void openLoan(Number(button.dataset.edit));
+    if (button?.dataset.return) void working(button, () => giveBack(Number(button.dataset.return), button));
+    if (button?.dataset.edit) void working(button, () => openLoan(Number(button.dataset.edit)));
   });
 
-  $("loanRules").addEventListener("submit", async (ev) => {
-    ev.preventDefault();
+  const saveRules = async () => {
     const read = (id: string) => {
       const text = $<HTMLInputElement>(id).value.trim();
       return text ? Number(text) : null;
@@ -398,15 +412,19 @@ export function initLoans(host: Desk) {
       return desk.toast("צריך מספר בין 1 ל-1000, או להשאיר ריק.");
     if (!(await desk.call("set_loan_rules", { p_days: days, p_max: max }))) return;
     desk.toast("הכללים נשמרו");
-    await changed();
+    void changed();
+  };
+  $("loanRules").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    void working(ev.submitter, saveRules);
   });
 
   const form = $("loanForm");
   form.addEventListener("submit", (ev) => {
     ev.preventDefault();
-    submit();
+    void working(ev.submitter, submit);
   });
-  form.addEventListener("click", (ev) => {
+  form.addEventListener("click", async (ev) => {
     const button = (ev.target as HTMLElement).closest("button");
     if (button?.dataset.days) {
       // From today for a loan that is late, or else from its last day
@@ -415,8 +433,9 @@ export function initLoans(host: Desk) {
       showDue();
     } else if (button?.id === "closeLoan") dialog().close();
     else if (button?.id === "removeLoan") {
-      if (confirm("למחוק את ההשאלה הזאת, כאילו לא נרשמה? אם הספר חזר, עדיף ללחוץ על החזרה. אפשר לבטל ביומן הפעולות."))
-        void saveLoan({ removed: true }, "ההשאלה נמחקה");
+      const body = "אם הספר חזר, עדיף ללחוץ על החזרה. אפשר לבטל ביומן הפעולות.";
+      if (await ask("למחוק את ההשאלה הזאת, כאילו לא נרשמה?", { body, yes: "מחיקה", danger: true }))
+        void working(button, () => saveLoan({ removed: true }, "ההשאלה נמחקה"));
     }
   });
 }

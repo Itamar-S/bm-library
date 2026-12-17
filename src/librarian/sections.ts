@@ -1,6 +1,7 @@
 // The sections card: names, numbers, parts inside a sub-section, merging and splitting. Every button
 // saves at once, as one action in the log that can be undone.
 
+import { ask, working } from "../lib/ask";
 import { errorText } from "../lib/access";
 import { linkCatalog } from "../lib/catalog";
 import { syncBooks, syncSections } from "../lib/data";
@@ -19,7 +20,7 @@ import {
 } from "../lib/sections";
 import { escapeHtml as e, padCode } from "../lib/text";
 import type { Desk } from "./catalog";
-import { setStatus, showFirst } from "./parts";
+import { fill, setBadge, setStatus, showFirst } from "./parts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const books = (n: number) => (n === 1 ? "ספר אחד" : `${n.toLocaleString("he")} ספרים`);
@@ -42,6 +43,7 @@ export async function loadSections() {
     syncBooks((rows) => (codes = linkCatalog(rows).groups.map((g) => g.code))),
   ]).catch((err: unknown) => console.warn("sections:", err));
   show();
+  dispatchEvent(new Event("sections"));
 }
 
 // ---- Showing
@@ -106,14 +108,18 @@ function show(open?: number) {
       };
     }),
   ];
-  $("subList").innerHTML = rows
-    .sort((a, b) => a.at - b.at)
-    .map((r) => r.html)
-    .join("");
+  fill(
+    $("subList"),
+    rows
+      .sort((a, b) => a.at - b.at)
+      .map((r) => r.html)
+      .join(""),
+  );
   showFirst($("subList"), 12);
   $<HTMLButtonElement>("newSub").hidden = false;
   const unassigned = countBooks(tree, codes).reduce((sum, s) => sum + s.loose.length, 0);
   setStatus("sections", unassigned ? `${unassigned} מספרים לא משויכים` : `${tree.length} מדורים`);
+  setBadge("sections", unassigned, "new");
 }
 
 /** A form for a sub-section that does not exist yet. */
@@ -153,7 +159,7 @@ async function save(next: SectionTree, note: string, open?: number): Promise<str
   version = res.version;
   show(open);
   desk.toast("נשמר");
-  await desk.refresh();
+  void desk.refresh();
   return null;
 }
 
@@ -201,17 +207,17 @@ async function onButton(button: HTMLButtonElement) {
   const name = `${subRange(sub)} ${sub.name}`;
   if (action === "merge") {
     const after = subs[i + 1]!;
-    const gap = after.from - sub.to > 1 ? ` גם המספרים שביניהם ייכללו בו.` : "";
+    const gap = after.from - sub.to > 1 ? " גם המספרים שביניהם ייכללו בו." : "";
     const kept = after.name === sub.name ? "" : ` השם "${after.name}" יישאר כטווח פנימי.`;
-    if (
-      confirm(`למזג את ${name} עם ${subRange(after)} ${after.name}? הטווח יהיה ${sub.from}-${after.to}.${gap}${kept}`)
-    )
+    const body = `הטווח יהיה ${sub.from}-${after.to}.${gap}${kept}`;
+    if (await ask(`למזג את ${name} עם ${subRange(after)} ${after.name}?`, { body, yes: "מיזוג" }))
       await change(mergeNext(tree, section, sub.from), `מיזוג ${name} עם ${subRange(after)}`, sub.from);
   } else if (action === "split") {
-    if (confirm(`לפצל את ${name} כך שכל מספר יהיה תת-מדור נפרד?`))
+    if (await ask(`לפצל את ${name} כך שכל מספר יהיה תת-מדור נפרד?`, { yes: "פיצול" }))
       await change(splitSub(tree, section, sub.from), `פיצול ${name}`);
   } else if (action === "remove") {
-    if (confirm(`למחוק את תת-המדור ${name}? הספרים לא יימחקו, אבל יופיעו כלא משויכים.`))
+    const body = "הספרים לא יימחקו, אבל יופיעו כלא משויכים.";
+    if (await ask(`למחוק את תת-המדור ${name}?`, { body, yes: "מחיקה", danger: true }))
       await change(removeSub(tree, section, sub.from), `מחיקת ${name}`);
   }
 }
@@ -226,15 +232,15 @@ export function initSections(host: Desk) {
   $("sectionName").addEventListener("submit", (ev) => {
     ev.preventDefault();
     const name = $("sectionName").querySelector("input")!.value.trim();
-    void change(renameSection(tree, section, name), `שם מדור ${section}: ${name}`);
+    void working(ev.submitter, () => change(renameSection(tree, section, name), `שם מדור ${section}: ${name}`));
   });
   $("newSub").addEventListener("click", () => showNew());
   $("subList").addEventListener("submit", (ev) => {
     ev.preventDefault();
-    void onSubmit(ev.target as HTMLFormElement);
+    void working(ev.submitter, () => onSubmit(ev.target as HTMLFormElement));
   });
   $("subList").addEventListener("click", (ev) => {
     const button = (ev.target as HTMLElement).closest<HTMLButtonElement>("button[data-do]");
-    if (button) void onButton(button);
+    if (button) void working(button, async () => onButton(button));
   });
 }

@@ -8,8 +8,16 @@ import type { Desk } from "./catalog";
 let books: LibraryBook[] = [];
 let stamp: string | null = null;
 
+/** One request at a time: a second one asks only for what changed since the first, not for everything again. */
+let last: Promise<unknown> = Promise.resolve();
+export function loadBooks(desk: Desk): Promise<LibraryBook[] | null> {
+  const next = last.then(() => askBooks(desk));
+  last = next.catch(() => null);
+  return next;
+}
+
 /** Null when it failed: the reason was already shown. */
-export async function loadBooks(desk: Desk): Promise<LibraryBook[] | null> {
+async function askBooks(desk: Desk): Promise<LibraryBook[] | null> {
   const change = await desk.call<{ stamp: string | null; gone: number[]; rows: LibraryBook[] }>("librarian_books", {
     p_since: stamp,
   });

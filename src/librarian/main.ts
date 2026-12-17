@@ -1,12 +1,13 @@
 // The librarian's desk: codes, library computers, connected devices and the action log.
 
+import { ask, waitingRows, working } from "../lib/ask";
 import { codeForm, errorText, keepToken, token, whoIs } from "../lib/access";
-import { fieldNames, initBooks, reloadBooks } from "./books";
+import { fieldNames, initBooks, loadOnce, reloadBooks } from "./books";
 import { closePanels, initCatalog, showCatalogState } from "./catalog";
 import { initLoans, loadLoans } from "./loans";
 import { initMessages, loadMessages } from "./messages";
 import { initMove } from "./move";
-import { initParts, setStatus, showFirst } from "./parts";
+import { currentPart, fill, initParts, setStatus, showFirst } from "./parts";
 import { initPeople, loadPeople } from "./people";
 import { initSections, loadSections } from "./sections";
 import { hebrewDateTime } from "../lib/hebrew-date";
@@ -229,7 +230,7 @@ function describe(a: Entry): string {
 }
 
 function entryHtml(a: Entry): string {
-  const who = a.role === "librarian" ? "ספרן" : e(a.device);
+  const who = a.role === "librarian" ? "ספרן" : e(a.device || "מכשיר");
   const undo = a.undone_at
     ? `<span class="muted">בוטל</span>`
     : UNDOABLE[a.action]
@@ -244,65 +245,75 @@ const deviceHtml = (d: Device) =>
 
 let libraryOpen = false;
 function showLock(open: boolean | undefined) {
-  setStatus("settings", open === undefined ? "" : open ? "הספרייה פתוחה" : "הספרייה נעולה", !!open);
+  setStatus("settings", open === undefined ? "קודים ומכשירים" : open ? "הספרייה פתוחה" : "הספרייה נעולה");
   $("lockCard").hidden = open === undefined;
   libraryOpen = !!open;
   $("lockState").innerHTML = open
-    ? "<b>הספרייה פתוחה.</b> כל מי שנכנס לאתר יכול למפות מדפים בלי קוד, מכל מקום. רשימת השמות עדיין דורשת את הקוד, פעם אחת בכל מכשיר."
-    : "<b>הספרייה נעולה.</b> כדי למפות מדפים או לבחור שם צריך להזין פעם אחת את קוד הספרייה. במחשבי הספרייה לא צריך.";
+    ? "<b>הספרייה פתוחה.</b> כל אחד יכול למפות מדפים בלי קוד. כדי לבחור שם עדיין צריך קוד."
+    : "<b>הספרייה נעולה.</b> כדי למפות מדפים או לבחור שם מזינים קוד, פעם אחת בכל מכשיר. במחשבי הספרייה לא צריך קוד.";
   $("lockToggle").textContent = open ? "נעילת הספרייה" : "פתיחת הספרייה";
 }
 
-$("lockToggle").addEventListener("click", async () => {
-  const open = !libraryOpen;
-  if (open && !confirm("לפתוח את הספרייה? כל מי שמכיר את כתובת האתר יוכל למפות מדפים בלי קוד.")) return;
-  if (!(await call("set_open", { p_open: open }))) return;
-  toast(open ? "הספרייה פתוחה" : "הספרייה נעולה");
-  await refresh();
-});
+$("lockToggle").addEventListener("click", (ev) =>
+  working(ev.currentTarget as Element, async () => {
+    const open = !libraryOpen;
+    const body = "כל מי שמכיר את כתובת האתר יוכל למפות מדפים בלי קוד.";
+    if (open && !(await ask("לפתוח את הספרייה?", { body, yes: "פתיחת הספרייה" }))) return;
+    if (!(await call("set_open", { p_open: open }))) return;
+    showLock(open);
+    toast(open ? "הספרייה פתוחה" : "הספרייה נעולה");
+    void refresh();
+  }),
+);
 
 let log: Entry[] = [];
 let logShown = LOG_FIRST;
 let logMore = false; // the database has older entries
 function showLog() {
-  $("log").innerHTML = log.slice(0, logShown).map(entryHtml).join("") || `<li class="muted">עדיין אין פעולות</li>`;
+  fill($("log"), log.slice(0, logShown).map(entryHtml).join("") || `<li class="muted">עדיין אין פעולות</li>`);
   $("moreLog").hidden = logShown >= log.length && !logMore;
   setStatus("log", log[0] ? `אחרון: ${hebrewDateTime(new Date(log[0].at))}` : "עדיין ריק");
 }
 
-let loaded = false;
-async function refresh() {
-  const [data, here] = await Promise.all([
-    call<Overview>("librarian_overview"),
-    whoIs("library").catch(() => ({ role: null, kiosk: false, label: "" })),
-  ]);
-  if (!data) return;
-  show(true);
+/** Whether this is a library computer: asked once, and again after it became one. */
+async function showKiosk() {
+  const here = await whoIs("library").catch(() => ({ role: null, kiosk: false, label: "" }));
   $("kioskState").textContent = here.kiosk
-    ? `מוגדר כמחשב ספרייה בשם "${here.label}". אין צורך להזין בו קוד.`
-    : "אחרי ההגדרה לא יצטרכו להזין במחשב הזה את קוד הספרייה. הגדירו רק מחשב שנמצא בספרייה.";
+    ? `מוגדר כמחשב ספרייה בשם "${here.label}". לא צריך בו קוד.`
+    : "במחשב ספרייה לא צריך קוד. הגדירו רק מחשב שעומד בספרייה.";
   $("kioskForm").hidden = !!here.kiosk;
+  $("kioskNow").textContent = here.kiosk ? "מחשב ספרייה" : "";
+}
+
+async function refresh() {
+  const data = await call<Overview>("librarian_overview");
+  if (!data) return;
   $("devices").innerHTML = data.devices.map(deviceHtml).join("") || `<li class="muted">אין מכשירים מחוברים</li>`;
   showFirst($("devices"), 5);
   $("deviceCount").textContent = String(data.devices.length);
-  $("kioskNow").textContent = here.kiosk ? "מחשב ספרייה" : "";
   log = data.log;
   logMore = data.log.length === LOG_PAGE;
   showLog();
-  setStatus("books", data.books ? `${data.books.toLocaleString("he")} ספרים` : "");
+  setStatus("books", data.books ? `${data.books.toLocaleString("he")} ספרים` : "עוד אין ספרים");
   showLock(data.open);
   showCatalogState(data.books);
-  if (!loaded) {
-    loaded = true;
-    void loadSections();
-    void loadPeople();
-    void loadLoans();
-    void loadMessages();
-  }
-  if (!data.library_code_set) toast("קוד הספרייה עדיין לא הוגדר. אפשר להגדיר אותו בהגדרות.");
+  if (!data.library_code_set) toast("עוד אין קוד לספרייה. קובעים אותו בהגדרות.");
 }
 
-codeForm(login, "librarian", () => void refresh());
+/** The screen opens at once, and everything on it is asked for together. */
+async function start() {
+  show(true);
+  const lists = ["loanList", "sentList", "subList", "log"].map($).filter((list) => !list.childElementCount);
+  for (const list of lists) list.innerHTML = waitingRows(5);
+  await Promise.all([refresh(), showKiosk(), loadSections(), loadPeople(), loadLoans(), loadMessages()]);
+  // What did not arrive says so, instead of looking as if it is still on its way
+  for (const list of lists)
+    if (list.querySelector(".waiting")) list.innerHTML = `<li class="muted">לא נטען. רעננו את הדף כדי לנסות שוב.</li>`;
+  for (const line of document.querySelectorAll("#home small:empty")) line.textContent = "לא נטען";
+  if (currentPart() === "books") void loadOnce();
+}
+
+codeForm(login, "librarian", () => void start());
 initCatalog({ call, toast, refresh });
 initSections({ call, toast, refresh });
 initBooks({ call, toast, refresh });
@@ -312,7 +323,8 @@ initMove({ call, toast, refresh }, reloadBooks);
 initMessages({ call, toast, refresh });
 // Others borrow and return meanwhile: the list and the log are asked for again when they are opened
 initParts((part) => {
-  if (!loaded || desk.hidden) return;
+  if (desk.hidden) return;
+  if (part === "books") void loadOnce();
   if (part === "loans") void loadLoans();
   if (part === "messages") void loadMessages();
   if (part === "log") void refresh();
@@ -325,33 +337,42 @@ $("signOut").addEventListener("click", async () => {
   await rpc("sign_out", { p_token: t }).catch(() => {});
 });
 
-$("kioskForm").addEventListener("submit", async (ev) => {
-  ev.preventDefault();
+async function registerComputer() {
   const res = await call<{ token: string }>("register_computer", { p_label: $<HTMLInputElement>("kioskName").value });
   if (!res) return;
   const old = token("library");
   keepToken("library", res.token);
   if (old) await rpc("sign_out", { p_token: old }).catch(() => {});
   toast("המחשב הוגדר כמחשב ספרייה");
-  await refresh();
+  void refresh();
+  await showKiosk();
+}
+$("kioskForm").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  void working(ev.submitter, registerComputer);
 });
 
 for (const form of document.querySelectorAll<HTMLFormElement>("[data-code]"))
-  form.addEventListener("submit", async (ev) => {
+  form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const input = form.querySelector("input")!;
-    if (!(await call("change_code", { p_kind: form.dataset.code, p_code: input.value }))) return;
-    input.value = "";
-    toast("הקוד הוחלף");
-    await refresh();
+    void working(ev.submitter, async () => {
+      if (!(await call("change_code", { p_kind: form.dataset.code, p_code: input.value }))) return;
+      input.value = "";
+      toast("הקוד הוחלף");
+      void refresh();
+    });
   });
 
-desk.addEventListener("click", async (ev) => {
-  const b = (ev.target as HTMLElement).closest<HTMLButtonElement>("button");
-  if (!b) return;
+desk.addEventListener("click", (ev) => {
+  const b = (ev.target as HTMLElement).closest<HTMLButtonElement>("[data-undo], [data-remove]");
+  if (b) void working(b, () => undoOrRemove(b));
+});
+
+async function undoOrRemove(b: HTMLButtonElement) {
   const { undo, remove, name, action } = b.dataset;
-  if (undo && confirm(`לבטל ${UNDOABLE[action!]} ולחזור למצב שלפניו?`)) {
-    b.disabled = true;
+  if (undo) {
+    if (!(await ask(`לבטל ${UNDOABLE[action!]} ולחזור למצב שלפניו?`, { yes: "ביטול הפעולה" }))) return;
     if (await call("undo_action", { p_id: Number(undo) })) toast("הפעולה בוטלה");
     closePanels();
     void loadLoans();
@@ -362,13 +383,15 @@ desk.addEventListener("click", async (ev) => {
       void loadSections();
     }
     await refresh();
-  } else if (remove && confirm(`לנתק את "${name}"? כדי לחזור יהיה צריך להזין את הקוד.`)) {
+  } else {
+    const body = "כדי לחזור יהיה צריך להזין את הקוד.";
+    if (!(await ask(`לנתק את "${name}"?`, { body, yes: "ניתוק", danger: true }))) return;
     if (await call("remove_device", { p_id: remove })) toast("המכשיר נותק");
     await refresh();
   }
-});
+}
 
-$("moreLog").addEventListener("click", async () => {
+async function showMoreLog() {
   if (logShown + LOG_STEP > log.length && logMore) {
     const data = await call<Overview>("librarian_overview", { p_before: log.at(-1)!.id });
     if (!data) return;
@@ -377,19 +400,24 @@ $("moreLog").addEventListener("click", async () => {
   }
   logShown += LOG_STEP;
   showLog();
-});
+}
+$("moreLog").addEventListener("click", (ev) => void working(ev.currentTarget as Element, showMoreLog));
 
 let toastTimer = 0;
 function toast(text: string) {
   const el = $("toast");
   el.textContent = text;
   el.hidden = false;
+  el.classList.remove("out");
   // Opened again each time, so it is above an open dialog
   if (el.matches(":popover-open")) el.hidePopover();
   el.showPopover();
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => (el.hidden = true), 3500);
+  toastTimer = window.setTimeout(() => {
+    el.classList.add("out");
+    toastTimer = window.setTimeout(() => (el.hidden = true), 250);
+  }, 3500);
 }
 
-if (token("librarian")) void refresh();
+if (token("librarian")) void start();
 else show(false);
