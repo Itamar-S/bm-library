@@ -51,5 +51,7 @@ export type WorkerResponse =
   | { type: "ready"; total: number; sections: Section[]; fresh: boolean }
   | { type: "sections"; sections: Section[] }
   | { type: "error"; message: string }
+  /** the database knows referrals, and with them books in English */
+  | { type: "marks" }
   | ({ type: "search"; seq: number } & SearchResult)
   | { type: "book"; seq: number; book: BookDetail | null };

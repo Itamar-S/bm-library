@@ -172,6 +172,7 @@ const catalog = new CatalogClient(
       document.body.classList.add("is-ready");
     }
   },
+  () => document.body.classList.add("can-mark"),
 );
 
 // ------------------------------------------------------------------ search + browse
