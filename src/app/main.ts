@@ -838,6 +838,11 @@ $("guideOk").addEventListener("click", closeGuide);
 $("scene").addEventListener("pointerdown", closeGuide);
 nav.addEventListener("pointerdown", closeGuide);
 $("panel").addEventListener("focusin", closeGuide);
+// The explanation over the volumes field needs a place above the bar
+detailView.addEventListener("focusin", (ev) => {
+  const help = (ev.target as Element).closest(".borrow form")?.querySelector<HTMLElement>(".vol-help");
+  if (help && (ev.target as Element).matches("input")) sheet.makeRoom(help.offsetHeight + 100);
+});
 
 // ------------------------------------------------------------------ 3D + shelves
 
@@ -891,6 +896,10 @@ colTip.addEventListener("click", (ev) => {
   sheet.half();
 });
 
+$("mapWait")
+  .querySelector("button")!
+  .addEventListener("click", () => location.reload());
+
 async function startScene() {
   const host = $("scene");
   const note = $("sceneNote");
@@ -909,6 +918,10 @@ async function startScene() {
   scene.onColumnClick = showColumnTip;
   scene.onMode = showMode;
   scene.onWhere = showWhere;
+  scene.onLost = (lost) => {
+    host.classList.toggle("is-lost", lost);
+    $("mapWait").hidden = !lost;
+  };
   if (chosenView !== "overview") scene.show(chosenView, false);
   showMode(scene.mode);
   nav.hidden = false;

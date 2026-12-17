@@ -156,7 +156,8 @@ async function previewImport(file: File) {
   if (!current) return (panel.hidden = true);
   const { added, changed, absent } = compareBooks(current, parsed.books, parsed.absent);
   const byId = new Map(current.map((b) => [b.id, b]));
-  const sameCount = parsed.books.length - added.length - changed.length;
+  const total = added.length + changed.length;
+  const sameCount = parsed.books.length - total;
   const absentFields = COLUMNS.filter(([, field]) => parsed.absent.includes(field)).map(([heading]) => heading);
   panel.innerHTML = `
     <ul class="counts">
@@ -183,7 +184,7 @@ async function previewImport(file: File) {
         : ""
     }
     <div class="actions">
-      ${added.length + changed.length ? `<button type="button" class="btn primary" id="runImport">ייבוא ${n(added.length + changed.length)} ספרים</button>` : `<p>הקובץ זהה לקטלוג. אין מה לייבא.</p>`}
+      ${total ? `<button type="button" class="btn primary" id="runImport">ייבוא ${total === 1 ? "ספר אחד" : `${n(total)} ספרים`}</button>` : `<p>הקובץ זהה לקטלוג. אין מה לייבא.</p>`}
       <button type="button" class="btn" id="closeImport">סגירה</button>
     </div>`;
   $("closeImport").addEventListener("click", () => (panel.hidden = true));

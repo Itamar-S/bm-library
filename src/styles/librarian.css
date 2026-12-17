@@ -7,13 +7,18 @@
 }
 
 html {
+  scroll-padding-top: calc(72px + env(safe-area-inset-top));
   scrollbar-gutter: stable; /* moving between a short and a long part does not shift the middle */
 }
 
 @media (min-width: 1100px) {
   :root {
-    --page: 1000px;
+    --page: clamp(1000px, 78vw, 1120px);
   }
+}
+
+body {
+  height: auto; /* keep the sticky bar with long lists */
 }
 
 .bar {
@@ -48,11 +53,6 @@ html {
   color: var(--muted);
 }
 
-.back:hover {
-  background: var(--raise-hover);
-  color: var(--text);
-}
-
 .back svg {
   width: 20px;
   height: 20px;
@@ -62,44 +62,20 @@ main {
   padding: 20px var(--edge) calc(64px + env(safe-area-inset-bottom));
 }
 
-/* A button on the home screen grows into its part (see flowTo in parts.ts): both keep their own size and fade */
-
-::view-transition-old(part),
-::view-transition-new(part) {
-  height: 100%;
-  object-fit: none;
-  object-position: right top;
-  overflow: clip;
-}
-
-/* The bar stays as it is and only its title changes */
-.bar {
-  view-transition-name: bar;
-}
-
-::view-transition-old(bar),
-::view-transition-new(bar) {
-  animation-duration: 0.2s;
-  animation-delay: 0s;
+main:has(#desk:not([hidden]) > .home:not([hidden])) {
+  display: grid;
+  align-content: center;
+  min-height: calc(100dvh - 64px - env(safe-area-inset-top));
+  padding-block: 12px max(12px, env(safe-area-inset-bottom));
 }
 
 #pageTitle {
-  width: fit-content;
   outline: none;
-  view-transition-name: title;
-}
-
-@supports not (view-transition-name: none) {
-  [data-part],
-  .home {
-    animation: view-in 0.28s var(--ease) both;
-  }
 }
 
 .login,
 #loanAll,
 #loanPeople,
-#messageGroupField,
 #messagePeople {
   animation: home-in 0.28s var(--ease) both;
 }
@@ -118,10 +94,31 @@ main {
 
 .card {
   min-width: 0;
+  overflow-wrap: anywhere;
   padding: 20px;
   background: var(--surface-solid);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+}
+
+@media (max-width: 560px) {
+  .card {
+    padding: 14px 12px;
+  }
+
+  .card .btn:not(.small) {
+    padding-inline: 12px;
+  }
+}
+
+.card details::details-content {
+  transition: opacity 0.22s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card details::details-content {
+    transition: none;
+  }
 }
 
 .card h2 {
@@ -212,7 +209,8 @@ main:has(> .login:not([hidden])) {
   inset: auto;
   margin: 0;
   border: 0;
-  inset-block-end: 44px;
+  inset-block-end: max(16px, env(safe-area-inset-bottom));
+  pointer-events: none;
   left: 50%;
   translate: -50% 0;
   width: max-content;
@@ -232,7 +230,7 @@ main:has(> .login:not([hidden])) {
 }
 
 @media (max-width: 480px) {
-  .row {
+  :is(#kioskForm, #loanRules .row, .group-form) {
     flex-direction: column;
     align-items: stretch;
   }
@@ -382,10 +380,6 @@ main:has(> .login:not([hidden])) {
   resize: none;
 }
 
-:is(.card, .book) :is(input, select, textarea):hover {
-  border-color: rgba(255, 255, 255, 0.28);
-}
-
 :is(.card, .book) :is(input:not([type="checkbox"], [type="radio"]), select, textarea):focus {
   border-color: rgba(242, 196, 107, 0.6);
   outline: none;
@@ -393,7 +387,28 @@ main:has(> .login:not([hidden])) {
 }
 
 #sectionName {
-  margin-top: 14px;
+  margin-top: 12px;
+}
+
+@media (min-width: 700px) {
+  #sectionsCard {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 16px;
+    align-items: end;
+  }
+
+  #sectionsCard > :is(.folds, ul, button) {
+    grid-column: 1 / -1;
+  }
+
+  #sectionName {
+    margin: 0;
+  }
+
+  #newSub {
+    justify-self: start;
+  }
 }
 
 .subs {
@@ -417,6 +432,7 @@ main:has(> .login:not([hidden])) {
 }
 
 .subs bdi {
+  font-size: 14px;
   color: var(--gold);
   text-align: right; /* beside the arrow, also when it is one short number */
 }
@@ -425,23 +441,49 @@ main:has(> .login:not([hidden])) {
   color: var(--muted);
 }
 
-.subs summary small:not(:last-child) {
+.subs summary span small {
   display: block;
 }
 
 /* No arrow: the number stands in line with the ones above */
 .loose {
-  grid-template-columns: 66px 1fr;
+  grid-template-columns: 66px minmax(140px, 1fr) auto;
   padding-inline-start: 26px;
 }
 
 .loose .actions {
-  grid-column: 2;
-  margin: 0;
+  min-width: 0;
+  justify-content: end;
+}
+
+.loose .btn {
+  max-width: 100%;
+  height: auto;
+  min-height: 44px;
+}
+
+@media (max-width: 700px) {
+  .subs summary {
+    grid-template-columns: 16px 58px 1fr auto;
+    gap: 6px;
+  }
+
+  .loose {
+    padding-inline-start: 22px;
+    grid-template-columns: 58px 1fr;
+    gap: 6px;
+  }
+
+  .loose .actions {
+    grid-column: 1 / -1;
+    justify-content: start;
+    gap: 6px;
+  }
 }
 
 .sub-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   padding: 4px 0 18px;
 }
@@ -467,7 +509,8 @@ main:has(> .login:not([hidden])) {
 
 .part {
   display: grid;
-  grid-template-columns: 96px 1fr auto;
+  align-items: center;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
   gap: 8px;
   margin-top: 8px;
 }
@@ -520,10 +563,6 @@ main:has(> .login:not([hidden])) {
   transition: background 0.18s;
 }
 
-.found button:hover {
-  background: var(--raise-hover);
-}
-
 .found bdi {
   flex: none;
   width: 58px;
@@ -543,10 +582,12 @@ main:has(> .login:not([hidden])) {
 /* The book form */
 
 .book {
+  --pad: clamp(12px, 4vw, 20px);
+  overflow-wrap: anywhere;
   width: min(680px, calc(100vw - 24px));
   max-width: none;
   max-height: calc(100dvh - 24px);
-  padding: 20px 20px 0;
+  padding: var(--pad) var(--pad) 0;
   overscroll-behavior: contain;
   scroll-padding-block: 20px 96px; /* a field is not hidden behind the buttons at the bottom */
   color: var(--text);
@@ -557,7 +598,7 @@ main:has(> .login:not([hidden])) {
 }
 
 .book h2 {
-  margin: 0 0 12px;
+  margin: 0;
   font: 700 20px var(--font);
 }
 
@@ -726,10 +767,24 @@ main:has(> .login:not([hidden])) {
   position: sticky;
   bottom: 0;
   align-items: center;
-  margin-inline: -20px;
-  padding: 12px 20px;
+  gap: 6px;
+  margin-inline: calc(-1 * var(--pad));
+  padding: 8px var(--pad) max(8px, env(safe-area-inset-bottom));
   background: var(--surface-solid);
   border-top: 1px solid var(--line);
+}
+
+.foot .btn {
+  height: 44px;
+  border-radius: var(--radius-sm);
+}
+
+.foot .btn:not(.primary) {
+  padding-inline: 8px;
+  border: 0;
+  background: none;
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .foot .form-error {
@@ -812,10 +867,15 @@ main:has(> .login:not([hidden])) {
 
 .filters {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: 1fr 1fr;
   align-items: end;
   gap: 10px;
-  margin-bottom: 14px;
+}
+
+@media (min-width: 980px) {
+  .filters {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  }
 }
 
 .loans {
@@ -833,6 +893,11 @@ main:has(> .login:not([hidden])) {
   padding-block: 8px;
   border-top: 1px solid var(--line);
   overflow-wrap: anywhere;
+}
+
+.loans li:is(.muted, .waiting) {
+  grid-template-columns: 1fr;
+  align-content: center;
 }
 
 .loans small {
@@ -856,12 +921,26 @@ main:has(> .login:not([hidden])) {
 }
 
 @media (max-width: 600px) {
-  .filters {
-    grid-template-columns: 1fr 1fr;
+  .filters select {
+    padding-inline: 8px 26px;
+    background-position: left 8px center;
   }
 
   .loans li {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr auto;
+    column-gap: 8px;
+  }
+
+  .loans .loan-what {
+    grid-column: 1 / -1;
+  }
+
+  .loan-do {
+    grid-area: 1 / 2;
+  }
+
+  .loan-do .btn {
+    padding-inline: 9px;
   }
 }
 
@@ -972,11 +1051,6 @@ main:has(> .login:not([hidden])) {
     scale 0.15s var(--ease);
 }
 
-.home a:hover {
-  background: #1d2027;
-  border-color: var(--line-strong);
-}
-
 .home a:active {
   background: #22252d;
   scale: 0.985;
@@ -992,10 +1066,6 @@ main:has(> .login:not([hidden])) {
   border-radius: 14px;
   stroke-width: 1.6;
   transition: scale 0.3s var(--ease);
-}
-
-.home a:hover svg {
-  scale: 1.06;
 }
 
 /* On the corner of the icon, like on the name button */
@@ -1049,7 +1119,7 @@ main:has(> .login:not([hidden])) {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 52px;
+  min-height: 48px;
   font-weight: 600;
 }
 
@@ -1089,10 +1159,6 @@ main:has(> .login:not([hidden])) {
   background: var(--raise);
 }
 
-.show-more:hover {
-  background: var(--raise-hover);
-}
-
 .search-row {
   display: grid;
   grid-template-columns: 1fr 180px;
@@ -1109,11 +1175,6 @@ main:has(> .login:not([hidden])) {
   gap: 10px;
 }
 
-#loanFilter .filters {
-  grid-template-columns: 1fr 1fr;
-  margin-bottom: 0;
-}
-
 #loanFilter .fold {
   margin-bottom: 12px;
   border-bottom: 1px solid var(--line);
@@ -1126,8 +1187,21 @@ main:has(> .login:not([hidden])) {
   }
 
   .home a {
-    min-height: 136px;
-    padding: 16px;
+    min-height: 118px;
+    padding: 12px 8px;
+    gap: 7px;
+  }
+
+  .home svg {
+    width: 40px;
+    height: 40px;
+    padding: 8px;
+    border-radius: 12px;
+  }
+
+  .home small {
+    font-size: 13px;
+    text-wrap: balance;
   }
 
   .home b {
@@ -1224,6 +1298,7 @@ main:has(> .login:not([hidden])) {
 
 .views button {
   position: relative;
+  text-wrap: balance;
   min-height: 44px;
   padding-inline: 4px;
   font-size: 14px;
@@ -1232,12 +1307,7 @@ main:has(> .login:not([hidden])) {
   border-radius: 11px;
 }
 
-.views button:hover {
-  color: var(--text);
-}
-
-.views [aria-pressed="true"],
-.views [aria-pressed="true"]:hover {
+.views [aria-pressed="true"] {
   color: var(--gold-ink);
 }
 
@@ -1261,16 +1331,17 @@ main:has(> .login:not([hidden])) {
 @media (max-width: 400px) {
   .views button {
     padding-inline: 0;
-    font-size: 12.5px;
-    white-space: nowrap;
+    font-size: 13px;
   }
 
-  .views i {
-    margin-inline-start: 3px;
+  .views i:not(:empty) {
+    display: block;
+    margin: 0;
+    line-height: 1.2;
   }
 
-  .foot .btn {
-    padding-inline: 13px;
+  .foot .btn.primary {
+    padding-inline: 12px;
   }
 
   .days {
@@ -1286,7 +1357,7 @@ main:has(> .login:not([hidden])) {
 .borrowers,
 .borrowers .inner,
 .sent {
-  margin: 14px 0;
+  margin: 10px 0;
   padding: 0;
   list-style: none;
 }
@@ -1365,7 +1436,7 @@ main:has(> .login:not([hidden])) {
 .to {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 22px;
+  gap: 0 14px;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -1461,7 +1532,12 @@ main:has(> .login:not([hidden])) {
 .pick-group {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
+}
+
+.pick-group > .check {
+  justify-content: center;
+  width: 44px;
+  margin-inline-start: -11px;
 }
 
 .pick-group details {
@@ -1500,11 +1576,15 @@ main:has(> .login:not([hidden])) {
   display: grid;
   grid-template-columns: 1fr auto;
   align-items: start;
-  gap: 0 14px;
+  gap: 0 10px;
 }
 
-.sent > li > :is(p, small, details) {
+.sent > li > :is(p, small) {
   grid-column: 1;
+}
+
+.sent > li > details {
+  grid-column: 1 / -1;
 }
 
 .sent > li > .btn {
@@ -1512,7 +1592,7 @@ main:has(> .login:not([hidden])) {
 }
 
 .sent > li {
-  padding-block: 12px;
+  padding-block: 10px 4px;
   border-top: 1px solid var(--line);
 }
 
@@ -1530,4 +1610,51 @@ main:has(> .login:not([hidden])) {
   min-height: 44px;
   font-size: 14px;
   color: var(--gold);
+}
+
+@media (hover: hover) {
+  .home a:hover svg {
+    scale: 1.06;
+  }
+
+  .back:hover {
+    background: var(--raise-hover);
+    color: var(--text);
+  }
+
+  :is(.card, .book) :is(input, select, textarea):hover {
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+
+  .found button:hover {
+    background: var(--raise-hover);
+  }
+
+  .home a:hover {
+    background: #1d2027;
+    border-color: var(--line-strong);
+  }
+
+  .show-more:hover {
+    background: var(--raise-hover);
+  }
+
+  .views button[aria-pressed="false"]:hover {
+    color: var(--text);
+  }
+
+  .foot .btn:not(.primary):hover {
+    background: var(--raise-hover);
+  }
+}
+
+/* Neutralize the shared button hover after a tap. */
+@media (hover: none) {
+  :where(.bar, #desk, dialog) .btn:hover {
+    background: var(--raise-hover);
+  }
+
+  :where(.bar, #desk, dialog) .btn.primary:hover {
+    background: var(--gold);
+  }
 }

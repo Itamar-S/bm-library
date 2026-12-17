@@ -73,7 +73,7 @@ function formHtml(sub: SubSection | null, last: boolean): string {
       <button type="button" class="btn" data-do="add-part">הוספת טווח פנימי</button>
       ${sub && !last ? `<button type="button" class="btn" data-do="merge">מיזוג עם הבא</button>` : ""}
       ${sub && sub.to > sub.from ? `<button type="button" class="btn" data-do="split">פיצול למספרים</button>` : ""}
-      ${sub ? `<button type="button" class="btn" data-do="remove">מחיקה</button>` : `<button type="button" class="btn" data-do="cancel">ביטול</button>`}
+      ${sub ? `<button type="button" class="btn danger" data-do="remove">מחיקה</button>` : `<button type="button" class="btn" data-do="cancel">ביטול</button>`}
     </div>
   </form>`;
 }
@@ -84,7 +84,8 @@ function show(open?: number) {
     .map((s) => `<option value="${s.n}"${s.n === section ? " selected" : ""}>${s.n} · ${e(s.name)}</option>`)
     .join("");
   $("sectionName").querySelector("input")!.value = current().name;
-  const { subs, loose } = countBooks(tree, codes).find((c) => c.section.n === section)!;
+  const counts = countBooks(tree, codes);
+  const { subs, loose } = counts.find((c) => c.section.n === section)!;
   const rows = [
     ...subs.map(({ sub, count, parts }, i) => ({
       at: sub.from,
@@ -117,7 +118,7 @@ function show(open?: number) {
   );
   showFirst($("subList"), 12);
   $<HTMLButtonElement>("newSub").hidden = false;
-  const unassigned = countBooks(tree, codes).reduce((sum, s) => sum + s.loose.length, 0);
+  const unassigned = counts.reduce((sum, s) => sum + s.loose.length, 0);
   setStatus("sections", unassigned ? `${unassigned} מספרים לא משויכים` : `${tree.length} מדורים`);
   setBadge("sections", unassigned, "new");
 }

@@ -61,7 +61,7 @@ import {
 import { BASE_FOV, canStand, halfTan, labelSpot, type Ground, type NavMode, shutOff } from "./nav-math";
 import { Navigation, roomSolids } from "./navigation";
 import { MotionResolution } from "./resolution";
-import { backdropTexture, roomTextures } from "./textures";
+import { backdropTexture, canvas, roomTextures } from "./textures";
 
 const GOLD = new Color("#f2c46b");
 const PULSE_SECONDS = 4.5;
@@ -99,6 +99,8 @@ export class LibraryScene {
   onMode: ((mode: NavMode) => void) | null = null;
   /** The column the view rests by while exploring. */
   onWhere: ((col: { id: string } | null) => void) | null = null;
+  /** The browser took the graphics card away, as it does to background tabs, or the room is drawn again. */
+  onLost: ((lost: boolean) => void) | null = null;
 
   private renderer: WebGLRenderer;
   private labels: CSS2DRenderer;
@@ -165,6 +167,7 @@ export class LibraryScene {
   private still = 0;
   private coarse = matchMedia("(pointer: coarse)").matches;
   private needsRender = true;
+  private lost = false;
   private disposed = false;
 
   /**
@@ -199,6 +202,7 @@ export class LibraryScene {
     this.scene.background = backdropTexture();
     this.scene.environmentIntensity = 0.51;
     this.buildEnvironment();
+    this.renderer.domElement.addEventListener("webglcontextlost", this.loseContext);
     this.renderer.domElement.addEventListener("webglcontextrestored", this.restoreContext);
   }
 
@@ -208,11 +212,21 @@ export class LibraryScene {
     pmrem.dispose();
   }
 
+  private loseContext = () => {
+    this.lost = true;
+    this.onLost?.(true);
+  };
+
   // Three restores its renderer, but the generated lighting and cached shadows were GPU-only.
-  private restoreContext = () => {
+  private restoreContext = async () => {
     this.buildEnvironment();
+    await this.compile();
+    if (this.renderer.getContext().isContextLost()) return; // lost again meanwhile
+    this.lost = false;
     this.renderer.shadowMap.needsUpdate = true;
     this.needsRender = true;
+    this.tick();
+    this.onLost?.(false);
   };
 
   private async init(shelvesFor: (col: string) => number) {
@@ -408,10 +422,7 @@ export class LibraryScene {
   /** Soft dark footprints under cases and tables, baked once into the floor's ambient occlusion. */
   private contactShadows(w: number, d: number, contacts: Vector3[]): CanvasTexture {
     const ppm = Math.min(24, 1024 / Math.max(w, d)); // pixels per metre
-    const c = document.createElement("canvas");
-    c.width = Math.ceil(w * ppm);
-    c.height = Math.ceil(d * ppm);
-    const ctx = c.getContext("2d")!;
+    const [c, ctx] = canvas(Math.ceil(w * ppm), Math.ceil(d * ppm));
     ctx.fillStyle = "#fff";
     ctx.fillRect(0, 0, c.width, c.height);
     // Blur via the shadow of shapes drawn off canvas: works in every browser, unlike ctx.filter
@@ -775,10 +786,7 @@ export class LibraryScene {
   }
 
   private addBeacon(col: Column, strength: number) {
-    const grad = document.createElement("canvas");
-    grad.width = 2;
-    grad.height = 128;
-    const g = grad.getContext("2d")!;
+    const [grad, g] = canvas(2, 128);
     const lg = g.createLinearGradient(0, 0, 0, 128);
     lg.addColorStop(0, "#000"); // alphaMap reads the green channel, not alpha. Top of the beam:
     lg.addColorStop(0.8, "#fff");
@@ -858,7 +866,7 @@ export class LibraryScene {
   }
 
   private tick() {
-    if (this.disposed) return;
+    if (this.disposed || this.lost) return;
     this.timer.update();
     const dt = this.timer.getDelta();
     // Behind an open window the room stands still and leaves the time to the window
@@ -973,6 +981,7 @@ export class LibraryScene {
 
   dispose() {
     this.disposed = true;
+    this.renderer.domElement.removeEventListener("webglcontextlost", this.loseContext);
     this.renderer.domElement.removeEventListener("webglcontextrestored", this.restoreContext);
     this.renderer.setAnimationLoop(null);
     this.nav.dispose();

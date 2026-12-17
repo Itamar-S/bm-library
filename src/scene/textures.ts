@@ -9,11 +9,15 @@ function rng(seed: number) {
   };
 }
 
-function canvas(w: number, h: number) {
+/**
+ * A canvas to paint a texture on. It is kept in main memory: the browser may drop everything on the graphics
+ * card while the tab is in the background, and the texture is uploaded from here once more.
+ */
+export function canvas(w: number, h: number) {
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
-  return [c, c.getContext("2d")!] as const;
+  return [c, c.getContext("2d", { willReadFrequently: true })!] as const;
 }
 
 function finish(c: HTMLCanvasElement, anisotropy: number, srgb = true): Texture {
