@@ -1441,12 +1441,13 @@ button.link {
   background: var(--bg);
   transition:
     opacity 0.35s var(--ease),
-    visibility 0.35s;
+    display 0.35s allow-discrete;
 }
 
+/* Gone, not only unseen: its animations would go on behind the page */
 .is-up .boot {
+  display: none;
   opacity: 0;
-  visibility: hidden;
 }
 
 .boot-inner {
@@ -1896,8 +1897,10 @@ button.link {
     scale 0.15s var(--ease);
 }
 
-.menu button:hover {
-  background: var(--raise-hover);
+@media (hover: hover) {
+  .menu button:hover {
+    background: var(--raise-hover);
+  }
 }
 
 .menu button:active {
@@ -2000,8 +2003,16 @@ button.link {
   border-radius: 10px;
 }
 
-.names summary:hover {
-  background: var(--raise);
+@media (hover: hover) {
+  .names summary:hover {
+    background: var(--raise);
+  }
+}
+
+/* sign-in.ts moves what opens here */
+.names details::details-content {
+  overflow: visible;
+  transition: none;
 }
 
 .names details + details {
@@ -2027,8 +2038,10 @@ button.link {
   transition: background 0.18s;
 }
 
-.names li button:hover {
-  background: var(--raise-hover);
+@media (hover: hover) {
+  .names li button:hover {
+    background: var(--raise-hover);
+  }
 }
 
 .sign-in-foot {

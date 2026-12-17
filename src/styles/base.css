@@ -415,11 +415,13 @@ summary::before {
     background 0.18s;
 }
 
-summary:hover::before {
-  background: var(--text);
+@media (hover: hover) {
+  summary:hover::before {
+    background: var(--text);
+  }
 }
 
-details[open] > summary::before {
+details[open]:not(.is-closing) > summary::before {
   background: var(--gold);
   rotate: 0deg;
 }

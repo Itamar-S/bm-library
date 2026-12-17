@@ -497,7 +497,14 @@ function renderLocation(fly: boolean) {
   const { hits, missingVols } = findLocations(ranges, b.shelfCode, b.shelfVols);
   currentHits = hits;
   body.innerHTML = locHtml(hits, missingVols, shelvesFor, b.place) + englishSwitch(false);
-  if (fly) focusHits(hits);
+  if (!fly) return;
+  if (!phone.matches || !scene || !hits.length) return focusHits(hits);
+  // The sheet paints its first frame before the route is worked out and the shelf is drawn
+  requestAnimationFrame(() =>
+    setTimeout(() => {
+      if (state.detail === b && currentHits === hits) focusHits(hits);
+    }),
+  );
 }
 
 /** The columns of the books in English, all their shelves. */

@@ -1,6 +1,8 @@
 // The catalog as the librarian sees it: every Excel column, how works bound in one volume are
 // linked, what looks wrong, and the way back to Excel.
 
+import { normalizeText } from "./text";
+
 export type Cell = string | number | boolean | Date | null | undefined;
 
 export interface LibraryBook {
@@ -30,6 +32,9 @@ export interface LibraryBook {
   parent_id: number | null;
   alias: boolean;
 }
+
+export const bookText = (b: LibraryBook) =>
+  normalizeText([b.title, b.honorific, b.first_name, b.family, b.nickname, b.contributors].join(" "));
 
 type Kind = "text" | "int" | "code" | "rare" | "yes";
 type Field = Exclude<keyof LibraryBook, "parent_id" | "alias">;
