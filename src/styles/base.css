@@ -772,13 +772,14 @@ bdi[dir="ltr"] {
 .test-banner {
   position: fixed;
   z-index: 50;
-  inset-block-end: 10px;
-  left: 8px;
-  padding: 3px 12px;
-  font-size: 12px;
+  inset-block-start: 0;
+  left: 50%;
+  translate: -50% 0;
+  padding: 1px 12px 2px;
+  font-size: 11px;
   font-weight: 700;
   color: #fff;
   background: #a3352b;
-  border-radius: 999px;
+  border-radius: 0 0 9px 9px;
   pointer-events: none;
 }

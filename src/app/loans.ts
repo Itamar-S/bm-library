@@ -1,4 +1,5 @@
-// Borrowing from a book's page: who has it, "I'm taking it", and "it came back". Everything is on
+// Borrowing from a book's page: who has it, "I'm taking it", and "it came back". One bar at the bottom of
+// the page, always in sight; volumes and copies that are out are listed above it. Everything is on
 // trust; the server only checks that this device entered the library code.
 
 import { errorText, keepToken, refuse, token } from "../lib/access";
@@ -8,7 +9,7 @@ import { isLate, parseVols } from "../lib/loans";
 import { rpc } from "../lib/rest";
 import { escapeHtml as e } from "../lib/text";
 import type { BookDetail } from "../lib/types";
-import { askWho, currentVisitor, forgetVisitor, openMyLoans } from "./sign-in";
+import { askWho, currentVisitor, forgetVisitor } from "./sign-in";
 
 interface Out {
   vol: number | null;
@@ -46,18 +47,13 @@ let now: BookLoans | null = null;
 let failed = false;
 /** The last answer for each volume: a book that is opened again shows it at once. */
 const known = new Map<number, BookLoans>();
-let note = "";
 let all = false;
 let busy = false;
 
 /** The volume on the shelf: the host of a bound work. */
 const shelfId = (b: BookDetail) => Number(b.host?.id ?? b.id);
 
-export async function showLoanSection(book: BookDetail, keepNote = false) {
-  if (!keepNote) {
-    note = "";
-    all = false;
-  }
+export async function showLoanSection(book: BookDetail) {
   const id = shelfId(book);
   now = known.get(id) ?? null;
   failed = false;
@@ -69,86 +65,89 @@ export async function showLoanSection(book: BookDetail, keepNote = false) {
   now = res ? (res.error ? null : res) : now;
   failed = !now;
   // Nothing to say about a book the database does not lend
-  if (res?.error) root.querySelector<HTMLElement>("#loan")!.hidden = true;
+  if (res?.error) root.querySelector<HTMLElement>("#borrow")!.hidden = true;
   else render();
 }
 
 /** What was just done, shown before the database is asked again. */
-function changed(book: BookDetail, out: Out[], said: string) {
+function changed(book: BookDetail, out: Out[]) {
   if (!now) return;
   now = { ...now, out };
   known.set(shelfId(book), now);
-  note = said;
   render();
 }
 
+const giveBackButton = (o: Out) =>
+  o.id ? `<button type="button" class="loan-back" data-back="${o.id}">החזרה</button>` : "";
+const dueText = (o: Out) =>
+  o.due ? `<span${isLate(o.due) ? ` class="late"` : ""}>להחזיר עד ${e(date(o.due))}</span>` : "";
+
+/** The volumes or copies that are out, each with its own way back. */
+function listHtml({ out }: BookLoans, many: boolean, me: number | undefined): string {
+  if (!out.some((o) => o.name))
+    return many ? `<p>כרכים מושאלים: ${ltr([...new Set(out.map((o) => o.vol))].join(", "))}</p>` : "";
+  const mine = (o: Out) => me !== undefined && o.person === me;
+  const row = (o: Out) =>
+    `<li><span>${o.vol ? `<b>כרך ${ltr(o.vol)}</b> ` : ""}${mine(o) ? "אצלך" : `אצל ${e(o.name)}`}<small>${dueText(o)}</small></span>${giveBackButton(o)}</li>`;
+  const rows = [...out.filter(mine), ...out.filter((o) => !mine(o))];
+  return `<ul class="loan-list">${rows
+    .slice(0, all ? undefined : SHOWN)
+    .map(row)
+    .join(
+      "",
+    )}</ul>${rows.length > SHOWN && !all ? `<button type="button" class="link" data-all-loans>הצגת כל ${rows.length} המושאלים</button>` : ""}`;
+}
+
 function render() {
-  const box = root.querySelector<HTMLElement>("#loan");
-  const book = current();
-  if (!box || !book) return;
+  const list = root.querySelector<HTMLElement>("#loan");
+  const bar = root.querySelector<HTMLElement>("#borrow");
+  if (!list || !bar || !current()) return;
+  list.hidden = true;
   if (!now) {
-    box.innerHTML = `${
-      failed
-        ? `<p>לא ניתן לבדוק כרגע אם הספר מושאל.</p><button type="button" class="loan-back" data-loan-again>ניסיון נוסף</button>`
-        : `<div class="loan-wait skeleton" role="status" aria-label="טוען"><span></span><span></span></div>`
-    }`;
+    bar.innerHTML = failed
+      ? `<p class="loan-state">לא ניתן לבדוק כרגע אם הספר מושאל.</p><button type="button" class="loan-back" data-loan-again>ניסיון נוסף</button>`
+      : `<div class="loan-wait skeleton" role="status" aria-label="טוען"><span></span><span></span></div>`;
     return;
   }
-  const typed = box.querySelector("input")?.value ?? "";
-  const { out, copies } = now;
-  const many = (now.vols ?? 1) > 1;
+  const typed = bar.querySelector("input")?.value ?? "";
   const me = currentVisitor();
-
-  const row = (o: Out) => {
-    const mine = !!me && o.person === me.id;
-    const who = mine ? "אצלך" : o.name ? `אצל ${e(o.name)}` : "מושאל";
-    const dates = [
-      o.since ? `<span>מאז ${e(date(o.since))}</span>` : "",
-      o.due ? `<span${isLate(o.due) ? ` class="late"` : ""}>להחזיר עד ${e(date(o.due))}</span>` : "",
-    ].filter(Boolean);
-    return `<li><span>${o.vol ? `<b>כרך ${ltr(o.vol)}</b> ` : ""}${who}${dates.length ? `<small class="facts-line">${dates.join("")}</small>` : ""}</span>
-      ${o.id ? `<button type="button" class="loan-back" data-back="${o.id}">החזרה</button>` : ""}</li>`;
-  };
-  const named = out.some((o) => o.name);
-  const list = !out.length
-    ? ""
-    : named
-      ? `<ul class="loan-list">${out
-          .slice(0, all ? undefined : SHOWN)
-          .map(row)
-          .join(
-            "",
-          )}</ul>${out.length > SHOWN && !all ? `<button type="button" class="link" data-all-loans>הצגת כל ${out.length} המושאלים</button>` : ""}`
-      : many
-        ? `<p>כרכים מושאלים: ${ltr([...new Set(out.map((o) => o.vol))].join(", "))}</p>`
-        : "";
-  const lent = new Set(out.map((o) => o.vol)).size;
+  const { out, copies, vols } = now;
+  const many = (vols ?? 1) > 1;
   const gone = !many && out.length >= copies;
-  const state = !out.length
-    ? many
-      ? "כל הכרכים פנויים"
-      : "הספר פנוי"
-    : many
-      ? `${lent === 1 ? "כרך אחד מושאל" : `${lent} כרכים מושאלים`} מתוך ${now.vols}`
-      : gone
-        ? "הספר מושאל"
-        : `${out.length === 1 ? "עותק אחד מושאל" : `${out.length} עותקים מושאלים`} מתוך ${copies}`;
-  const hints = [
-    me ? `על שם ${e(me.name)}` : "",
-    many && now.vols! > 2 ? `אפשר כמה כרכים יחד: ${ltr("1-3")}` : "",
-  ].filter(Boolean);
-  box.innerHTML = `<div class="loan-head"><p class="loan-state${gone ? " gone" : ""}">${state}</p>
-      ${me ? `<button type="button" class="link" data-my-loans>הספרים שלי</button>` : ""}</div>
-    ${list}
-    ${note ? `<p class="loan-note" role="status">${note}</p>` : ""}
-    <form novalidate${!many && out.some((o) => me && o.person === me.id) ? " hidden" : ""}>
-      <div class="loan-row">${
-        many
-          ? `<label class="loan-vol"><span>כרך</span><input inputmode="text" dir="ltr" autocomplete="off" placeholder="1-${now.vols}" value="${e(typed)}" /></label>`
-          : ""
-      }<button type="submit" class="loan-take${gone ? " quiet" : ""}">השאלה</button></div>
-      ${hints.length ? `<small class="facts-line">${hints.map((h) => `<span>${h}</span>`).join("")}</small>` : ""}
-    </form>`;
+  const mine = many ? undefined : out.find((o) => me && o.person === me.id);
+  // One book, one copy: the bar itself says who has it
+  const one = !many && copies === 1 ? out[0] : undefined;
+  const lent = new Set(out.map((o) => o.vol)).size;
+
+  if (out.length && !one) {
+    list.innerHTML = `<h3>מושאלים עכשיו</h3>${listHtml(now, many, me?.id)}`;
+    list.hidden = !list.querySelector("p, li");
+  }
+  const state = mine
+    ? "הספר אצלך"
+    : one
+      ? one.name
+        ? `אצל ${e(one.name)}`
+        : "הספר מושאל"
+      : !out.length
+        ? many
+          ? "כל הכרכים פנויים"
+          : "הספר פנוי"
+        : many
+          ? `${lent === 1 ? "כרך אחד מושאל" : `${lent} כרכים מושאלים`} מתוך ${vols}`
+          : `${out.length === 1 ? "עותק אחד מושאל" : `${out.length} עותקים מושאלים`} מתוך ${copies}`;
+  const about = mine || one ? dueText((mine ?? one)!) : me ? `על שם ${e(me.name)}` : "";
+  bar.innerHTML = `<p class="loan-state${mine ? " yours" : gone ? " gone" : ""}"><span>${state}${about ? `<small>${about}</small>` : ""}</span></p>
+    ${mine || one ? giveBackButton((mine ?? one)!) : ""}
+    ${
+      mine
+        ? ""
+        : `<form novalidate>${
+            many
+              ? `<input inputmode="text" dir="ltr" autocomplete="off" aria-label="מספר כרך, 1 עד ${vols}. אפשר כמה יחד: 1-3" placeholder="כרך" value="${e(typed)}" />`
+              : ""
+          }<button type="submit" class="loan-take${gone ? " quiet" : ""}">השאלה</button></form>`
+    }`;
 }
 
 /** One call at a time. Asks for a name and a code when they are missing, and tries once more. */
@@ -180,7 +179,7 @@ async function borrow(book: BookDetail) {
   const many = (now?.vols ?? 1) > 1;
   let vols: number[] | null = null;
   if (many) {
-    const input = root.querySelector<HTMLInputElement>("#loan input")!;
+    const input = root.querySelector<HTMLInputElement>("#borrow input")!;
     vols = parseVols(input.value, now!.vols!);
     if (!vols) return refuse(input);
   }
@@ -195,56 +194,56 @@ async function borrow(book: BookDetail) {
   let closed: number[] = [];
   let res = await act(call(null));
   if (res?.busy) {
-    const who = res.busy.map((b) => `${b.vol ? `כרך ${b.vol}: ` : ""}${b.name}, מאז ${date(b.since)}.`).join("\n");
-    const one = res.busy.length === 1;
-    const ok = await ask("לפי הרישום הספר עדיין מושאל. הוא אצלכם ביד?", {
-      body: `${who}\n${one ? "ההשאלה הקודמת תיסגר" : "ההשאלות הקודמות ייסגרו"} והספר יירשם אצלכם.`,
-      yes: "כן, הספר אצלי",
-    });
+    const names = res.busy.map((b) => `${b.vol ? `כרך ${b.vol}: ` : ""}${b.name}`).join("\n");
+    const [first] = res.busy;
+    const ok = await (res.busy.length === 1
+      ? ask(`${first!.vol ? `כרך ${first!.vol}` : "הספר"} רשום אצל ${first!.name}. הוא אצלך ביד?`, {
+          body: "הספר יעבור לשמך.",
+          yes: "כן, הספר אצלי",
+        })
+      : ask("הכרכים האלה רשומים אצל אחרים. הם אצלך ביד?", {
+          body: `${names}\nהכרכים יעברו לשמך.`,
+          yes: "כן, הכרכים אצלי",
+        }));
     closed = res.busy.map((b) => b.id);
     res = ok ? await act(call(res.busy.map((b) => b.id))) : null;
   }
   if (res && !res.busy) {
     dispatchEvent(new Event("mine"));
-    const extra =
-      res.max && res.count! > res.max ? ` יש עכשיו אצלך ${res.count} ספרים, והכמות המרבית היא ${res.max}.` : "";
-    const input = root.querySelector<HTMLInputElement>("#loan input");
-    if (input && current()?.id === book.id) input.value = "";
-    const me = currentVisitor();
-    const taken = (vols ?? [null]).map((vol) => ({
-      vol,
-      person: me?.id,
-      name: me?.name,
-      since: new Date().toISOString(),
-      due: res!.due,
-    }));
-    const left = now?.out.filter((o) => !closed.includes(o.id!)) ?? [];
-    if (current()?.id === book.id)
+    const over = res.max && res.count! > res.max ? ` יש אצלך ${res.count} ספרים, והכמות המרבית היא ${res.max}.` : "";
+    toast(`הושאל.${res.due ? ` להחזיר עד ${date(res.due)}.` : ""}${over}`);
+    if (current()?.id === book.id) {
+      const input = root.querySelector<HTMLInputElement>("#borrow input");
+      if (input) input.value = "";
+      const me = currentVisitor();
+      const taken = (vols ?? [null]).map((vol) => ({ vol, person: me?.id, name: me?.name, due: res!.due }));
+      const left = now?.out.filter((o) => !closed.includes(o.id!)) ?? [];
       changed(
         book,
         [...left, ...taken].sort((a, b) => (a.vol ?? 0) - (b.vol ?? 0)),
-        `<b>הושאל.</b>${res.due ? ` להחזיר עד ${e(date(res.due))}.` : ""}${extra}`,
       );
+    }
   }
-  if (current()?.id === book.id) void showLoanSection(book, true);
+  if (current()?.id === book.id) void showLoanSection(book);
 }
 
 async function giveBack(book: BookDetail, id: number) {
   const loan = now?.out.find((o) => o.id === id);
   const mine = loan?.person === currentVisitor()?.id;
-  if (!mine && !(await ask(`לרשום שהספר שאצל ${loan?.name} הוחזר?`, { yes: "הספר הוחזר" }))) return;
+  if (!mine && !(await ask(`הספר שאצל ${loan?.name} הוחזר?`, { yes: "כן, הוחזר" }))) return;
   const res = await act(() => rpc<{ error?: string }>("return_loans", { p_token: token(), p_ids: `{${id}}` }));
   if (res) {
-    if (current()?.id === book.id) changed(book, now?.out.filter((o) => o.id !== id) ?? [], "<b>הוחזר.</b> תודה.");
+    toast("הוחזר. תודה.");
+    if (current()?.id === book.id) changed(book, now?.out.filter((o) => o.id !== id) ?? []);
     dispatchEvent(new Event("mine"));
   }
-  if (current()?.id === book.id) void showLoanSection(book, true);
+  if (current()?.id === book.id) void showLoanSection(book);
 }
 
 export function initLoans(view: HTMLElement, book: () => BookDetail | null, say: (text: string) => void) {
   [root, current, toast] = [view, book, say];
   view.addEventListener("submit", (ev) => {
-    const form = (ev.target as HTMLElement).closest("#loan form");
+    const form = (ev.target as HTMLElement).closest("#borrow form");
     const b = current();
     if (!form || !b) return;
     ev.preventDefault();
@@ -257,15 +256,17 @@ export function initLoans(view: HTMLElement, book: () => BookDetail | null, say:
     const back = t.closest<HTMLElement>("[data-back]");
     if (back && b) void working(back, () => giveBack(b, Number(back.dataset.back)));
     if (t.closest("[data-loan-again]") && b) void showLoanSection(b);
-    if (t.closest("[data-my-loans]")) openMyLoans();
     if (t.closest("[data-all-loans]")) {
       all = true;
       render();
     }
   });
-  // Another name, or a first code on this device: the same book looks different
+  // Another name: the same book is now someone else's. Not only from this page's window: a name can also
+  // change in another tab, or be forgotten on a library computer.
+  addEventListener("person", render);
+  // A name was chosen, perhaps with a first code: the database may say more now
   addEventListener("visitor", () => {
     const b = current();
-    if (b) void showLoanSection(b, true);
+    if (b) void showLoanSection(b);
   });
 }
