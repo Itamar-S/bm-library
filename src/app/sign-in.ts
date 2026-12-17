@@ -117,7 +117,8 @@ function openWindow(draw: () => void) {
   // Show the first page in one layout, without focusing an empty dialog first.
   draw();
   if (!dialog.open) {
-    const field = matchMedia("(pointer: fine)").matches && dialog.querySelector('input[type="search"]');
+    const search = matchMedia("(pointer: fine)").matches && dialog.querySelector('input[type="search"]');
+    const field = dialog.querySelector(".code-form input") || search;
     (field || dialog.querySelector("h2")!).setAttribute("autofocus", "");
     dialog.showModal();
   }

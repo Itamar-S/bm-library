@@ -299,11 +299,13 @@ async function runSearch(resetScroll = true) {
         : emptyHtml(q);
     results.innerHTML = alsoHtml(also, hints) + matches;
   }
-  // A short first page may leave the sentinel in view across two searches.
-  if (state.shown < total) {
-    more.unobserve(sentinel);
-    more.observe(sentinel);
-  }
+  watchEnd();
+}
+
+/** A short batch may leave the end of the list in view: look at it afresh after each one. */
+function watchEnd() {
+  more.unobserve(sentinel);
+  if (state.shown < state.total) more.observe(sentinel);
 }
 
 const emptyHtml = (q: string) =>
@@ -324,6 +326,7 @@ async function loadMore() {
   if (seq !== searchSeq || offset !== state.shown) return;
   results.insertAdjacentHTML("beforeend", items.map((b, i) => cardHtml(b, i)).join(""));
   state.shown += items.length;
+  watchEnd();
 }
 
 const more = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void loadMore(), {
