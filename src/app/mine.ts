@@ -3,7 +3,7 @@
 import { token } from "../lib/access";
 import { isLate } from "../lib/loans";
 import { rpc } from "../lib/rest";
-import { currentVisitor, openMyLoans, openMyMessages, showCounts } from "./sign-in";
+import { currentVisitor, openMyLoans, openMyMessages, prepareMine, showCounts } from "./sign-in";
 
 interface Status {
   error?: string;
@@ -31,7 +31,9 @@ async function show(box: HTMLElement) {
   box.dataset.person = String(who.id);
   // Without an answer the buttons still work: they ask for the code, or say that there is no connection
   const res = await rpc<Status>("my_status", { p_token: token(), p_person: who.id }).catch(() => null);
-  if (res && !res.error && currentVisitor()?.id === who.id) draw(res);
+  if (!res || res.error || currentVisitor()?.id !== who.id) return;
+  draw(res);
+  prepareMine();
 }
 
 export function initMine(box: HTMLElement) {

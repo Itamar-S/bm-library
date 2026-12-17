@@ -247,14 +247,20 @@ export function alsoHtml(also: Also[], hints: Also[]): string {
   return [...followed, ...offered].join("");
 }
 
+const SHOW = `<span class="loc-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z" /><circle cx="12" cy="10" r="2.3" /></svg>הצגה במפה</span>`;
+
 /** For a book that was marked as one in English. */
 export const englishHtml = () =>
-  `<p class="loc-rare loc-english"><b>נמצא בין הספרים באנגלית, בעמודות ${ltr("N1-N3")}.</b> המדף המדויק לא ידוע.</p>
-    <button type="button" class="link" data-show-english>הצגה במפה</button>`;
+  `<button type="button" class="loc-card" data-show-english aria-label="הצגה במפה: הספרים באנגלית, עמודות N1-N3">
+    <span class="loc-text"><span class="loc-col">עמודות <b>${ltr("N1-N3")}</b></span><span class="muted">בין הספרים באנגלית. המדף המדויק לא ידוע.</span></span>
+    ${SHOW}
+  </button>`;
 
 /** Under the location: whoever holds the book can say, or take back, that it is in English. */
-export const englishButton = (on: boolean) =>
-  `<button type="button" class="link english" data-english="${on ? "off" : "on"}">${on ? "הספר לא באנגלית? ביטול הסימון" : "הספר באנגלית? סימון"}</button>`;
+export const englishSwitch = (on: boolean) =>
+  `<button type="button" class="english" role="switch" aria-checked="${on}">
+    <span>זה ספר באנגלית<small>ספרים באנגלית עומדים בעמודות ${ltr("N1-N3")}</small></span><i></i>
+  </button>`;
 
 /** Instead of shelves, for a book that is not on them. */
 export const rareHtml = () => `<p class="loc-rare"><b>נמצא בארון הספרים הנדירים.</b> לקבלת גישה פנו לספרן.</p>`;
@@ -283,7 +289,7 @@ export function locHtml(
           <span class="loc-shelf">מדף ${ltr(h.shelf)} <span class="muted">מלמעלה, מתוך ${ltr(n)}</span></span>
           ${h.vols.length ? `<span class="muted">כרכים ${ltr(compressNumbers(h.vols))}</span>` : ""}
         </span>
-        <span class="loc-go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11Z" /><circle cx="12" cy="10" r="2.3" /></svg>הצגה במפה</span>
+        ${SHOW}
       </button>`;
     })
     .join("");

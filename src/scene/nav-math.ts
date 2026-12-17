@@ -338,18 +338,28 @@ export function standBefore(
 ): Point {
   const { center, front, depth } = col;
   const face = { x: center.x + front.x * (depth / 2 + 0.04), z: center.z + front.z * (depth / 2 + 0.04) };
+  // All candidate sight lines and standing positions fit inside this one neighbourhood.
+  const nearby = {
+    outline: ground.outline,
+    solids: ground.solids.filter((s) => {
+      const reach = wanted + (s.arc?.r ?? s.hw) + s.hd + CLEAR_TALL;
+      return Math.abs(s.x - face.x) <= reach && Math.abs(s.z - face.z) <= reach;
+    }),
+  };
   let best: Point | null = null;
   let top = -Infinity;
   for (let deg = 0; deg <= 50; deg += 10)
     for (const side of deg ? [1, -1] : [1]) {
+      const penalty = 0.1 * (deg / 50) ** 2;
+      if (best && top >= 1 - penalty) return best;
       const a = side * deg * RAD;
       const dx = front.x * Math.cos(a) + front.z * Math.sin(a);
       const dz = front.z * Math.cos(a) - front.x * Math.sin(a);
-      for (let d = sight(ground, face, dx, dz, wanted); d > 0.3; d -= 0.05) {
+      for (let d = sight(nearby, face, dx, dz, wanted); d > 0.3; d -= 0.05) {
         const p = { x: face.x + dx * d, z: face.z + dz * d };
-        const score = d / wanted - 0.1 * (deg / 50) ** 2;
+        const score = d / wanted - penalty;
         if (score <= top) break; // closer points on this line score even less
-        if (!canStand(ground, p.x, p.z)) continue;
+        if (!canStand(nearby, p.x, p.z)) continue;
         [best, top] = [p, score];
         break;
       }

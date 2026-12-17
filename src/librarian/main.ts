@@ -12,6 +12,7 @@ import { initPeople, loadPeople } from "./people";
 import { initReferrals, loadReferrals } from "./referrals";
 import { initSections, loadSections } from "./sections";
 import { hebrewDateTime } from "../lib/hebrew-date";
+import { firstBooks } from "./store";
 import { rpc } from "../lib/rest";
 import "../lib/test-banner";
 import { groupLabel } from "../lib/people";
@@ -116,7 +117,12 @@ function show(signedIn: boolean) {
 /** Runs a librarian function. Null when it failed: the reason was already shown. */
 async function call<T extends object>(name: string, args: Record<string, unknown> = {}): Promise<T | null> {
   try {
-    const res = await rpc<T & { error?: string }>(name, { p_token: token("librarian"), ...args });
+    const params = { p_token: token("librarian"), ...args };
+    type Result = T & { error?: string };
+    const res =
+      name === "librarian_books" && args.p_since === null
+        ? await firstBooks<Result>(params)
+        : await rpc<Result>(name, params);
     if (!res.error) return res;
     if (res.error === "unauthorized") {
       keepToken("librarian", null);
@@ -347,7 +353,7 @@ initMessages({ call, toast, refresh }, loadLoans);
 // Others borrow and return meanwhile: the list and the log are asked for again when they are opened
 initParts((part, finished) => {
   if (desk.hidden) return;
-  // Parsing the full catalog can stall the transition. A search can still start the load immediately.
+  // Keep batches of incoming books out of the slide. A search can still start the load immediately.
   if (part === "books") {
     void finished.then(() => {
       if (!desk.hidden && currentPart() === part) void loadOnce();

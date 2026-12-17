@@ -1,7 +1,7 @@
 // Every book with every field, as the librarian works with it. Loaded once; after that each call asks
 // only for what changed, so two librarians see each other's work.
 
-import type { LibraryBook } from "../lib/books";
+import { bookText, type LibraryBook } from "../lib/books";
 import { normalizeText, padCode } from "../lib/text";
 import type { Desk } from "./catalog";
 
@@ -40,10 +40,28 @@ export const authorOf = (b: LibraryBook) =>
   [b.honorific, b.first_name, b.family].filter(Boolean).join(" ") || b.nickname || "";
 
 const texts = new WeakMap<LibraryBook, string>();
+/** Only the initial request returns the entire catalog. Later ones fetch changes. */
+export function firstBooks<T>(args: Record<string, unknown>): Promise<T> {
+  const worker = new Worker(new URL("./books.worker.ts", import.meta.url), { type: "module" });
+  return new Promise<T>((resolve, reject) => {
+    const rows: LibraryBook[] = [];
+    worker.onerror = reject;
+    worker.onmessage = ({ data }) => {
+      if (!data) reject(new Error("Catalog request failed"));
+      else if (data.batch) {
+        const batch: LibraryBook[] = data.batch;
+        batch.forEach((b, i) => texts.set(b, data.index[i]));
+        rows.push(...batch);
+      } else resolve({ ...data, rows });
+    };
+    worker.postMessage(args);
+  }).finally(() => worker.terminate());
+}
+
 function textOf(b: LibraryBook): string {
   let text = texts.get(b);
   if (text === undefined) {
-    text = normalizeText([b.title, b.honorific, b.first_name, b.family, b.nickname, b.contributors].join(" "));
+    text = bookText(b);
     texts.set(b, text);
   }
   return text;

@@ -82,8 +82,10 @@ function showButton() {
   const { late, unread } = visitor ? counts : { late: 0, unread: 0 };
   const name = visitor?.name ?? "התחברות";
   const waiting = [unread ? newMessages(unread) : "", late ? lateBooks(late) : ""].filter(Boolean);
+  const label = visitor ? [name, ...waiting, "החלפת משתמש או יציאה"].join(", ") : name;
+  if (button.getAttribute("aria-label") === label) return;
   button.innerHTML = `<span>${e(name)}</span>${waiting.length ? `<i class="badge ${late ? "late" : "new"}">${late + unread}</i>` : ""}`;
-  button.setAttribute("aria-label", visitor ? [name, ...waiting, "החלפת משתמש או יציאה"].join(", ") : name);
+  button.setAttribute("aria-label", label);
 }
 
 export function showCounts(now: Counts) {
@@ -111,6 +113,7 @@ let turn = 0;
 
 function openWindow(draw: () => void) {
   if (!dialog.open) {
+    endFold?.();
     for (const a of resizing) a.cancel();
     dialog.replaceChildren();
   }
@@ -130,48 +133,102 @@ function openWindow(draw: () => void) {
 /** Redrawing a page does not animate; a new one takes the place of the last, which fades out under it. */
 function page(title: string, body: string, { list = false, foot = CLOSE, redraw = false, back = false } = {}): number {
   const old = dialog.querySelector<HTMLElement>(".sign-in-page:not(.is-old)");
-  const scroll = old?.querySelector(".names")?.scrollTop ?? 0;
-  const [before, tall] = old ? [dialog.getBoundingClientRect().height, old.offsetHeight] : [0, 0];
+  const scroll = redraw ? (old?.querySelector(".names")?.scrollTop ?? 0) : 0;
+  const animate = old && !calm();
+  endFold?.();
+  const [before, tall] = animate ? [dialog.getBoundingClientRect().height, old.offsetHeight] : [0, 0];
   const motion = !old || redraw ? "" : back ? " is-new is-back" : " is-new";
+  // The last page stays in its place while it fades, scrolled as it was
+  dialog.querySelector(".is-old")?.remove();
+  if (animate && !redraw) leave(old, tall, back);
+  else old?.remove();
   dialog.classList.toggle("is-list", list);
-  dialog.innerHTML = `<div class="sign-in-page${motion}"><h2 id="signInTitle" tabindex="-1">${title}</h2>${body}<div class="sign-in-foot">${foot}</div></div>`;
+  dialog.insertAdjacentHTML(
+    "afterbegin",
+    `<div class="sign-in-page${motion}"><h2 id="signInTitle" tabindex="-1">${title}</h2>${body}<div class="sign-in-foot">${foot}</div></div>`,
+  );
   if (redraw) dialog.querySelector(".names")?.scrollTo(0, scroll);
   // What had the keyboard is gone: go on from the title
   else if (dialog.open) dialog.querySelector("h2")!.focus({ preventScroll: true });
-  if (old && !calm()) {
-    glide(before, old);
-    if (!redraw) leave(old, tall, scroll, back);
-  }
+  if (animate) glide(before);
   return ++turn;
 }
 
+const GLIDE = { duration: 420, easing: EASE };
 let resizing: Animation[] = [];
-/** The window is as tall as what is in it, and glides from one height to the next. */
-function glide(before: number, old: HTMLElement) {
+/**
+ * The window glides from one height to another on the compositor: it is scaled, and the pages in it are scaled
+ * back, so text keeps its size. The buttons at the bottom move along with its edge.
+ */
+function glide(before: number, after = dialog.offsetHeight, hold = false) {
   for (const a of resizing) a.cancel();
-  const after = dialog.offsetHeight;
-  if (!after || Math.abs(before - after) < 1) return;
-  // Resize on the compositor. Counter-scale the pages so text stays at its natural size throughout.
-  const timing = { duration: 420, easing: EASE };
-  const start = before / after;
+  resizing = [];
+  const laid = dialog.offsetHeight;
+  if (!laid || Math.abs(before - after) < 1) return;
+  const timing: KeyframeAnimationOptions = { ...GLIDE, fill: hold ? "forwards" : "none" };
+  const [from, to] = [before / laid, after / laid];
+  // The space above the page is scaled with the window as well, so the page is also moved back
+  const above = (dialog.firstElementChild as HTMLElement).offsetTop + dialog.clientTop;
+  const inverse = Array.from({ length: 9 }, (_, i) => {
+    const scale = from + ((to - from) * i) / 8;
+    return { scale: `1 ${1 / scale}`, translate: `0 ${above / scale - above}px` };
+  });
+  const foot = dialog.querySelector(".sign-in-page:not(.is-old) .sign-in-foot")!;
+  const cut = (px: number) => `inset(-8px -24px ${px}px)`;
   resizing = [
-    dialog.animate([{ scale: `1 ${start}` }, { scale: "1 1" }], timing),
+    dialog.animate({ scale: [`1 ${from}`, `1 ${to}`] }, timing),
     // Meanwhile the pages stand out of the window, and that must not bring a scroll bar
     dialog.animate({ overflow: ["clip", "clip"] }, timing),
+    ...[...dialog.children].map((p) => p.animate(inverse, timing)),
+    foot.animate({ translate: [`0 ${before - laid}px`, `0 ${after - laid}px`] }, timing),
+    // What is above the buttons ends where they are, or it would show behind them
+    foot.previousElementSibling!.animate({ clipPath: [cut(laid - before), cut(laid - after)] }, timing),
   ];
-  const inverse = Array.from({ length: 9 }, (_, i) => ({ scale: `1 ${1 / (start + ((1 - start) * i) / 8)}` }));
-  dialog.firstElementChild!.animate(inverse, timing);
-  old.animate(inverse, timing);
+}
+
+/** Ends a fold that is still moving. */
+let endFold: (() => void) | undefined;
+
+/** A list folds without a new layout in every frame: it is laid out once, then uncovered while what is under it moves. */
+function fold(group: HTMLDetailsElement) {
+  endFold?.();
+  const opening = !group.open;
+  const list = group.querySelector("ul")!;
+  const before = dialog.offsetHeight;
+  const shut = opening ? group.offsetHeight : 0;
+  group.open = !group.open;
+  const after = dialog.offsetHeight;
+  const height = opening ? group.offsetHeight - shut : 0;
+  if (calm()) return;
+  // Closing is played with the list still in its place
+  if (!opening) group.open = true;
+  const size = opening ? height : list.offsetHeight;
+  const timing: KeyframeAnimationOptions = { ...GLIDE, fill: opening ? "none" : "forwards" };
+  const way = <T>(shown: T, hidden: T) => (opening ? [hidden, shown] : [shown, hidden]);
+  const moves = [list.animate({ clipPath: way("inset(0)", "inset(0 0 100%)"), opacity: way(1, 0) }, timing)];
+  for (let next = group.nextElementSibling; next; next = next.nextElementSibling)
+    moves.push(next.animate({ translate: way("0 0", `0 ${-size}px`) }, timing));
+  group.classList.toggle("is-closing", !opening);
+  glide(before, after, !opening);
+  endFold = () => {
+    endFold = undefined;
+    group.classList.remove("is-closing");
+    if (!opening) group.open = false;
+    for (const a of [...moves, ...(opening ? [] : resizing)]) a.cancel();
+  };
+  const end = endFold;
+  moves[0]!.finished.then(
+    () => endFold === end && end(),
+    () => {},
+  );
 }
 
 /** The last page goes out the other way while the new one comes in. */
-function leave(old: HTMLElement, height: number, scroll: number, back: boolean) {
+function leave(old: HTMLElement, height: number, back: boolean) {
   old.className = "sign-in-page is-old";
   old.inert = true;
   old.style.height = `${height}px`;
   old.querySelector("h2")!.removeAttribute("id");
-  dialog.append(old);
-  if (scroll) old.querySelector(".names")?.scrollTo(0, scroll);
   const to = { opacity: 0, transform: `translateX(${back ? -24 : 24}px)` };
   old.animate(to, { duration: 180, easing: "ease-out", fill: "forwards" }).finished.then(
     () => old.remove(),
@@ -284,13 +341,21 @@ function showNames(query: string) {
           .map((p) => nameButton(p, true))
           .join("")}</ul>${found.length > SHOWN ? `<p class="muted">הקלידו עוד אות כדי לצמצם.</p>` : ""}`
       : `<p class="muted">לא נמצא שם כזה. אם אתם לא ברשימה, פנו לספרן.</p>`;
-  } else
-    box.innerHTML = byGroup(people)
-      .map(
-        (g) =>
-          `<details><summary>${e(groupLabel(g.name))}<small>${g.people.length}</small></summary><ul>${g.people.map((p) => nameButton(p, false)).join("")}</ul></details>`,
-      )
-      .join("");
+    return;
+  }
+  const groups = byGroup(people);
+  box.innerHTML = groups
+    .map(
+      (g) => `<details><summary>${e(groupLabel(g.name))}<small>${g.people.length}</small></summary><ul></ul></details>`,
+    )
+    .join("");
+  // The names of a group are made when it is first opened
+  for (const [i, group] of box.querySelectorAll("details").entries())
+    group.firstElementChild!.addEventListener(
+      "click",
+      () => (group.lastElementChild!.innerHTML = groups[i]!.people.map((p) => nameButton(p, false)).join("")),
+      { once: true },
+    );
 }
 
 interface MyLoan {
@@ -330,6 +395,8 @@ async function showMine<T extends { error?: string }>(
   else page(title, waiting(2), { list: true, foot: BACK + CLOSE });
   const now = turn;
   const res = await ask(who);
+  // An answer that comes while the window is still moving waits for it
+  await Promise.allSettled(dialog.getAnimations().map((a) => a.finished));
   if (!dialog.open || visitor?.id !== who.id || now !== turn) return null;
   if (!res) {
     if (!last) page(title, OFFLINE, { list: true, foot: BACK + CLOSE });
@@ -463,8 +530,13 @@ function showVisitor(back = false) {
     <div class="menu">${menuHtml()}</div>`,
     { foot: LIBRARIAN + CLOSE, back },
   );
-  // The two lists are one click away: have them ready
-  const who = visitor!;
+  prepareMine();
+}
+
+/** The two lists are one click away: have them ready. */
+export function prepareMine() {
+  const who = visitor;
+  if (!who) return;
   const ready = <T extends { error?: string }>(res: T | null) =>
     res && !res.error && visitor?.id === who.id ? res : null;
   void askLoans(who).then((res) => (myLoans = ready(res) ?? myLoans));
@@ -513,6 +585,11 @@ export function askWho(): Promise<Visitor | null> {
 }
 
 dialog.addEventListener("click", (ev) => {
+  const group = (ev.target as HTMLElement).closest("summary")?.parentElement as HTMLDetailsElement | undefined;
+  if (group) {
+    ev.preventDefault();
+    return fold(group);
+  }
   const target = (ev.target as HTMLElement).closest<HTMLElement>(
     "[data-go], [data-name], [data-return], [data-loan-book]",
   );
