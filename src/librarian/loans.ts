@@ -48,7 +48,10 @@ export async function loadLoans(): Promise<void> {
   const res = await desk.call<{ days: number | null; max: number | null; rows: LoanRow[] }>("librarian_loans", {
     p_all: all,
   });
-  if (!res) return;
+  if (!res) {
+    if (!loaded) $("loanState").textContent = "";
+    return;
+  }
   const now = JSON.stringify([all, res]);
   if (now === answer) return;
   answer = now;

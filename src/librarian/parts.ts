@@ -1,7 +1,7 @@
 // The librarian's page is a home screen with large buttons and one part at a time behind them. The
 // part is in the address (#loans), so the browser's back button returns to the home screen.
 
-import { calm } from "../lib/ask";
+import { calm, EASE } from "../lib/ask";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const parts = [...document.querySelectorAll<HTMLElement>("[data-part]")];
@@ -23,33 +23,22 @@ export function goTo(part: string, field: HTMLElement) {
 }
 
 const tile = (part: string) => document.querySelector<HTMLElement>(`#home [href="#${part}"]`);
-const card = (part: string) => parts.find((p) => p.dataset.part === part);
 
-/** The button on the home screen grows into its part, and the part folds back into its button. */
+/** Animate the incoming content without resizing a snapshot of the entire list on every frame. */
 async function flowTo(now: string) {
-  const was = open;
-  const [from, to] = [was ? card(was) : tile(now), now ? card(now) : tile(was)];
+  const field = now ? (target ?? $("pageTitle")) : tile(open);
   open = now;
-  // What had the focus is hidden now: it moves on to the title, or back to the button that opened the part
-  const field = now ? (target ?? $("pageTitle")) : tile(was);
+  showPart(now);
+  field?.focus({ preventScroll: !target });
   target = null;
-  const focus = () => {
-    if (open === now) field?.focus({ preventScroll: true });
-  };
-  if (!document.startViewTransition || !from || !to || calm()) {
-    showPart(now);
-    return focus();
-  }
-  from.style.viewTransitionName = "part";
-  const flow = document.startViewTransition(() => {
-    showPart(now);
-    from.style.viewTransitionName = "";
-    to.style.viewTransitionName = "part";
-  });
-  // Focus once the browser has laid out the new part for its snapshot.
-  flow.ready.then(focus, focus);
-  await flow.finished;
-  to.style.viewTransitionName = "";
+  if (calm()) return;
+  await $("desk").animate(
+    [
+      { opacity: 0, transform: `translateY(${now ? 10 : -10}px)` },
+      { opacity: 1, transform: "none" },
+    ],
+    { duration: 280, easing: EASE },
+  ).finished;
 }
 
 function showPart(now: string) {

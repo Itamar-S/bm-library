@@ -96,10 +96,9 @@ export function writeTo(to: "late" | "heavy" | number, text: string) {
 // ---- Whom to
 
 const labelOf = (key: string) => (key === "late" ? LATE : key === "heavy" ? HEAVY : groupLabel(key.slice(1) || null));
-const members = (key: string): Person[] =>
-  peopleNow().filter((p) =>
-    key === "late" || key === "heavy" ? reminders[key].has(p.id) : (p.group ?? "") === key.slice(1),
-  );
+const belongsTo = (p: Person, key: string) =>
+  key === "late" || key === "heavy" ? reminders[key].has(p.id) : (p.group ?? "") === key.slice(1);
+const members = (key: string) => peopleNow().filter((p) => belongsTo(p, key));
 
 /** Every group there is to choose from, those that follow from the loans first. */
 const allGroups = () => ["late", "heavy", ...byGroup(peopleNow()).map((g) => `=${g.name ?? ""}`)];
@@ -121,7 +120,7 @@ function showTo() {
 }
 
 const personHtml = (p: Person, withGroup: boolean) => {
-  const inGroup = [...groups].some((g) => members(g).some((m) => m.id === p.id));
+  const inGroup = [...groups].some((g) => belongsTo(p, g));
   return `<li><label class="check"><input type="checkbox" data-person="${p.id}"${inGroup || chosen.has(p.id) ? " checked" : ""}${inGroup ? " disabled" : ""} /><span>${e(listName(p))}${withGroup ? `<small>${e(groupLabel(p.group))}</small>` : ""}</span></label></li>`;
 };
 
@@ -135,6 +134,7 @@ function groupHtml(key: string, open: boolean) {
 }
 
 function showPicker() {
+  if (mode() === "all") return showTo();
   const box = $("messageFound");
   for (const g of groups) if (!allGroups().includes(g)) groups.delete(g); // renamed or removed meanwhile
   const query = $<HTMLInputElement>("messageSearch").value;
@@ -251,7 +251,8 @@ export function initMessages(host: Desk, loans: () => Promise<void>) {
   form().addEventListener("change", (ev) => {
     const box = ev.target as HTMLInputElement;
     const { group, person } = box.dataset;
-    if (group === undefined && !person) return showTo();
+    if (box.name === "to") return showPicker();
+    if (group === undefined && !person) return;
     if (group !== undefined) groups[box.checked ? "add" : "delete"](group);
     else chosen[box.checked ? "add" : "delete"](Number(person));
     const which = group !== undefined ? `[data-group="${CSS.escape(group)}"]` : `[data-person="${person}"]`;

@@ -136,7 +136,7 @@
             <button type="button" id="moreLoans" class="show-more" hidden></button>
             <div class="actions">
               <button type="button" id="reloadLoans" class="btn">רענון</button>
-              <button type="button" id="exportLoans" class="btn">ייצוא לאקסל</button>
+              <button type="button" id="exportLoans" class="btn" disabled>ייצוא לאקסל</button>
             </div>
           </div>
         </section>
@@ -208,7 +208,7 @@
                 <div class="actions">
                   <button type="submit" class="btn primary">שמירה</button>
                   <button type="button" id="cancelReferral" class="btn" hidden>ביטול העריכה</button>
-                  <button type="button" id="removeReferral" class="btn" hidden>הסרה</button>
+                  <button type="button" id="removeReferral" class="btn danger" hidden>הסרה</button>
                 </div>
               </form>
               <label>חיפוש ברשימה<input type="search" id="referralSearch" autocomplete="off" /></label>
@@ -224,7 +224,7 @@
         </section>
 
         <section class="card" id="peopleCard" data-part="people" aria-label="אנשים" hidden>
-          <p id="peopleState" class="muted"></p>
+          <p id="peopleState" class="muted">טוען…</p>
           <form id="findPerson" class="find-row" role="search">
             <label>חיפוש לפי שם<input type="search" id="personSearch" /></label>
             <button type="button" id="newPerson" class="btn primary">אדם חדש</button>
@@ -243,7 +243,7 @@
               <summary>ייבוא וייצוא לאקסל</summary>
               <div class="actions">
                 <label class="btn file">ייבוא מאקסל<input type="file" id="peopleFile" accept=".xlsx" /></label>
-                <button type="button" id="exportPeople" class="btn">ייצוא לאקסל</button>
+                <button type="button" id="exportPeople" class="btn" disabled>ייצוא לאקסל</button>
               </div>
               <div id="peoplePanel" class="panel" aria-live="polite" hidden></div>
             </details>

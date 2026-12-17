@@ -40,7 +40,10 @@ let busy = false;
 /** Asks again and shows the answer. False when it failed: the reason was shown. */
 export async function loadPeople(): Promise<boolean> {
   const res = await desk.call<{ stamp: string | null; groups: typeof groups; people: Person[] }>("librarian_people");
-  if (!res) return false;
+  if (!res) {
+    if (!answer) $("peopleState").textContent = "לא נטען. רעננו את הדף כדי לנסות שוב.";
+    return false;
+  }
   const now = JSON.stringify(res);
   if (now === answer) return true;
   answer = now;
@@ -267,6 +270,7 @@ async function previewImport(file: File) {
     sheet,
   );
   const { added, changed: edits, moved, same, absent } = match;
+  const total = added.length + edits.length + moved.length;
   panel.innerHTML = `
     <ul class="counts">
       <li>חדשים: <b>${n(added.length)}</b></li>
@@ -292,7 +296,7 @@ async function previewImport(file: File) {
     ${listHtml("אותו שם פעמיים באותה קבוצה, עם טלפון שונה. כדאי לבדוק", sheet.alike, (p) => line(p, p.phone ? `<bdi dir="ltr">${e(p.phone)}</bdi>` : "בלי טלפון"))}
     ${listHtml("לא נמצאים בקובץ, ויישארו כמו שהם", absent, (p) => line(p))}
     <div class="actions">
-      ${added.length + edits.length + moved.length ? `<button type="button" class="btn primary" id="runPeople">ייבוא ${n(added.length + edits.length + moved.length)} אנשים</button>` : "<p>הרשימה זהה. אין מה לייבא.</p>"}
+      ${total ? `<button type="button" class="btn primary" id="runPeople">ייבוא ${count(total)}</button>` : "<p>הרשימה זהה. אין מה לייבא.</p>"}
       <button type="button" class="btn" id="closePeople">סגירה</button>
     </div>`;
   $("closePeople").addEventListener("click", () => (panel.hidden = true));
