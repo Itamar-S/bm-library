@@ -113,7 +113,10 @@ const synced = sync().catch((err: unknown) =>
 syncReferrals((rows) => {
   referrals = rows;
   if (groups.length) link(true);
-}).catch((err: unknown) => console.warn("referrals:", err)); // searching works without them
+}).then(
+  () => post({ type: "marks" }),
+  (err: unknown) => console.warn("referrals:", err), // searching works without them
+);
 
 /** What was typed, and what the referrals add to it. */
 function search(q: string, mode: SearchMode): Pick<typeof last, "hits" | "also"> {

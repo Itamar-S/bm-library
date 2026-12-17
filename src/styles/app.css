@@ -1038,6 +1038,11 @@ button.link {
   border-radius: 14px;
 }
 
+/* Not before the database can keep it */
+body:not(.can-mark) .english {
+  display: none;
+}
+
 .english small {
   display: block;
   font-size: 12.5px;

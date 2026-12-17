@@ -15,6 +15,7 @@ export class CatalogClient {
     onReady: (total: number, sections: Section[], fresh: boolean) => void,
     onSections: (sections: Section[]) => void,
     onError: (message: string, fatal?: boolean) => void,
+    onMarks: () => void,
   ) {
     this.worker.onerror = (event) => {
       const message = event.message || "Catalog worker failed";
@@ -26,6 +27,7 @@ export class CatalogClient {
       if (data.type === "ready") onReady(data.total, data.sections, data.fresh);
       else if (data.type === "sections") onSections(data.sections);
       else if (data.type === "error") onError(data.message);
+      else if (data.type === "marks") onMarks();
       else {
         this.pending.get(data.seq)?.(data);
         this.pending.delete(data.seq);
