@@ -149,6 +149,14 @@ export function codeForm(form: HTMLFormElement, role: Role, done: () => void) {
   });
 }
 
+/** The library's mark, as in the catalog's header, above every form that asks for a code. */
+export const MARK = `<span class="code-mark" aria-hidden="true"><svg class="brand-mark" viewBox="0 0 32 32">
+    <rect x="5" y="6" width="5" height="20" rx="1.2" />
+    <rect x="11.5" y="9" width="4.5" height="17" rx="1.2" />
+    <rect x="17.5" y="5.5" width="4" height="20.5" rx="1.2" transform="rotate(-12 19.5 16)" />
+    <path d="M4 27.5h24" />
+  </svg></span>`;
+
 /** Covers the page until the library code is entered. */
 export function askForCode(): Promise<void> {
   return new Promise((resolve) => {
@@ -156,9 +164,10 @@ export function askForCode(): Promise<void> {
     dialog.className = "access";
     dialog.setAttribute("aria-labelledby", "accessTitle");
     dialog.innerHTML = `<form class="code-form">
+        ${MARK}
         <h2 id="accessTitle">כניסה לספרייה</h2>
-        <p class="muted">הזינו את קוד הספרייה. במכשיר הזה לא תצטרכו להזין אותו שוב.</p>
-        <label>קוד הספרייה<input type="password" autocomplete="current-password" dir="ltr" required /></label>
+        <p class="muted">מזינים את הקוד פעם אחת בכל מכשיר.</p>
+        <label><span class="sr-only">קוד הספרייה</span><input type="password" autocomplete="current-password" dir="ltr" placeholder="קוד הספרייה" required /></label>
         <p class="access-error" role="alert"></p>
         <button type="submit" class="btn primary">כניסה</button>
         <a class="link" href="./">חזרה לקטלוג</a>

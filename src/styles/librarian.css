@@ -135,15 +135,26 @@ main {
 }
 
 .login {
-  width: min(400px, 100%);
+  width: min(340px, 100%);
   margin: 0 auto;
 }
 
+/* Before signing in the page is only the form: the bar keeps the way back, and the form stands in the
+   middle of the screen, not of what is under the bar */
 main:has(> .login:not([hidden])) {
   display: grid;
   align-content: center;
   min-height: calc(100dvh - 65px - var(--covered, 0px));
-  padding-block: 20px;
+  padding-block: 20px 84px;
+}
+
+.bar:has(+ main > .login:not([hidden])) {
+  background: none;
+  border-color: transparent;
+}
+
+.bar:has(+ main > .login:not([hidden])) h1 {
+  opacity: 0;
 }
 
 .row {

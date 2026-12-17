@@ -3,7 +3,7 @@
 // forgotten after a few idle minutes, so the next person does not act under it.
 
 import { STORE } from "../config";
-import { codeForm, errorText, keepToken, token, type Role } from "../lib/access";
+import { codeForm, errorText, keepToken, MARK, token, type Role } from "../lib/access";
 import { calm, EASE, foldAway, waitingRows, working } from "../lib/ask";
 import { hebrewDate, hebrewDateTime } from "../lib/hebrew-date";
 import { isLate } from "../lib/loans";
@@ -167,9 +167,9 @@ function askCode(role: Role) {
   const own = role === "librarian";
   page(
     own ? "כניסת ספרן" : "התחברות",
-    `<form class="code-form">
+    `${MARK}<form class="code-form">
       ${own ? "" : `<p class="muted">מזינים את הקוד פעם אחת בכל מכשיר.</p>`}
-      <label>${own ? "סיסמת הספרן" : "קוד הספרייה"}<input type="password" autocomplete="current-password" dir="ltr" required /></label>
+      <label><span class="sr-only">${own ? "סיסמת הספרן" : "קוד הספרייה"}</span><input type="password" autocomplete="current-password" dir="ltr" placeholder="${own ? "סיסמה" : "קוד הספרייה"}" required /></label>
       <p class="access-error" role="alert"></p>
       <button type="submit" class="btn primary">כניסה</button>
     </form>`,
