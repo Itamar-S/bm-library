@@ -221,7 +221,7 @@ export function detailHtml(b: BookDetail): string {
       ${b.contributors ? `<p class="detail-alt">מחבר נוסף: ${e(b.contributors)}</p>` : ""}
       ${host}
       <section class="loc" id="loc"><h3>מיקום בספרייה</h3><div class="loc-body">${locLoadingHtml()}</div></section>
-      <section class="loan" id="loan" aria-label="השאלה"></section>
+      <section class="loan" id="loan" hidden></section>
       ${factHtml ? `<dl class="facts">${factHtml}</dl>` : ""}
       ${b.notes ? `<p class="notes">${e(b.notes)}</p>` : ""}
       ${boundHtml(b.subs, "data-open")}

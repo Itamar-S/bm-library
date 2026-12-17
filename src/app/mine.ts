@@ -3,7 +3,7 @@
 import { token } from "../lib/access";
 import { isLate } from "../lib/loans";
 import { rpc } from "../lib/rest";
-import { currentVisitor, openMyLoans, openMyMessages, showCounts } from "./sign-in";
+import { currentVisitor, openMyLoans, openMyMessages } from "./sign-in";
 
 interface Status {
   error?: string;
@@ -14,18 +14,19 @@ interface Status {
 
 const badge = (n: number, kind = "") => (n ? ` <i class="badge ${kind}">${n}</i>` : "");
 
-async function show(box: HTMLElement) {
+async function show(box: HTMLElement, signIn: HTMLElement) {
   const who = currentVisitor();
   box.hidden = !who;
-  if (!who) return showCounts({ out: 0, late: 0, unread: 0 });
+  signIn.classList.remove("has-new");
+  if (!who) return;
   const draw = (s: Status | null) => {
     const late = s?.dues.filter((d) => isLate(d)).length ?? 0;
     const unread = s?.unread ?? 0;
-    showCounts({ out: s?.dues.length ?? 0, late, unread });
     box.innerHTML = `<button type="button" data-mine="loans"${late ? ` class="is-late"` : ""}>הספרים שלי${
       late ? ` <i class="badge late">${late} באיחור</i>` : badge(s?.dues.length ?? 0)
     }</button>
       <button type="button" data-mine="messages"${unread ? ` class="is-new"` : ""}>${unread ? "הודעות חדשות" : "הודעות"}${badge(unread, "new")}</button>`;
+    signIn.classList.toggle("has-new", unread > 0);
   };
   if (!box.childElementCount || box.dataset.person !== String(who.id)) draw(null);
   box.dataset.person = String(who.id);
@@ -34,8 +35,8 @@ async function show(box: HTMLElement) {
   if (res && !res.error && currentVisitor()?.id === who.id) draw(res);
 }
 
-export function initMine(box: HTMLElement) {
-  const refresh = () => void show(box);
+export function initMine(box: HTMLElement, signIn: HTMLElement) {
+  const refresh = () => void show(box, signIn);
   box.addEventListener("click", (ev) => {
     const which = (ev.target as HTMLElement).closest<HTMLElement>("[data-mine]")?.dataset.mine;
     if (which === "loans") openMyLoans();

@@ -389,6 +389,13 @@ body {
   border-radius: 14px;
   background: var(--raise-hover);
   border: 1px solid var(--line-strong);
+  transition:
+    transform 0.15s var(--ease),
+    opacity 0.2s;
+}
+
+.btn:active {
+  transform: scale(0.98);
 }
 
 .btn.primary {

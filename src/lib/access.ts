@@ -3,7 +3,6 @@
 // The server checks the token on every action: nothing here is a lock by itself.
 
 import { STORE } from "../config";
-import { working } from "./ask";
 import { rpc } from "./rest";
 
 export type Role = "library" | "librarian";
@@ -74,8 +73,7 @@ export async function whoIs(role: Role): Promise<Who> {
 
 /** Whether this device may act without being asked for the library code. */
 export async function hasAccess(): Promise<boolean> {
-  const who = await Promise.all([whoIs("librarian"), whoIs("library")]);
-  if (who.some((w) => w.role)) return true;
+  if ((await whoIs("librarian")).role || (await whoIs("library")).role) return true;
   return !!(await rpc<Who>("whoami", { p_token: null })).open;
 }
 
@@ -107,16 +105,16 @@ export function codeForm(form: HTMLFormElement, role: Role, done: () => void) {
   const input = form.querySelector("input")!;
   const button = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
   const error = form.querySelector<HTMLElement>("[role=alert]")!;
-  form.addEventListener("submit", (ev) => {
+  form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    if (!input.value.trim()) return;
-    void working(button, async () => {
-      const problem = await signIn(role, input.value);
-      error.textContent = problem ?? "";
-      if (problem) return input.select();
-      input.value = "";
-      done();
-    });
+    if (!input.value.trim() || button.disabled) return;
+    button.disabled = true;
+    const problem = await signIn(role, input.value);
+    button.disabled = false;
+    error.textContent = problem ?? "";
+    if (problem) return input.select();
+    input.value = "";
+    done();
   });
 }
 

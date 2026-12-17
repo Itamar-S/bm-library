@@ -1,11 +1,10 @@
 // Writing to people: everyone, a group, or chosen people; and what was sent, with who read it.
 
-import { ask, foldAway, working } from "../lib/ask";
 import { hebrewDateTime } from "../lib/hebrew-date";
 import { byGroup, findPeople, fullName, groupLabel, listName, type Person } from "../lib/people";
 import { escapeHtml as e } from "../lib/text";
 import type { Desk } from "./catalog";
-import { fill, goTo, setStatus, showFirst } from "./parts";
+import { setStatus, showFirst } from "./parts";
 import { peopleNow } from "./people";
 
 interface Sent {
@@ -29,7 +28,6 @@ let chosen: Named[] = [];
 /** What a list brought here is called ("המאחרים בהחזרה"), as long as nobody was added or removed. */
 let listLabel = "";
 let busy = false;
-let answer = "";
 
 const form = () => $<HTMLFormElement>("messageForm");
 const mode = () => (form().elements.namedItem("to") as RadioNodeList).value as "all" | "group" | "people";
@@ -39,13 +37,9 @@ const body = () => $<HTMLTextAreaElement>("messageBody");
 export async function loadMessages() {
   const res = await desk.call<{ rows: Sent[] }>("librarian_messages");
   if (!res) return;
-  const now = JSON.stringify(res.rows);
-  if (now === answer) return;
-  answer = now;
   sent = res.rows;
   setStatus("messages", sent.length ? `נשלחו ${n(sent.length)}` : "כתיבה לאנשים");
-  fill(
-    $("sentList"),
+  $("sentList").innerHTML =
     sent
       .map(
         (m) => `<li><p>${e(m.body)}</p>
@@ -53,8 +47,7 @@ export async function loadMessages() {
         <details data-message="${m.id}"><summary>קראו ${n(m.read)} מתוך ${n(m.total)}</summary><p class="muted">טוען…</p></details>
         <button type="button" class="btn small" data-remove-message="${m.id}">מחיקה</button></li>`,
       )
-      .join("") || `<li class="muted">עוד לא נשלחו הודעות.</li>`,
-  );
+      .join("") || `<li class="muted">עוד לא נשלחו הודעות.</li>`;
   showFirst($("sentList"), 5);
 }
 
@@ -71,7 +64,8 @@ export function writeTo(people: Named[], label: string, text: string) {
     body().dataset.filled = text;
   }
   showTo();
-  goTo("messages", body());
+  location.hash = "messages";
+  body().focus();
 }
 
 // ---- Whom to
@@ -134,7 +128,7 @@ async function send() {
   error.textContent = !to.ids.length ? "בחרו למי לשלוח." : !text ? "כתבו את ההודעה." : "";
   if (error.textContent || busy) return;
   const who = to.ids.length === 1 && !to.everyone ? to.label : `${count(to.ids.length)} (${to.label})`;
-  if (!(await ask(`לשלוח את ההודעה אל ${who}?`, { yes: "שליחה" }))) return;
+  if (!confirm(`לשלוח את ההודעה אל ${who}?`)) return;
   busy = true;
   const res = await desk.call<{ count: number }>("send_message", {
     p_body: text,
@@ -148,7 +142,7 @@ async function send() {
   chosen = [];
   listLabel = "";
   showTo();
-  void Promise.all([loadMessages(), desk.refresh()]);
+  await Promise.all([loadMessages(), desk.refresh()]);
 }
 
 // ---- What was sent
@@ -157,7 +151,7 @@ async function showReaders(box: HTMLDetailsElement) {
   const id = Number(box.dataset.message);
   const m = sent.find((x) => x.id === id)!;
   const res = await desk.call<{ rows: { name: string; read_at: string | null }[] }>("message_readers", { p_id: id });
-  if (!res) return void (box.querySelector("p")!.textContent = "לא נטען. סגרו ופתחו שוב כדי לנסות.");
+  if (!res) return;
   const read = res.rows.filter((r) => r.read_at).map((r) => e(r.name));
   const not = res.rows.filter((r) => !r.read_at).map((r) => e(r.name));
   box.querySelector("p")!.innerHTML = [
@@ -170,16 +164,12 @@ async function showReaders(box: HTMLDetailsElement) {
 }
 
 async function remove(id: number) {
-  const body = "היא תיעלם גם אצל מי שקיבל אותה. אפשר לבטל ביומן.";
-  if (busy || !(await ask("למחוק את ההודעה?", { body, yes: "מחיקה", danger: true }))) return;
+  if (busy || !confirm("למחוק את ההודעה? היא תיעלם גם אצל מי שקיבל אותה. אפשר לבטל ביומן.")) return;
   busy = true;
   const res = await desk.call("remove_message", { p_id: id });
   busy = false;
-  if (res) {
-    desk.toast("ההודעה נמחקה");
-    await foldAway($("sentList").querySelector(`[data-remove-message="${id}"]`)?.closest("li"));
-  }
-  void Promise.all([loadMessages(), desk.refresh()]);
+  if (res) desk.toast("ההודעה נמחקה");
+  await Promise.all([loadMessages(), desk.refresh()]);
 }
 
 export function initMessages(host: Desk) {
@@ -187,7 +177,7 @@ export function initMessages(host: Desk) {
   addEventListener("people", showGroups);
   form().addEventListener("submit", (ev) => {
     ev.preventDefault();
-    void working(ev.submitter, send);
+    void send();
   });
   form().addEventListener("change", showTo);
   form().addEventListener("input", () => ($("messageError").textContent = ""));
@@ -220,7 +210,7 @@ export function initMessages(host: Desk) {
     true,
   );
   $("sentList").addEventListener("click", (ev) => {
-    const button = (ev.target as HTMLElement).closest<HTMLElement>("[data-remove-message]");
-    if (button) void working(button, () => remove(Number(button.dataset.removeMessage)));
+    const id = (ev.target as HTMLElement).closest<HTMLElement>("[data-remove-message]")?.dataset.removeMessage;
+    if (id) void remove(Number(id));
   });
 }
