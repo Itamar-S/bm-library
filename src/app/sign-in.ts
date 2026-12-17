@@ -6,7 +6,7 @@ import { STORE } from "../config";
 import { codeForm, errorText, keepToken, token, whoIs, type Role } from "../lib/access";
 import { hebrewDate, hebrewDateTime } from "../lib/hebrew-date";
 import { isLate } from "../lib/loans";
-import { byGroup, findPeople, fullName, groupLabel, listName, type Person } from "../lib/people";
+import { byGroup, findPeople, fullName, groupLabel, listName, sentTo, type Person } from "../lib/people";
 import { rpc } from "../lib/rest";
 import { escapeHtml as e } from "../lib/text";
 
@@ -222,6 +222,8 @@ interface MyMessage {
   id: number;
   body: string;
   everyone: boolean;
+  /** the groups it came through; null when it was sent to this person by name */
+  via: string | null;
   sent_at: string;
   read_at: string | null;
 }
@@ -246,7 +248,7 @@ async function showMessages() {
         ? `<ul class="messages">${res.rows
             .map(
               (m) => `<li${m.read_at ? "" : ` class="is-new"`}>${m.read_at ? "" : `<i class="badge new">חדשה</i>`}
-                <p>${e(m.body)}</p><small>${m.everyone ? "הודעה לכולם · " : ""}${e(hebrewDateTime(new Date(m.sent_at)))}</small></li>`,
+                <p>${e(m.body)}</p><small><b>${e(sentTo(m.everyone, m.via))}</b> · ${e(hebrewDateTime(new Date(m.sent_at)))}</small></li>`,
             )
             .join("")}</ul>`
         : `<p class="muted">אין לך הודעות.</p>`

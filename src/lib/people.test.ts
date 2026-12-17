@@ -5,9 +5,11 @@ import {
   compareGroups,
   findPeople,
   groupLabel,
+  groupMatches,
   matchPeople,
   parsePeople,
   readPhone,
+  sentTo,
   toPeopleSheet,
   yearGroup,
   type Person,
@@ -116,4 +118,20 @@ test("finding and listing", () => {
     ["צוות", [2]],
     ["ריק", []],
   ]);
+});
+
+test("how a message reached someone", () => {
+  expect(sentTo(true, null)).toBe("הודעה לכולם");
+  expect(sentTo(false, null)).toBe("הודעה אישית");
+  expect(sentTo(false, 'מחזור מ"ט')).toBe('הודעה לקבוצה: מחזור מ"ט');
+  expect(sentTo(false, 'מחזור מ"ט, מאחרים בהחזרה')).toBe('הודעה לקבוצות: מחזור מ"ט, מאחרים בהחזרה');
+  expect(sentTo(false, "מאחרים בהחזרה")).toBe("הודעה למאחרים בהחזרה");
+  expect(sentTo(false, "מעל הכמות")).toBe("הודעה למי שמעל הכמות");
+});
+
+test("finding a group by typing", () => {
+  expect(groupMatches('מחזור מ"ט', "מט")).toBe(true);
+  expect(groupMatches("מאחרים בהחזרה", "מאח")).toBe(true);
+  expect(groupMatches("צוות", "מט")).toBe(false);
+  expect(groupMatches("צוות", " ")).toBe(false);
 });

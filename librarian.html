@@ -135,14 +135,14 @@
             <fieldset class="to">
               <legend>למי לשלוח</legend>
               <label class="check"><input type="radio" name="to" value="all" checked /><span>לכולם</span></label>
-              <label class="check"><input type="radio" name="to" value="group" /><span>לקבוצה</span></label>
-              <label class="check"><input type="radio" name="to" value="people" /><span>לאנשים מסוימים</span></label>
+              <label class="check"
+                ><input type="radio" name="to" value="some" /><span>לקבוצות ולאנשים מסוימים</span></label
+              >
             </fieldset>
-            <label id="messageGroupField" hidden>קבוצה<select id="messageGroup"></select></label>
             <div id="messagePeople" hidden>
               <div id="chosenPeople" class="chosen-list"></div>
-              <label>הוספת אדם<input type="search" id="messageSearch" placeholder="חיפוש לפי שם" /></label>
-              <ul id="messageFound" class="found"></ul>
+              <label>חיפוש לפי שם או קבוצה<input type="search" id="messageSearch" autocomplete="off" /></label>
+              <div id="messageFound" class="pick"></div>
             </div>
             <label>ההודעה<textarea id="messageBody" rows="4" maxlength="2000"></textarea></label>
             <p class="muted">

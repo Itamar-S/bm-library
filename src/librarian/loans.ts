@@ -13,11 +13,11 @@ import {
   type LoanRow,
   type LoanStatus,
 } from "../lib/loans";
-import { byGroup, compareGroups, fullName, groupLabel, listName, type Person } from "../lib/people";
+import { byGroup, compareGroups, groupLabel, listName, type Person } from "../lib/people";
 import { escapeHtml as e } from "../lib/text";
 import type { Desk } from "./catalog";
 import { saveExcel } from "./excel";
-import { writeTo } from "./messages";
+import { setReminders, writeTo } from "./messages";
 import { setStatus, showFirst } from "./parts";
 import { sectionTree } from "./sections";
 
@@ -164,15 +164,9 @@ type View = "list" | "late" | "heavy";
 let view: View = "list";
 let listed: Borrower[] = [];
 
-const REMIND: Record<Exclude<View, "list">, { label: string; text: string }> = {
-  late: {
-    label: "המאחרים בהחזרה",
-    text: "שלום, יש אצלך ספרים שעבר הזמן להחזיר אותם. נא להחזיר אותם לספרייה. תודה!",
-  },
-  heavy: {
-    label: "מי שמעל הכמות",
-    text: "שלום, יש אצלך יותר ספרים מהכמות המרבית בספרייה. נא להחזיר ספרים שכבר אין בהם צורך. תודה!",
-  },
+const REMIND: Record<Exclude<View, "list">, string> = {
+  late: "שלום, יש אצלך ספרים שעבר הזמן להחזיר אותם. נא להחזיר אותם לספרייה. תודה!",
+  heavy: "שלום, יש אצלך יותר ספרים מהכמות המרבית בספרייה. נא להחזיר ספרים שכבר אין בהם צורך. תודה!",
 };
 
 function borrowerHtml(b: Borrower): string {
@@ -193,6 +187,7 @@ function borrowerHtml(b: Borrower): string {
 function showView() {
   const late = lateBorrowers(rows);
   const heavy = heavyBorrowers(rows, rules.max);
+  setReminders(late, heavy);
   for (const b of $("loanViews").querySelectorAll<HTMLButtonElement>("button")) {
     const name = b.dataset.view as View;
     b.setAttribute("aria-pressed", String(name === view));
@@ -377,12 +372,12 @@ export function initLoans(host: Desk) {
     showView();
   });
   $("writeAll").addEventListener("click", () => {
-    if (view !== "list") writeTo(listed, REMIND[view].label, REMIND[view].text);
+    if (view !== "list") writeTo(view, REMIND[view]);
   });
   $("loansCard").addEventListener("click", (ev) => {
     const button = (ev.target as HTMLElement).closest("button");
     const person = listed.find((b) => b.id === Number(button?.dataset.write));
-    if (person && view !== "list") writeTo([person], fullName(person), REMIND[view].text);
+    if (person && view !== "list") writeTo(person.id, REMIND[view]);
     if (button?.dataset.return) void giveBack(Number(button.dataset.return));
     if (button?.dataset.edit) void openLoan(Number(button.dataset.edit));
   });

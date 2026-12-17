@@ -1154,6 +1154,65 @@ main {
   border-radius: 999px;
 }
 
+.pick {
+  max-height: 46dvh;
+  margin-top: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.pick ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pick li {
+  padding-inline: 12px;
+}
+
+.pick > ul > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.pick li.muted {
+  padding-block: 12px;
+  font-size: 14px;
+}
+
+.pick li li {
+  padding-inline: 0;
+}
+
+.pick small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.pick-group {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.pick-group details {
+  flex: 1;
+  min-width: 0;
+}
+
+.pick summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .card .sent-head {
   margin-top: 28px;
 }

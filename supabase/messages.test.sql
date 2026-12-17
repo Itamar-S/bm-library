@@ -42,6 +42,13 @@ begin
   assert j #>> '{0,read}' = '1' and j #>> '{0,total}' = '2' and j #>> '{1,read}' = '0' and j #>> '{1,total}' = '1', 'counts ' || j::text;
   assert json_array_length(public.message_readers(boss, b) -> 'rows') = 1 and public.message_readers(boss, a) #>> '{rows,0,read_at}' is null, 'readers';
   perform public.read_messages(lib, dan, array[a]); assert pg_temp.unread(lib, dan) = '1', 'one left';
+  -- through groups: each sees only how it reached them; the form before this did not say
+  r := public.send_message(boss, 'לשתי קבוצות', array[dan, tal], 'מ, נ', jsonb_build_object(dan::text, 'מחזור מ', tal::text, 'מחזור מ, מאחרים בהחזרה'));
+  assert (select m ->> 'via' from json_array_elements(public.my_messages(lib, dan) -> 'rows') m limit 1) = 'מחזור מ'
+    and (select m ->> 'via' from json_array_elements(public.my_messages(lib, tal) -> 'rows') m limit 1) = 'מחזור מ, מאחרים בהחזרה', 'via';
+  assert (select bool_and(m ->> 'via' is null) from json_array_elements(public.my_messages(lib, dan) -> 'rows') m where m ->> 'body' <> 'לשתי קבוצות'), 'by name';
+  assert public.send_message(boss, 'א', array[dan], 'x', jsonb_build_object(dan::text, '')) ->> 'error' = 'bad_request', 'empty via';
+  perform public.remove_message(boss, (r ->> 'id')::int);
   -- removing and undoing
   assert public.remove_message(boss, b) ->> 'ok' = 'true' and public.remove_message(boss, b) ->> 'error' = 'not_found', 'removed';
   assert pg_temp.sees(lib, dan) = 'אישי', 'gone';

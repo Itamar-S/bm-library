@@ -309,11 +309,11 @@ initBooks({ call, toast, refresh });
 initPeople({ call, toast, refresh });
 initLoans({ call, toast, refresh });
 initMove({ call, toast, refresh }, reloadBooks);
-initMessages({ call, toast, refresh });
+initMessages({ call, toast, refresh }, loadLoans);
 // Others borrow and return meanwhile: the list and the log are asked for again when they are opened
 initParts((part) => {
   if (!loaded || desk.hidden) return;
-  if (part === "loans") void loadLoans();
+  if (part === "loans" || part === "messages") void loadLoans();
   if (part === "messages") void loadMessages();
   if (part === "log") void refresh();
 });
