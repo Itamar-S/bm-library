@@ -1,12 +1,14 @@
 // The search panel: a floating side panel on wide screens, a draggable bottom sheet on phones.
 // Reports how much of the canvas it covers so the 3D view can centre in the rest.
 
+import { calm, EASE } from "../lib/ask";
+
 type Snap = "peek" | "half" | "full";
 
 export function sheetHeight(snap: Snap, height: number, viewport: number) {
   const half = Math.min(height, Math.round(viewport * 0.48));
   if (snap === "full") return height;
-  return snap === "half" ? half : Math.min(184, Math.round(half * 0.65));
+  return snap === "half" ? half : Math.min(192, Math.round(half * 0.65));
 }
 
 export function initSheet(panel: HTMLElement, grabber: HTMLElement, onInsets: (right: number, bottom: number) => void) {
@@ -25,13 +27,42 @@ export function initSheet(panel: HTMLElement, grabber: HTMLElement, onInsets: (r
     else onInsets(innerWidth - panel.offsetLeft + 8, 0);
   }
 
+  // How far down the sheet stands, and what is moving it there
+  let at = 0;
+  let motion: Animation | undefined;
+  const bar = () => panel.querySelector<HTMLElement>(".borrow");
+
+  /** `--room` is what the pages in the sheet leave free at their bottom: the part of the sheet below the screen. */
   function setSnap(s: Snap, animate = true) {
+    const from = motion ? new DOMMatrix(getComputedStyle(panel).transform).m42 : at;
+    motion?.cancel();
+    motion = undefined;
     drag = null;
     if (phone.matches && s !== "full") search.blur();
     snap = s;
     panel.dataset.sheet = s;
     panel.style.transition = animate ? "" : "none";
-    panel.style.setProperty("--sheet-y", phone.matches ? `${height - visible(s)}px` : "0px");
+    at = phone.matches ? height - visible(s) : 0;
+    panel.style.setProperty("--sheet-y", `${at}px`);
+    const moves = animate && phone.matches && from !== at && !calm();
+    // On the way the pages are as tall as they will be or were, and the bar for borrowing stays where it is on
+    // the screen: it moves against the sheet
+    const room = moves ? Math.min(from, at) : at;
+    panel.style.setProperty("--room", `${room}px`);
+    const still = bar();
+    if (still) still.style.translate = "";
+    if (moves) {
+      motion = (still ?? panel).animate(still && { translate: [`0 ${room - from}px`, `0 ${room - at}px`] }, {
+        duration: 450,
+        easing: EASE,
+        fill: "forwards",
+      });
+      motion.onfinish = () => {
+        panel.style.setProperty("--room", `${at}px`);
+        motion?.cancel();
+        motion = undefined;
+      };
+    }
     reportInsets();
   }
 
@@ -41,7 +72,8 @@ export function initSheet(panel: HTMLElement, grabber: HTMLElement, onInsets: (r
   for (const el of dragZone) {
     el.addEventListener("pointerdown", (e) => {
       if (drag || !phone.matches || (e.target as HTMLElement).closest("a,button,input")) return;
-      const current = height - visible(snap);
+      if (motion) setSnap(snap, false);
+      const current = at;
       drag = { id: e.pointerId, y: e.clientY, start: current, t: performance.now() };
       el.setPointerCapture(e.pointerId);
       panel.style.transition = "none";
@@ -49,7 +81,11 @@ export function initSheet(panel: HTMLElement, grabber: HTMLElement, onInsets: (r
     el.addEventListener("pointermove", (e) => {
       if (drag?.id !== e.pointerId) return;
       const y = Math.min(height - visible("peek"), Math.max(0, drag.start + e.clientY - drag.y));
+      at = y;
       panel.style.setProperty("--sheet-y", `${y}px`);
+      panel.style.setProperty("--room", "0px");
+      const still = bar();
+      if (still) still.style.translate = `0 ${-y}px`;
     });
     el.addEventListener("lostpointercapture", (e) => {
       if (drag?.id === e.pointerId) setSnap(snap);

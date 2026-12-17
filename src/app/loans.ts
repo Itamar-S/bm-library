@@ -3,7 +3,7 @@
 // trust; the server only checks that this device entered the library code.
 
 import { errorText, keepToken, refuse, token } from "../lib/access";
-import { ask, working } from "../lib/ask";
+import { ask, calm, working } from "../lib/ask";
 import { hebrewDate } from "../lib/hebrew-date";
 import { isLate, parseVols } from "../lib/loans";
 import { rpc } from "../lib/rest";
@@ -137,6 +137,7 @@ function render() {
           ? `${lent === 1 ? "כרך אחד מושאל" : `${lent} כרכים מושאלים`} מתוך ${vols}`
           : `${out.length === 1 ? "עותק אחד מושאל" : `${out.length} עותקים מושאלים`} מתוך ${copies}`;
   const about = mine || one ? dueText((mine ?? one)!) : me ? `על שם ${e(me.name)}` : "";
+  const waited = bar.querySelector(".loan-wait");
   bar.innerHTML = `<p class="loan-state${mine ? " yours" : gone ? " gone" : ""}"><span>${state}${about ? `<small>${about}</small>` : ""}</span></p>
     ${mine || one ? giveBackButton((mine ?? one)!) : ""}
     ${
@@ -148,6 +149,7 @@ function render() {
               : ""
           }<button type="submit" class="loan-take${gone ? " quiet" : ""}">השאלה</button></form>`
     }`;
+  if (waited && !calm()) for (const part of bar.children) part.animate({ opacity: [0, 1] }, 200);
 }
 
 /** One call at a time. Asks for a name and a code when they are missing, and tries once more. */
