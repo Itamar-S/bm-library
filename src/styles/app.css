@@ -981,8 +981,10 @@ button.link {
   font-size: 14px;
 }
 
-.english {
+.loc-body > .english {
   display: block;
+  font-size: 13px;
+  color: var(--muted);
 }
 
 .also {
@@ -1280,22 +1282,11 @@ button.link {
 }
 
 .facts {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 1px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 28px;
   margin: 0 0 18px;
-  border-radius: 14px;
-  overflow: hidden;
-  background: var(--line);
-}
-
-.facts div {
-  padding: 10px 14px;
-  background: var(--surface-solid);
-}
-
-.facts div:last-child:nth-child(odd) {
-  grid-column: span 2;
+  padding-inline: 2px;
 }
 
 .facts dt {
@@ -1934,30 +1925,54 @@ button.link {
 /* Borrowing */
 
 .loan {
+  display: grid;
+  gap: 12px;
   margin: 0 0 18px;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  padding: 10px 14px 14px;
+  border-radius: 16px;
   background: var(--raise);
 }
 
-.loan h3 {
-  margin: 0 0 8px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+.loan p {
+  margin: 0;
+  font-size: 14px;
+}
+
+.loan-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+}
+
+.loan-head .link {
+  flex: none;
+  min-height: 44px;
+  margin-block: -4px;
+  font-size: 13px;
   color: var(--muted);
 }
 
-.loan p {
-  margin: 0 0 10px;
-  font-size: 14px;
+.loan .loan-state {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  font-weight: 600;
 }
 
-.loan > .link {
-  display: block;
-  margin: 6px auto -8px;
-  font-size: 14px;
+.loan-state::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.loan-state.gone::before {
+  background: var(--danger);
 }
 
 .loan-note,
@@ -1982,7 +1997,7 @@ button.link {
 }
 
 .loan-list {
-  margin: 0 0 8px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
@@ -1999,10 +2014,6 @@ button.link {
 
 :is(.loan-list, .my-books) li + li {
   border-top: 1px solid var(--line);
-}
-
-.loan-list {
-  margin-bottom: 12px;
 }
 
 .loan small,
@@ -2030,40 +2041,86 @@ button.link {
   background: var(--raise-hover);
 }
 
-/* One row says what to type and holds the number; the button is under it, as wide as the row */
-.loan form {
-  display: grid;
-  grid-template-columns: 1fr 104px;
+/* One row: the volume, and the button beside it */
+.loan-row {
+  display: flex;
+  gap: 8px;
+}
+
+.loan-vol {
+  display: flex;
   align-items: center;
-  gap: 12px;
-}
-
-.loan label b {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.loan input {
-  width: 100%;
+  flex: 0 1 148px;
+  min-width: 0;
   height: 48px;
-  padding: 0 12px;
-  font-size: 18px;
+  padding-inline-start: 14px;
+  cursor: text;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.loan-vol span {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.loan-vol input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 10px;
+  font-size: 17px;
   font-weight: 600;
   text-align: center;
   color: var(--text);
-  background: rgba(0, 0, 0, 0.3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+.loan-vol input::placeholder {
+  font-weight: 400;
+  color: var(--faint);
+}
+
+.loan-vol:focus-within {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 4px var(--gold-soft);
+}
+
+.loan-vol:has([aria-invalid="true"]) {
+  background: rgba(240, 138, 126, 0.2);
+  border-color: var(--danger);
+  box-shadow: 0 0 0 4px rgba(240, 138, 126, 0.16);
 }
 
 .loan-take {
-  grid-column: 1 / -1;
-  min-height: 46px;
+  flex: 1;
+  min-height: 48px;
   padding: 6px 16px;
   font-weight: 700;
   color: var(--gold-ink);
   background: var(--gold);
   border-radius: 12px;
+}
+
+/* The book is with someone else: taking it is the exception */
+.loan-take.quiet {
+  color: var(--text);
+  background: var(--raise-hover);
+}
+
+.loan-take.quiet:hover {
+  background: var(--line-strong);
+}
+
+.loan form small {
+  margin-top: 8px;
 }
 
 .names .loan-back {

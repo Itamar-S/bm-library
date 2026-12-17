@@ -1,7 +1,7 @@
 // Borrowing from a book's page: who has it, "I'm taking it", and "it came back". Everything is on
 // trust; the server only checks that this device entered the library code.
 
-import { errorText, keepToken, token } from "../lib/access";
+import { errorText, keepToken, refuse, token } from "../lib/access";
 import { ask, working } from "../lib/ask";
 import { hebrewDate } from "../lib/hebrew-date";
 import { isLate, parseVols } from "../lib/loans";
@@ -87,7 +87,7 @@ function render() {
   const book = current();
   if (!box || !book) return;
   if (!now) {
-    box.innerHTML = `<h3>השאלה</h3>${
+    box.innerHTML = `${
       failed
         ? `<p>לא ניתן לבדוק כרגע אם הספר מושאל.</p><button type="button" class="loan-back" data-loan-again>ניסיון נוסף</button>`
         : `<div class="loan-wait skeleton" role="status" aria-label="טוען"><span></span><span></span></div>`
@@ -122,27 +122,33 @@ function render() {
       : many
         ? `<p>כרכים מושאלים: ${ltr([...new Set(out.map((o) => o.vol))].join(", "))}</p>`
         : "";
+  const lent = new Set(out.map((o) => o.vol)).size;
+  const gone = !many && out.length >= copies;
   const state = !out.length
     ? many
-      ? "כל הכרכים פנויים."
-      : "הספר פנוי."
+      ? "כל הכרכים פנויים"
+      : "הספר פנוי"
     : many
-      ? "שאר הכרכים פנויים."
-      : out.length < copies
-        ? `${out.length === 1 ? "עותק אחד מושאל" : `${out.length} עותקים מושאלים`}, מתוך ${copies}.`
-        : "הספר מושאל.";
-  box.innerHTML = `<h3>השאלה</h3>${list}<p class="loan-state">${state}</p>
+      ? `${lent === 1 ? "כרך אחד מושאל" : `${lent} כרכים מושאלים`} מתוך ${now.vols}`
+      : gone
+        ? "הספר מושאל"
+        : `${out.length === 1 ? "עותק אחד מושאל" : `${out.length} עותקים מושאלים`} מתוך ${copies}`;
+  const hints = [
+    me ? `על שם ${e(me.name)}` : "",
+    many && now.vols! > 2 ? `אפשר כמה כרכים יחד: ${ltr("1-3")}` : "",
+  ].filter(Boolean);
+  box.innerHTML = `<div class="loan-head"><p class="loan-state${gone ? " gone" : ""}">${state}</p>
+      ${me ? `<button type="button" class="link" data-my-loans>הספרים שלי</button>` : ""}</div>
+    ${list}
     ${note ? `<p class="loan-note" role="status">${note}</p>` : ""}
     <form novalidate${!many && out.some((o) => me && o.person === me.id) ? " hidden" : ""}>
-      ${
+      <div class="loan-row">${
         many
-          ? `<label for="loanVol"><b>מספר כרך</b><small>1 עד ${now.vols}${now.vols! > 2 ? `, או כמה יחד: ${ltr("1-3")}` : ""}</small></label>
-      <input id="loanVol" inputmode="text" dir="ltr" autocomplete="off" value="${e(typed)}" />`
+          ? `<label class="loan-vol"><span>כרך</span><input inputmode="text" dir="ltr" autocomplete="off" placeholder="1-${now.vols}" value="${e(typed)}" /></label>`
           : ""
-      }
-      <button type="submit" class="loan-take">השאלה${me ? ` בשם ${e(me.name)}` : ""}</button>
-    </form>
-    ${me ? `<button type="button" class="link" data-my-loans>הספרים שלי</button>` : ""}`;
+      }<button type="submit" class="loan-take${gone ? " quiet" : ""}">השאלה</button></div>
+      ${hints.length ? `<small class="facts-line">${hints.map((h) => `<span>${h}</span>`).join("")}</small>` : ""}
+    </form>`;
 }
 
 /** One call at a time. Asks for a name and a code when they are missing, and tries once more. */
@@ -176,10 +182,7 @@ async function borrow(book: BookDetail) {
   if (many) {
     const input = root.querySelector<HTMLInputElement>("#loan input")!;
     vols = parseVols(input.value, now!.vols!);
-    if (!vols) {
-      toast(`הקלידו מספר כרך בין 1 ל-${now!.vols}`);
-      return input.focus();
-    }
+    if (!vols) return refuse(input);
   }
   const call = (close: number[] | null) => (person: number) =>
     rpc<Borrowed>("borrow", {
@@ -247,6 +250,7 @@ export function initLoans(view: HTMLElement, book: () => BookDetail | null, say:
     ev.preventDefault();
     void working(form.querySelector(".loan-take"), () => borrow(b));
   });
+  view.addEventListener("input", (ev) => (ev.target as HTMLElement).removeAttribute("aria-invalid"));
   view.addEventListener("click", (ev) => {
     const t = ev.target as HTMLElement;
     const b = current();
