@@ -310,9 +310,6 @@ main:has(> .login:not([hidden])) {
 
 .panel summary::after {
   content: attr(data-count);
-  margin-inline-start: auto;
-  color: var(--muted);
-  font-weight: 500;
 }
 
 .rows {
@@ -412,7 +409,7 @@ main:has(> .login:not([hidden])) {
 .subs summary,
 .loose {
   display: grid;
-  grid-template-columns: 66px 1fr auto 18px;
+  grid-template-columns: 16px 66px 1fr auto;
   align-items: center;
   gap: 10px;
   min-height: 48px;
@@ -432,8 +429,10 @@ main:has(> .login:not([hidden])) {
   display: block;
 }
 
+/* No arrow: the number stands in line with the ones above */
 .loose {
   grid-template-columns: 66px 1fr;
+  padding-inline-start: 26px;
 }
 
 .loose .actions {
@@ -1054,12 +1053,6 @@ main:has(> .login:not([hidden])) {
   font-weight: 600;
 }
 
-.fold > summary small {
-  margin-inline-start: auto;
-  font-weight: 400;
-  color: var(--muted);
-}
-
 .fold[open] {
   padding-bottom: 18px;
 }
@@ -1483,10 +1476,6 @@ main:has(> .login:not([hidden])) {
   min-height: 48px;
   font-weight: 600;
   cursor: pointer;
-}
-
-.pick summary small {
-  margin-inline-start: auto;
 }
 
 /* Writing, and beside it what was sent */

@@ -111,7 +111,7 @@ let turn = 0;
 
 function openWindow(draw: () => void) {
   if (!dialog.open) {
-    resizing?.cancel();
+    for (const a of resizing) a.cancel();
     dialog.replaceChildren();
   }
   // Show the first page in one layout, without focusing an empty dialog first.
@@ -145,16 +145,20 @@ function page(title: string, body: string, { list = false, foot = CLOSE, redraw 
   return ++turn;
 }
 
-let resizing: Animation | undefined;
+let resizing: Animation[] = [];
 /** The window is as tall as what is in it, and glides from one height to the next. */
 function glide(before: number, old: HTMLElement) {
-  resizing?.cancel();
+  for (const a of resizing) a.cancel();
   const after = dialog.offsetHeight;
   if (!after || Math.abs(before - after) < 1) return;
   // Resize on the compositor. Counter-scale the pages so text stays at its natural size throughout.
   const timing = { duration: 420, easing: EASE };
   const start = before / after;
-  resizing = dialog.animate([{ scale: `1 ${start}` }, { scale: "1 1" }], timing);
+  resizing = [
+    dialog.animate([{ scale: `1 ${start}` }, { scale: "1 1" }], timing),
+    // Meanwhile the pages stand out of the window, and that must not bring a scroll bar
+    dialog.animate({ overflow: ["clip", "clip"] }, timing),
+  ];
   const inverse = Array.from({ length: 9 }, (_, i) => ({ scale: `1 ${1 / (start + ((1 - start) * i) / 8)}` }));
   dialog.firstElementChild!.animate(inverse, timing);
   old.animate(inverse, timing);
@@ -307,6 +311,8 @@ interface MyLoans {
 }
 
 const date = (iso: string) => e(hebrewDate(new Date(iso)));
+/** So few books that came back are shown at once; more wait behind a tap. */
+const FEW = 3;
 
 const askLoans = (who: Visitor) => rpc<MyLoans>("my_loans", { p_token: token(), p_person: who.id }).catch(() => null);
 const askMessages = (who: Visitor) =>
@@ -360,7 +366,7 @@ function drawLoans(res: MyLoans, redraw: boolean, message = "", failed = false) 
       ${message ? `<p class="${failed ? "failed" : "done"}" role="${failed ? "alert" : "status"}">${message}</p>` : ""}
       <p class="muted">${res.open.length ? `מושאלים עכשיו: ${res.open.length}.${over}` : "אין אצלך ספרים מושאלים."}</p>
       <ul>${res.open.map(loanRow).join("")}</ul>
-      ${res.returned.length ? `<details><summary>ספרים שהוחזרו<small>${res.returned.length}</small></summary><ul>${res.returned.map(loanRow).join("")}</ul></details>` : ""}
+      ${res.returned.length ? `<details${res.returned.length > FEW ? "" : " open"}><summary>ספרים שהוחזרו<small>${res.returned.length}</small></summary><ul>${res.returned.map(loanRow).join("")}</ul></details>` : ""}
     </div>`,
     { list: true, foot: BACK + CLOSE, redraw },
   );

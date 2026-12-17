@@ -1827,6 +1827,13 @@ button.link {
   max-height: min(720px, calc(100dvh - 24px - var(--covered, 0px)));
 }
 
+/* Every page is a column of the same width: a change of layout would be animated as well, and would
+   lay the old page beside the new one for a moment */
+.sign-in[open] {
+  display: flex;
+  flex-direction: column;
+}
+
 .sign-in {
   overflow: auto;
   transition:
@@ -1903,8 +1910,6 @@ button.link {
 
 /* As tall as the list; a long one scrolls inside, between the title and the buttons */
 .sign-in.is-list[open] {
-  display: flex;
-  flex-direction: column;
   max-height: min(600px, calc(100dvh - 24px - var(--covered, 0px)));
   overflow: clip;
 }
@@ -1937,6 +1942,15 @@ button.link {
   list-style: none;
 }
 
+/* A list that scrolls keeps its bar in the margin of the window, so the rows are as wide as the
+   rest of the page and do not move when the bar comes or goes */
+@media (pointer: fine) {
+  .names {
+    margin-inline-end: -12px;
+    scrollbar-gutter: stable;
+  }
+}
+
 .names ul {
   margin: 0;
   padding: 0;
@@ -1959,10 +1973,6 @@ button.link {
 
 .names details + details {
   border-top: 1px solid var(--line);
-}
-
-.names summary small {
-  margin-inline-start: auto;
 }
 
 .names small {
