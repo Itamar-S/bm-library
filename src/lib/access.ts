@@ -113,8 +113,8 @@ function followKeyboard() {
   };
 }
 
-/** A wrong code: the field turns red and shakes. */
-function refuse(input: HTMLInputElement) {
+/** A wrong code or number: the field turns red and shakes. */
+export function refuse(input: HTMLInputElement) {
   input.setAttribute("aria-invalid", "true");
   input.focus();
   input.select();
