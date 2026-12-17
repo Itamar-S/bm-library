@@ -32,9 +32,11 @@ body {
   color: var(--muted);
 }
 
-.back:hover {
-  background: var(--raise-hover);
-  color: var(--text);
+@media (hover: hover) {
+  .back:hover {
+    background: var(--raise-hover);
+    color: var(--text);
+  }
 }
 
 .back svg {
@@ -116,6 +118,7 @@ body {
 
 .map svg {
   stroke: none;
+  transition-property: none; /* with reduced motion it would get its new size too late to scroll by it */
   width: 100%;
   flex: none;
   height: 100%;
@@ -146,8 +149,10 @@ body {
   transition: fill 0.15s;
 }
 
-.col-node:hover {
-  fill: #dfbc78;
+@media (hover: hover) {
+  .col-node:hover {
+    fill: #dfbc78;
+  }
 }
 
 .col-complete {
@@ -178,6 +183,11 @@ body {
 }
 
 /* drawer */
+
+/* A saved shelf only shows what is on it; the choices come back with the edit button */
+.is-saved :is(.feedback, .segmented) {
+  display: none;
+}
 
 .drawer {
   width: 440px;
@@ -223,9 +233,11 @@ body {
   color: var(--muted);
 }
 
-.icon-btn:hover {
-  background: var(--raise-hover);
-  color: var(--text);
+@media (hover: hover) {
+  .icon-btn:hover {
+    background: var(--raise-hover);
+    color: var(--text);
+  }
 }
 
 .icon-btn svg {
@@ -319,8 +331,24 @@ body {
   box-shadow: 0 0 0 3px rgba(242, 196, 107, 0.12);
 }
 
-.inputs input:disabled {
+.shelf:not(.is-saved) .inputs input:disabled {
   opacity: 0.55;
+}
+
+/* Only what was typed: no empty boxes */
+.is-saved .vol-in:placeholder-shown {
+  visibility: hidden;
+}
+
+.is-saved:not([data-mode="indexed"]) .inputs > :not(.start) {
+  display: none;
+}
+
+.is-saved .inputs input {
+  height: 36px;
+  color: var(--text);
+  background: none;
+  border-color: var(--line);
 }
 
 .code-in {
@@ -423,15 +451,29 @@ body {
   color: var(--bg);
   font-weight: 600;
   box-shadow: var(--shadow);
+  animation: toast-in 0.3s var(--ease) both;
+}
+
+/* Above the button that was just pressed */
+body:has(.drawer:not([hidden])) .toast {
+  inset-block-end: calc(84px + env(safe-area-inset-bottom));
 }
 
 @media (max-width: 760px) {
   .bar {
-    gap: 6px;
-    padding-inline: 8px;
+    position: relative;
+    gap: 4px;
+    padding: 6px 8px;
   }
+  .progress {
+    padding-inline-end: 8px;
+  }
+  /* Along the lower edge of the bar, where there is room for it */
   .meter {
-    width: 32px;
+    position: absolute;
+    inset: auto 0 -1px;
+    width: auto;
+    height: 2px;
   }
   .legend {
     display: none;

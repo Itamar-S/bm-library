@@ -35,6 +35,7 @@ import {
   canStand,
   clamp,
   columnDistance,
+  dive,
   dragged,
   ease,
   exploreFov,
@@ -46,6 +47,7 @@ import {
   lerp,
   nearTurn,
   planFrame,
+  type Pose,
   sight,
   slide,
   standBefore,
@@ -76,19 +78,6 @@ interface World<C> {
   cases: C[];
 }
 
-/**
- * Where the camera is: `dist` back from a point, at `turn` about the vertical (0 looks north) and `tilt` from
- * looking straight down. On the maps the point lies at shelf height. On a walk it is the eye, and `dist` is 0.
- */
-interface Pose {
-  x: number;
-  y: number;
-  z: number;
-  turn: number;
-  tilt: number;
-  dist: number;
-  lens: number;
-}
 const AXES = ["x", "y", "z", "turn", "tilt", "dist", "lens"] as const;
 
 interface Flight {
@@ -444,17 +433,15 @@ export class Navigation<C extends NavCase> {
       }
       return out;
     }
+    if (from.dist) return dive(from, to, t);
+    if (to.dist) return dive(to, from, 1 - t);
     // Up, over, and straight down: never through the shelves beside a narrow aisle
-    const [a, b] = [eyeOf(from), eyeOf(to)];
-    const [down, up] = [from.dist > 0, to.dist > 0];
-    const over = ease(clamp(down ? t / 0.75 : up ? (t - 0.25) / 0.75 : (t - 0.15) / 0.7, 0, 1));
-    const rise = ease(clamp(down ? (t - 0.1) / 0.9 : up ? t / 0.9 : t, 0, 1));
+    const over = ease(clamp((t - 0.15) / 0.7, 0, 1));
     const arch = Math.sin(Math.PI * t) ** 2;
-    out.x = lerp(a.x, b.x, over);
-    out.y = lerp(a.y, b.y, rise) + hop * arch;
-    out.z = lerp(a.z, b.z, over);
-    out.dist = 0;
-    if (hop) out.tilt = lerp(out.tilt, Math.min(out.tilt, 55 * RAD), arch);
+    out.x = lerp(from.x, to.x, over);
+    out.y = lerp(from.y, to.y, e) + hop * arch;
+    out.z = lerp(from.z, to.z, over);
+    out.tilt = lerp(out.tilt, Math.min(out.tilt, 55 * RAD), arch);
     return out;
   }
 

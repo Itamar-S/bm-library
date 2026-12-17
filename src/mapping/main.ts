@@ -45,7 +45,6 @@ const columns = new Map<string, Col>();
 let latest = new Map<string, Submission>();
 let catalog: { code: string; vol: number | null }[] = [];
 let shelfConfig: ShelfConfig = FALLBACK_SHELF_CONFIG;
-let configLoaded = false;
 let active: string | null = null;
 let editing = false;
 let dirty = false;
@@ -118,25 +117,17 @@ function prefillFromPrevious(id: string) {
   return { code: last.end_code, vol: "" };
 }
 
-function shelfSourceText(col: Col) {
-  const n = col.shelves;
-  if (!configLoaded) return `${n} מדפים · ברירת מחדל (shelf_config.json לא נטען)`;
-  const id = col.id.toLowerCase(),
-    base = id.replace(/_\d+$/, "");
-  const cols = shelfConfig.columns || {};
-  if (cols[id] != null || cols[base] != null) return `${n} מדפים · מוגדר לעמודה ב-shelf_config.json`;
-  if ((shelfConfig.letters || {})[col.letter.toLowerCase()] != null)
-    return `${n} מדפים · לפי האות ${col.letter.toUpperCase()}`;
-  return `${n} מדפים · ברירת המחדל`;
-}
-
 // ------------------------------------------------------------------ map
 
 const zoom = $("zoomMap");
 zoom.addEventListener("click", () => {
   const enlarged = mapEl.classList.toggle("enlarged");
   zoom.setAttribute("aria-pressed", String(enlarged));
-  mapEl.scrollTo({ left: (mapEl.clientWidth - mapEl.scrollWidth) / 2, top: 0 });
+  // To the middle, counted down from 0 sideways (right to left)
+  mapEl.scrollTo({
+    left: (mapEl.clientWidth - mapEl.scrollWidth) / 2,
+    top: (mapEl.scrollHeight - mapEl.clientHeight) / 2,
+  });
 });
 
 function refreshMap() {
@@ -149,7 +140,7 @@ function refreshMap() {
     col.el.classList.toggle("col-complete", complete);
     if (complete) done++;
   }
-  $("stats").textContent = `${done}/${total} עמודות ממופות`;
+  $("stats").textContent = `מופו ${done} מתוך ${total}`;
   $("meter").style.width = `${total ? (done / total) * 100 : 0}%`;
 }
 
@@ -172,7 +163,7 @@ function openDrawer(id: string) {
   const col = columns.get(id)!;
   col.el.classList.add("col-selected");
   $("drawerTitle").textContent = `עמודה ${id.toUpperCase()}`;
-  $("shelfSource").textContent = shelfSourceText(col);
+  $("shelfTotal").textContent = `${col.shelves} מדפים`;
   renderDrawer();
   drawer.hidden = false;
 }
@@ -209,21 +200,21 @@ function renderDrawer() {
   shelves.forEach((sub, i) => {
     const num = i + 1;
     const el = document.createElement("div");
-    el.className = `shelf${complete ? " is-saved" : ""}`;
+    el.className = `shelf${locked ? " is-saved" : ""}`;
     el.dataset.num = String(num);
     el.dataset.mode = sub ? sub.status : "indexed";
     el.style.setProperty("--i", String(i));
     el.innerHTML = `
-      <div class="shelf-top"><span>${num === 1 ? "מדף 1 (עליון)" : `מדף ${num}`}</span><span class="tag">${locked ? "נשמר ✓" : "חובה"}</span></div>
+      <div class="shelf-top"><span>${num === 1 ? "מדף 1 (עליון)" : `מדף ${num}`}</span>${locked ? `<span class="tag">נשמר ✓</span>` : ""}</div>
       <div class="inputs">
-        <input class="code-in start" inputmode="decimal" placeholder="התחלה 503.42" dir="ltr" aria-label="מספר קטלוגי בתחילת המדף" />
+        <input class="code-in start" inputmode="decimal" placeholder="התחלה" dir="ltr" aria-label="מספר קטלוגי בתחילת המדף" />
         <input class="vol-in start-vol" type="number" inputmode="numeric" min="1" placeholder="כרך" aria-label="כרך" />
         <span class="dash">-</span>
-        <input class="code-in end" inputmode="decimal" placeholder="סוף 503.89" dir="ltr" aria-label="מספר קטלוגי בסוף המדף" />
+        <input class="code-in end" inputmode="decimal" placeholder="סוף" dir="ltr" aria-label="מספר קטלוגי בסוף המדף" />
         <input class="vol-in end-vol" type="number" inputmode="numeric" min="1" placeholder="כרך" aria-label="כרך" />
       </div>
       <div class="feedback"></div>
-      <div class="segmented" role="radiogroup">
+      <div class="segmented" role="group" aria-label="מה יש במדף">
         <button type="button" data-m="indexed">טווח</button>
         <button type="button" data-m="empty">ריק</button>
         <button type="button" data-m="unindexed">לא מקוטלג</button>
@@ -307,7 +298,7 @@ function renderDrawer() {
   btn.type = "button";
   if (locked) {
     btn.className = "btn";
-    btn.textContent = "עריכה ותיקון העמודה";
+    btn.textContent = "עריכת העמודה";
     btn.onclick = () => {
       editing = true;
       renderDrawer();
@@ -462,16 +453,17 @@ function toast(text: string) {
 $("closeBtn").addEventListener("click", closeDrawer);
 document.addEventListener("keydown", (e) => e.key === "Escape" && !drawer.hidden && closeDrawer());
 
+function warn(text: string) {
+  const w = $("warning");
+  w.textContent = text;
+  w.hidden = false;
+}
+
 async function init() {
   if (!(await hasAccess())) await askForCode();
   const cfg = await loadShelfConfig().catch(() => null);
-  configLoaded = !!cfg;
   if (cfg) shelfConfig = cfg;
-  else {
-    const w = $("configWarning");
-    w.textContent = "קובץ הגדרות המדפים לא נטען. מוצגת התצורה השמורה ביישום.";
-    w.hidden = false;
-  }
+  else warn("מספר המדפים בכל עמודה לא נטען. מוצג המספר השמור.");
   mapEl.inert = true;
   mapEl.innerHTML = floorPlan((id) => shelfCount(id, shelfConfig));
   for (const el of mapEl.querySelectorAll("svg [id]")) {
@@ -507,5 +499,6 @@ async function init() {
 
 init().catch((e: unknown) => {
   console.error(e);
-  $("stats").textContent = "שגיאה בטעינה";
+  $("stats").textContent = "";
+  warn("לא ניתן לטעון את המיפוי כרגע. בדקו את החיבור ורעננו את הדף.");
 });

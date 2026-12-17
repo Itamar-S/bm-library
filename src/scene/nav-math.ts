@@ -50,6 +50,48 @@ export const ease = (t: number) => smoothstep(0, 1, t);
 /** `to` turned by whole circles, so that going there from `from` is the short way round. */
 export const nearTurn = (from: number, to: number) => to + Math.round((from - to) / (2 * Math.PI)) * 2 * Math.PI;
 
+/**
+ * Where the camera is: `dist` back from a point, at `turn` about the vertical (0 looks north) and `tilt` from
+ * looking straight down. On the maps the point lies at shelf height. On a walk it is the eye, and `dist` is 0.
+ */
+export interface Pose {
+  x: number;
+  y: number;
+  z: number;
+  turn: number;
+  tilt: number;
+  dist: number;
+  lens: number;
+}
+
+/** On the way down to the floor the view keeps to a point this far ahead of where it will stand. */
+const AHEAD = 1.5;
+
+/**
+ * From a map (`t` 0) down to where one stands (`t` 1). The middle of the view goes over the floor from what the map
+ * showed to what is ahead of the reader, so the building never leaves the picture, and the last part is straight down:
+ * never through the shelves beside a narrow aisle.
+ */
+export function dive(map: Pose, foot: Pose, t: number): Pose {
+  const over = ease(clamp(t / 0.75, 0, 1));
+  const fall = ease(clamp((t - 0.1) / 0.9, 0, 1));
+  const [out, down] = [AHEAD * Math.sin(foot.tilt), AHEAD * Math.cos(foot.tilt)];
+  const turn = lerp(map.turn, foot.turn, over);
+  const back = lerp(map.dist * Math.sin(map.tilt), out, over);
+  // By an even share of what is left, or the last metres would pass in a blink
+  const high = map.dist * Math.cos(map.tilt) + 2;
+  const above = high * ((down + 2) / high) ** fall - 2;
+  return {
+    x: lerp(map.x, foot.x - Math.sin(foot.turn) * out, over) + Math.sin(turn) * back,
+    y: lerp(map.y, foot.y - down, over) + above,
+    z: lerp(map.z, foot.z - Math.cos(foot.turn) * out, over) + Math.cos(turn) * back,
+    turn,
+    tilt: Math.atan2(back, above),
+    dist: 0,
+    lens: map.lens * (foot.lens / map.lens) ** ease(t),
+  };
+}
+
 // ---------------------------------------------------------------- wheels and trackpads
 
 /** What a wheel event says. `legacy` is wheelDeltaY: multiples of 120 for a notched wheel. */

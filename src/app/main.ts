@@ -164,10 +164,11 @@ const catalog = new CatalogClient(
       searchSeq++;
       bookSeq++;
     }
-    if (state.ready) statusEl.textContent += " · מוצג מהזיכרון המקומי";
+    if (state.ready) statusEl.textContent = "מוצג הקטלוג השמור";
     else {
-      statusEl.textContent = "לא ניתן לטעון את הקטלוג כרגע";
-      results.innerHTML = `<p class="empty">בדקו את החיבור ונסו לרענן את הדף.</p>`;
+      statusEl.textContent = "הקטלוג לא נטען";
+      results.innerHTML = `<p class="empty">לא ניתן לטעון את הקטלוג כרגע.<br><span class="muted">בדקו את החיבור ונסו שוב.</span><br>
+        <button type="button" class="wide-search" data-reload>ניסיון נוסף</button></p>`;
       document.body.classList.add("is-ready");
     }
   },
@@ -394,6 +395,7 @@ results.addEventListener("click", (ev) => {
     return void runSearch();
   }
   if (t.closest("[data-everywhere]")) searchEverywhere();
+  if (t.closest("[data-reload]")) location.reload();
 });
 
 scopeEl.addEventListener("click", (ev) => {
@@ -806,7 +808,7 @@ function showGuide() {
   if (stored(GUIDE_SEEN) || state.detail) return;
   guide.hidden = false;
   // A dialog takes the keyboard, unless a search is already being typed
-  if (document.activeElement === document.body) $("guideOk").focus({ preventScroll: true });
+  if (document.activeElement === document.body) $("guideOk").focus({ preventScroll: true, focusVisible: false });
 }
 
 function closeGuide() {
