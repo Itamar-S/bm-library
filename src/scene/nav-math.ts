@@ -273,7 +273,11 @@ export function standNear(ground: Ground, x: number, z: number): Point {
 
 /** How far one sees from a point along (dx, dz), up to `max`, before something tall or a wall is in the way. */
 export function sight(ground: Ground, { x, z }: Point, dx: number, dz: number, max: number) {
-  const tall = ground.solids.filter((s) => s.tall);
+  // Only nearby solids can touch this short line of sight, whichever way a case faces.
+  const tall = ground.solids.filter((s) => {
+    const reach = max + (s.arc?.r ?? s.hw) + s.hd;
+    return s.tall && Math.abs(s.x - x) <= reach && Math.abs(s.z - z) <= reach;
+  });
   for (let t = 0; t < max; t += 0.1) {
     const [px, pz] = [x + dx * t, z + dz * t];
     if (wallGap(ground.outline, px, pz).d < 0 || tall.some((s) => gap(s, px, pz).d < 0)) return t;
@@ -301,9 +305,10 @@ export function standBefore(
       const dz = front.z * Math.cos(a) - front.x * Math.sin(a);
       for (let d = sight(ground, face, dx, dz, wanted); d > 0.3; d -= 0.05) {
         const p = { x: face.x + dx * d, z: face.z + dz * d };
-        if (!canStand(ground, p.x, p.z)) continue;
         const score = d / wanted - 0.1 * (deg / 50) ** 2;
-        if (score > top) [best, top] = [p, score];
+        if (score <= top) break; // closer points on this line score even less
+        if (!canStand(ground, p.x, p.z)) continue;
+        [best, top] = [p, score];
         break;
       }
     }

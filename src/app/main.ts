@@ -46,7 +46,8 @@ import { act, initLoans, showLoanSection } from "./loans";
 import { initSignIn } from "./sign-in";
 import "../lib/test-banner";
 
-const PAGE = 40;
+// On phones fill the sheet and its scroll buffer without building dozens of unseen cards per keystroke.
+const phone = matchMedia("(max-width: 760px)");
 const PLACEHOLDERS: Record<SearchMode, string> = {
   all: "שם ספר, מחבר או מספר קטלוגי…",
   title: "שם הספר, למשל: האמונות והדעות",
@@ -239,7 +240,7 @@ const ask = (q: string, offset: number) => {
     scope: scope()?.range ?? null,
     among: first ? partsOfScope().map((s) => s.range!) : [],
     offset,
-    limit: PAGE,
+    limit: phone.matches ? 12 : 40,
   });
 };
 
@@ -257,17 +258,18 @@ async function runSearch(resetScroll = true) {
   state.total = state.shown = 0;
   const within = scope();
   if (!q && !state.listed) {
+    if (resetScroll) listView.scrollTop = 0;
+    results.innerHTML = sectionsHtml(state.sections, state.open);
     showScope(within, false);
     showFlow();
     listHead.textContent = state.open.length ? "" : "עיון לפי מדורים";
-    results.innerHTML = sectionsHtml(state.sections, state.open);
     results.dataset.kind = "browse";
-    if (resetScroll) listView.scrollTop = 0;
     return;
   }
   const parts = partsOfScope();
   const { total, items, all, counts, number, byNumber, also, hints } = await ask(q, 0);
   if (seq !== searchSeq) return;
+  if (resetScroll) listView.scrollTop = 0;
   state.total = total;
   state.shown = items.length;
   results.dataset.kind = "results";
@@ -289,15 +291,19 @@ async function runSearch(resetScroll = true) {
     listHead.textContent = total
       ? `${total === 1 ? "נמצא" : "נמצאו"} ${booksText(total)}${outside ? `, ועוד ${outside.toLocaleString()} מחוץ למדור` : ""}`
       : "";
-    results.innerHTML = alsoHtml(also, hints);
-    results.innerHTML += total
+    const matches = total
       ? (byNumber ? "" : facetsHtml(parts, counts)) + cards
       : outside
         ? `<p class="empty">לא נמצאו ספרים עבור “${escapeHtml(q)}” בתוך ${escapeHtml(within!.label)}.<br>
             <button type="button" class="wide-search" data-everywhere>הצגת ${booksText(outside)} בשאר הספרייה</button></p>`
         : emptyHtml(q);
+    results.innerHTML = alsoHtml(also, hints) + matches;
   }
-  if (resetScroll) listView.scrollTop = 0;
+  // A short first page may leave the sentinel in view across two searches.
+  if (state.shown < total) {
+    more.unobserve(sentinel);
+    more.observe(sentinel);
+  }
 }
 
 const emptyHtml = (q: string) =>
@@ -320,10 +326,10 @@ async function loadMore() {
   state.shown += items.length;
 }
 
-new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void loadMore(), {
+const more = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void loadMore(), {
   root: listView,
-  rootMargin: "600px",
-}).observe(sentinel);
+  rootMargin: phone.matches ? "300px" : "600px",
+});
 
 function setMode(mode: SearchMode) {
   state.mode = mode;
@@ -420,6 +426,9 @@ async function openBook(id: string, push = true) {
   }
   if (refreshing && JSON.stringify(book) === JSON.stringify(state.detail)) return;
   const scroll = refreshing ? detailView.querySelector(".detail-scroll")!.scrollTop : 0;
+  // inApp: the entry before this one is ours, so closing the book may go back to it
+  if (push) history.pushState({ book: id, inApp: true }, "", urlFor(id));
+  else history.replaceState({ ...history.state, book: id }, "", urlFor(id));
   state.detail = book;
   // The keyboard's place is on the card or link that opened the book: both are about to go
   const keyboard = !!document.querySelector("#listView :focus-visible, #detailView :focus-visible");
@@ -427,10 +436,7 @@ async function openBook(id: string, push = true) {
   detailView.hidden = false;
   listView.hidden = true;
   if (keyboard) detailView.querySelector<HTMLElement>("[data-action=back]")!.focus();
-  detailView.querySelector<HTMLElement>(".detail-scroll")!.scrollTop = scroll;
-  // inApp: the entry before this one is ours, so closing the book may go back to it
-  if (push) history.pushState({ book: id, inApp: true }, "", urlFor(id));
-  else history.replaceState({ ...history.state, book: id }, "", urlFor(id));
+  if (scroll) detailView.querySelector<HTMLElement>(".detail-scroll")!.scrollTop = scroll;
   document.title = `${book.title} · קטלוג הספרייה`;
   void showLoanSection(book);
   if (!refreshing) sheet.half();

@@ -109,17 +109,25 @@ const waiting = (rows: number) => `<ul class="waiting-list" role="status" aria-l
 /** The page in the window. An answer that arrives after it was left must not replace what is there now. */
 let turn = 0;
 
-function openWindow() {
-  if (dialog.open) return;
-  dialog.replaceChildren(); // it opens whole, not from what it showed last time
-  dialog.showModal();
+function openWindow(draw: () => void) {
+  if (!dialog.open) {
+    resizing?.cancel();
+    dialog.replaceChildren();
+  }
+  // Show the first page in one layout, without focusing an empty dialog first.
+  draw();
+  if (!dialog.open) {
+    const field = matchMedia("(pointer: fine)").matches && dialog.querySelector('input[type="search"]');
+    (field || dialog.querySelector("h2")!).setAttribute("autofocus", "");
+    dialog.showModal();
+  }
 }
 
 /** Redrawing a page does not animate; a new one takes the place of the last, which fades out under it. */
 function page(title: string, body: string, { list = false, foot = CLOSE, redraw = false, back = false } = {}): number {
   const old = dialog.querySelector<HTMLElement>(".sign-in-page:not(.is-old)");
   const scroll = old?.querySelector(".names")?.scrollTop ?? 0;
-  const [before, tall] = old ? [dialog.offsetHeight, old.offsetHeight] : [0, 0];
+  const [before, tall] = old ? [dialog.getBoundingClientRect().height, old.offsetHeight] : [0, 0];
   const motion = !old || redraw ? "" : back ? " is-new is-back" : " is-new";
   dialog.classList.toggle("is-list", list);
   dialog.innerHTML = `<div class="sign-in-page${motion}"><h2 id="signInTitle" tabindex="-1">${title}</h2>${body}<div class="sign-in-foot">${foot}</div></div>`;
@@ -127,7 +135,7 @@ function page(title: string, body: string, { list = false, foot = CLOSE, redraw 
   // What had the keyboard is gone: go on from the title
   else if (dialog.open) dialog.querySelector("h2")!.focus({ preventScroll: true });
   if (old && !calm()) {
-    glide(before);
+    glide(before, old);
     if (!redraw) leave(old, tall, scroll, back);
   }
   return ++turn;
@@ -135,12 +143,17 @@ function page(title: string, body: string, { list = false, foot = CLOSE, redraw 
 
 let resizing: Animation | undefined;
 /** The window is as tall as what is in it, and glides from one height to the next. */
-function glide(before: number) {
+function glide(before: number, old: HTMLElement) {
   resizing?.cancel();
   const after = dialog.offsetHeight;
-  if (before === after) return;
-  const at = (height: number) => ({ height: `${height}px`, overflow: "clip" });
-  resizing = dialog.animate([at(before), at(after)], { duration: 420, easing: EASE });
+  if (!after || Math.abs(before - after) < 1) return;
+  // Resize on the compositor. Counter-scale the pages so text stays at its natural size throughout.
+  const timing = { duration: 420, easing: EASE };
+  const start = before / after;
+  resizing = dialog.animate([{ scale: `1 ${start}` }, { scale: "1 1" }], timing);
+  const inverse = Array.from({ length: 9 }, (_, i) => ({ scale: `1 ${1 / (start + ((1 - start) * i) / 8)}` }));
+  dialog.firstElementChild!.animate(inverse, timing);
+  old.animate(inverse, timing);
 }
 
 /** The last page goes out the other way while the new one comes in. */
@@ -150,7 +163,7 @@ function leave(old: HTMLElement, height: number, scroll: number, back: boolean) 
   old.style.height = `${height}px`;
   old.querySelector("h2")!.removeAttribute("id");
   dialog.append(old);
-  old.querySelector(".names")?.scrollTo(0, scroll);
+  if (scroll) old.querySelector(".names")?.scrollTo(0, scroll);
   const to = { opacity: 0, transform: `translateX(${back ? -24 : 24}px)` };
   old.animate(to, { duration: 180, easing: "ease-out", fill: "forwards" }).finished.then(
     () => old.remove(),
@@ -160,7 +173,7 @@ function leave(old: HTMLElement, height: number, scroll: number, back: boolean) 
 
 /** On a touch screen the keyboard would cover the list that is there to choose from. */
 const focusField = (input: HTMLInputElement) => {
-  if (matchMedia("(pointer: fine)").matches) input.focus();
+  if (dialog.open && matchMedia("(pointer: fine)").matches) input.focus();
 };
 
 function askCode(role: Role) {
@@ -438,9 +451,7 @@ function showVisitor(back = false) {
 
 function open() {
   recall(); // another tab may have changed it
-  openWindow();
-  if (visitor) showVisitor();
-  else void chooseName();
+  openWindow(visitor ? showVisitor : chooseName);
 }
 
 export const currentVisitor = () => {
@@ -454,22 +465,19 @@ export function forgetVisitor() {
 
 export function openMyLoans() {
   if (!currentVisitor()) return;
-  openWindow();
-  void showLoans();
+  openWindow(showLoans);
 }
 
 export function openMyMessages() {
   if (!currentVisitor()) return;
-  openWindow();
-  void showMessages();
+  openWindow(showMessages);
 }
 
 /** Opens the window for choosing a name. Null when it was closed without one. */
 export function askWho(): Promise<Visitor | null> {
   const before = visitor;
   keep(null);
-  openWindow();
-  void chooseName();
+  openWindow(chooseName);
   return new Promise((resolve) =>
     dialog.addEventListener(
       "close",

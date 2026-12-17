@@ -345,9 +345,14 @@ initLoans({ call, toast, refresh });
 initMove({ call, toast, refresh }, reloadBooks);
 initMessages({ call, toast, refresh }, loadLoans);
 // Others borrow and return meanwhile: the list and the log are asked for again when they are opened
-initParts((part) => {
+initParts((part, finished) => {
   if (desk.hidden) return;
-  if (part === "books") void loadOnce();
+  // Parsing the full catalog can stall the transition. A search can still start the load immediately.
+  if (part === "books") {
+    void finished.then(() => {
+      if (!desk.hidden && currentPart() === part) void loadOnce();
+    });
+  }
   if (part === "loans" || part === "messages") void loadLoans();
   if (part === "messages") void loadMessages();
   if (part === "log") void refresh();

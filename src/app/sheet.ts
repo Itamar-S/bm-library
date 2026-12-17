@@ -14,7 +14,10 @@ export function initSheet(panel: HTMLElement, grabber: HTMLElement, onInsets: (r
   const phone = matchMedia("(max-width: 760px)");
   let snap: Snap = "half";
 
-  const visible = (s: Snap) => sheetHeight(s, panel.offsetHeight, innerHeight);
+  // A snap often follows a new list or detail page. Use the last measured size without laying it out again.
+  let height = panel.offsetHeight;
+  let viewportHeight = innerHeight;
+  const visible = (s: Snap) => sheetHeight(s, height, viewportHeight);
 
   function reportInsets() {
     // Under a full sheet the 3D view stays as it was: moving it unseen only slows the slide down
@@ -28,7 +31,7 @@ export function initSheet(panel: HTMLElement, grabber: HTMLElement, onInsets: (r
     snap = s;
     panel.dataset.sheet = s;
     panel.style.transition = animate ? "" : "none";
-    panel.style.setProperty("--sheet-y", phone.matches ? `${panel.offsetHeight - visible(s)}px` : "0px");
+    panel.style.setProperty("--sheet-y", phone.matches ? `${height - visible(s)}px` : "0px");
     reportInsets();
   }
 
@@ -38,14 +41,14 @@ export function initSheet(panel: HTMLElement, grabber: HTMLElement, onInsets: (r
   for (const el of dragZone) {
     el.addEventListener("pointerdown", (e) => {
       if (drag || !phone.matches || (e.target as HTMLElement).closest("a,button,input")) return;
-      const current = panel.offsetHeight - visible(snap);
+      const current = height - visible(snap);
       drag = { id: e.pointerId, y: e.clientY, start: current, t: performance.now() };
       el.setPointerCapture(e.pointerId);
       panel.style.transition = "none";
     });
     el.addEventListener("pointermove", (e) => {
       if (drag?.id !== e.pointerId) return;
-      const y = Math.min(panel.offsetHeight - visible("peek"), Math.max(0, drag.start + e.clientY - drag.y));
+      const y = Math.min(height - visible("peek"), Math.max(0, drag.start + e.clientY - drag.y));
       panel.style.setProperty("--sheet-y", `${y}px`);
     });
     el.addEventListener("lostpointercapture", (e) => {
@@ -61,7 +64,7 @@ export function initSheet(panel: HTMLElement, grabber: HTMLElement, onInsets: (r
       if (Math.abs(v) > 0.6) next = order[Math.min(2, Math.max(0, order.indexOf(snap) + (v > 0 ? 1 : -1)))]!;
       else {
         next = order.reduce((best, s) =>
-          Math.abs(panel.offsetHeight - visible(s) - y) < Math.abs(panel.offsetHeight - visible(best) - y) ? s : best,
+          Math.abs(height - visible(s) - y) < Math.abs(height - visible(best) - y) ? s : best,
         );
       }
       if (Math.abs(dy) < 4) next = snap === "peek" ? "half" : snap; // a tap opens a peeking sheet
@@ -85,7 +88,11 @@ export function initSheet(panel: HTMLElement, grabber: HTMLElement, onInsets: (r
   });
 
   phone.addEventListener("change", () => setSnap(snap, false));
-  new ResizeObserver(() => setSnap(snap, false)).observe(panel);
+  new ResizeObserver(() => {
+    height = panel.offsetHeight;
+    viewportHeight = innerHeight;
+    setSnap(snap, false);
+  }).observe(panel, { box: "border-box" });
   setSnap("half", false);
 
   return {

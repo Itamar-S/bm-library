@@ -139,6 +139,7 @@ export class LibraryScene {
   /** The floor one can walk on, for the camera and for the way to a shelf alike. */
   private ground: Ground = { outline, solids: [] };
   private walk: { blocked: Uint8Array; cols: number; rows: number } | null = null;
+  private unreachable: Uint8Array | null = null;
   private routeMat = new MeshBasicMaterial({ color: "#ffb84a", toneMapped: false, transparent: true, opacity: 0.6 });
   /** The way on the plan: as wide on the screen from any height, dashes on a dark edge. */
   private wayEdge = new LineMaterial({
@@ -260,6 +261,8 @@ export class LibraryScene {
     this.highlight.add(this.found);
     this.addRoute(col);
     this.renderer.compile(this.highlight, this.camera, this.scene);
+    // Three defers shader log queries and uniform lookup until the first draw. Keep those GPU waits here.
+    for (const program of this.renderer.info.programs ?? []) program.getUniforms();
     this.clearFocus();
   }
 
@@ -372,7 +375,8 @@ export class LibraryScene {
     const door = this.entrance.at;
     const start = near(cell(door.clone().addScaledVector(this.entrance.dir, 0.45)));
     // A pocket between a case and the desks has no way in: end at the nearest spot that has one
-    const shut = start ? shutOff(blocked, cols, start) : blocked;
+    // The entrance and furniture stay put between searches.
+    const shut = start ? (this.unreachable ??= shutOff(blocked, cols, start)) : blocked;
     const goal = near(cell(col.center.clone().addScaledVector(col.front, col.depth / 2 + 0.5)), shut);
     const path = start && goal && findPath(blocked, cols, rows, start, goal);
     const pts = [
@@ -621,7 +625,7 @@ export class LibraryScene {
   }
 
   private onScreen(v: Vector3) {
-    const { clientWidth: w, clientHeight: h } = this.container;
+    const { width: w, height: h } = this.labels.getSize();
     const p = v.clone().project(this.camera);
     return { x: ((p.x + 1) * w) / 2, y: ((1 - p.y) * h) / 2 };
   }
@@ -691,6 +695,7 @@ export class LibraryScene {
 
   /** Room the panel or bottom sheet takes over the canvas, so the view centres in what is visible. */
   setInsets(right: number, bottom: number) {
+    if (right === this.insets.right && bottom === this.insets.bottom) return;
     this.insets = { right, bottom };
     this.nav.setInsets(right, bottom);
     this.needsRender = true;
@@ -882,8 +887,10 @@ export class LibraryScene {
     const animating = settling;
     if (moved || animating || this.needsRender) {
       this.draw();
-      this.lowerLabel();
-      this.labels.render(this.scene, this.camera);
+      if (this.label && (moved || this.needsRender)) {
+        this.lowerLabel();
+        this.labels.render(this.scene, this.camera);
+      }
       this.needsRender = false;
     }
     if (this.label && this.mode === "plan") {
@@ -944,11 +951,12 @@ export class LibraryScene {
     this.found.visible = plan;
     if (this.dots) this.dots.visible = !plan;
     // Dashes 11 pixels long whatever the height
-    const metresPerPixel = (2 * y * halfTan(BASE_FOV)) / camera.zoom / this.container.clientHeight;
+    const metresPerPixel = (2 * y * halfTan(BASE_FOV)) / camera.zoom / this.labels.getSize().height;
     this.wayDash.dashSize = 8 * metresPerPixel;
     this.wayDash.gapSize = 6 * metresPerPixel;
     // From above little hides anything, and a second pass over the geometry would cost more than it saves
-    if (camera.position.y < PREPASS_BELOW) {
+    // At reduced phone resolution the second pass costs more CPU time than the pixels it saves.
+    if (camera.position.y < PREPASS_BELOW && (!this.coarse || this.scale === 1)) {
       const background = scene.background;
       scene.background = null;
       camera.layers.set(SOLID_LAYER);

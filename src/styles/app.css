@@ -602,9 +602,21 @@ button.link {
     border-color 0.2s;
 }
 
-.ghost-link:hover {
-  color: var(--text);
-  border-color: var(--line-strong);
+@media (hover: hover) {
+  .ghost-link:hover {
+    color: var(--text);
+    border-color: var(--line-strong);
+  }
+}
+
+@media (hover: none) {
+  .ghost-link {
+    transition: scale 0.15s var(--ease);
+  }
+
+  .ghost-link:active {
+    scale: 0.97;
+  }
 }
 
 .search {
@@ -1439,6 +1451,16 @@ button.link {
     padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
 
+  /* Keep the stagger on the visible rows without starting an animation for every offscreen item. */
+  .results :is(.sec, .card):nth-child(n + 11) {
+    animation: none;
+  }
+
+  .results :nth-child(n + 13 of .card) {
+    content-visibility: auto;
+    contain-intrinsic-height: auto 96px;
+  }
+
   /* The transformed part below the screen must stay outside the scrollport. */
   .view {
     bottom: min(100%, var(--sheet-y, 0px));
@@ -1775,6 +1797,7 @@ button.link {
 }
 
 .sign-in-page {
+  transform-origin: top;
   display: flex;
   flex-direction: column;
   gap: 14px;

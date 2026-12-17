@@ -26,29 +26,34 @@ const tile = (part: string) => document.querySelector<HTMLElement>(`#home [href=
 const card = (part: string) => parts.find((p) => p.dataset.part === part);
 
 /** The button on the home screen grows into its part, and the part folds back into its button. */
-function flowTo(now: string) {
+async function flowTo(now: string) {
   const was = open;
   const [from, to] = [was ? card(was) : tile(now), now ? card(now) : tile(was)];
   open = now;
   // What had the focus is hidden now: it moves on to the title, or back to the button that opened the part
-  const show = () => {
-    showPart(now);
-    (now ? (target ?? $("pageTitle")) : tile(was))?.focus({ preventScroll: true });
-    target = null;
+  const field = now ? (target ?? $("pageTitle")) : tile(was);
+  target = null;
+  const focus = () => {
+    if (open === now) field?.focus({ preventScroll: true });
   };
-  if (!document.startViewTransition || !from || !to || calm()) return show();
+  if (!document.startViewTransition || !from || !to || calm()) {
+    showPart(now);
+    return focus();
+  }
   from.style.viewTransitionName = "part";
   const flow = document.startViewTransition(() => {
+    showPart(now);
     from.style.viewTransitionName = "";
-    show();
     to.style.viewTransitionName = "part";
   });
-  const done = () => (to.style.viewTransitionName = "");
-  flow.finished.then(done, done);
-  flow.ready.catch(() => {}); // another press came first: it goes straight there
+  // Focus once the browser has laid out the new part for its snapshot.
+  flow.ready.then(focus, focus);
+  await flow.finished;
+  to.style.viewTransitionName = "";
 }
 
 function showPart(now: string) {
+  if (scrollY) scrollTo(0, 0);
   for (const p of parts) p.hidden = p.dataset.part !== now;
   $("home").hidden = !!now;
   const name = now && document.querySelector(`#home [href="#${now}"] b`)!.textContent!;
@@ -57,14 +62,13 @@ function showPart(now: string) {
   const back = $<HTMLAnchorElement>("back");
   back.href = now ? "#" : "./";
   back.setAttribute("aria-label", now ? "חזרה למסך הספרן" : "חזרה לקטלוג");
-  scrollTo(0, 0);
 }
 
 /** `opened` runs when the librarian moves to a part, or back home. */
-export function initParts(opened: (part: string) => void) {
+export function initParts(opened: (part: string, finished: Promise<void>) => void) {
   addEventListener("hashchange", () => {
-    flowTo(currentPart());
-    opened(currentPart());
+    const part = currentPart();
+    opened(part, flowTo(part));
   });
   open = currentPart();
   showPart(open);
