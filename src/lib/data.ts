@@ -6,6 +6,7 @@
 import type { RawBook } from "./types";
 import type { ShelfConfig, Submission } from "./shelves";
 import type { SectionTree } from "./sections";
+import type { Referral } from "./referrals";
 import { cacheGet, cacheSet } from "./cache";
 import { BOOKS_URL } from "../config";
 import { countRows, fetchAll, fetchJson, rpc } from "./rest";
@@ -127,6 +128,16 @@ export async function syncSections(onTree: (now: SectionVersion) => void): Promi
   const fresh = { version: now.version, tree: now.tree };
   onTree(fresh);
   void cacheSet("sections", fresh);
+}
+
+/** The referrals, from the cache right away, then again if they changed. */
+export async function syncReferrals(onRows: (rows: Referral[]) => void): Promise<void> {
+  const cached = await cacheGet<{ stamp: string; rows: Referral[] }>("referrals");
+  if (cached) onRows(cached.rows);
+  const now = await rpc<{ stamp: string; rows: Referral[] } | null>("referrals", { p_known: cached?.stamp ?? null });
+  if (!now?.rows) return;
+  onRows(now.rows);
+  void cacheSet("referrals", now);
 }
 
 export async function loadShelfConfig(): Promise<ShelfConfig> {

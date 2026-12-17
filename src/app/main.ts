@@ -13,14 +13,19 @@ import {
   type Submission,
 } from "../lib/shelves";
 import type { BookDetail, SearchMode, Section } from "../lib/types";
+import { token } from "../lib/access";
+import { rpc } from "../lib/rest";
 import { compressNumbers, escapeHtml, padCode } from "../lib/text";
 import type { LibraryScene } from "../scene/library";
 import { nextView, startView, type NavMode } from "../scene/nav-math";
 import { CatalogClient } from "./catalog-client";
 import {
+  alsoHtml,
   cardHtml,
   colName,
   detailHtml,
+  englishButton,
+  englishHtml,
   facetsHtml,
   findRange,
   locHtml,
@@ -37,11 +42,12 @@ import {
 } from "./render";
 import { initMine } from "./mine";
 import { initSheet } from "./sheet";
-import { initLoans, showLoanSection } from "./loans";
+import { act, initLoans, showLoanSection } from "./loans";
 import { initSignIn } from "./sign-in";
 import "../lib/test-banner";
 
-const PAGE = 40;
+// On phones fill the sheet and its scroll buffer without building dozens of unseen cards per keystroke.
+const phone = matchMedia("(max-width: 760px)");
 const PLACEHOLDERS: Record<SearchMode, string> = {
   all: "שם ספר, מחבר או מספר קטלוגי…",
   title: "שם הספר, למשל: האמונות והדעות",
@@ -170,6 +176,16 @@ const catalog = new CatalogClient(
 // ------------------------------------------------------------------ search + browse
 
 let searchSeq = 0;
+let depth = 0;
+
+/** Going deeper enters from the left, the way the arrows point, and going back from the right. */
+function showFlow() {
+  const now = state.open.length + (state.listed ? 1 : 0);
+  if (now === depth) delete results.dataset.flow;
+  else results.dataset.flow = now > depth ? "deeper" : "back";
+  depth = now;
+  listView.classList.remove("is-back");
+}
 
 /** Where typed words are searched: the listed sub-section or shelf, or else the open section. */
 function scope(): Place | null {
@@ -224,7 +240,7 @@ const ask = (q: string, offset: number) => {
     scope: scope()?.range ?? null,
     among: first ? partsOfScope().map((s) => s.range!) : [],
     offset,
-    limit: PAGE,
+    limit: phone.matches ? 12 : 40,
   });
 };
 
@@ -242,19 +258,22 @@ async function runSearch(resetScroll = true) {
   state.total = state.shown = 0;
   const within = scope();
   if (!q && !state.listed) {
-    showScope(within, false);
-    listHead.textContent = state.open.length ? "" : "עיון לפי מדורים";
-    results.innerHTML = sectionsHtml(state.sections, state.open);
-    results.dataset.kind = "browse";
     if (resetScroll) listView.scrollTop = 0;
+    results.innerHTML = sectionsHtml(state.sections, state.open);
+    showScope(within, false);
+    showFlow();
+    listHead.textContent = state.open.length ? "" : "עיון לפי מדורים";
+    results.dataset.kind = "browse";
     return;
   }
   const parts = partsOfScope();
-  const { total, items, all, counts, number, byNumber } = await ask(q, 0);
+  const { total, items, all, counts, number, byNumber, also, hints } = await ask(q, 0);
   if (seq !== searchSeq) return;
+  if (resetScroll) listView.scrollTop = 0;
   state.total = total;
   state.shown = items.length;
   results.dataset.kind = "results";
+  showFlow();
   showScope(within, !!q && !byNumber);
   const cards = items.map(cardHtml).join("");
   if (!q) {
@@ -272,14 +291,21 @@ async function runSearch(resetScroll = true) {
     listHead.textContent = total
       ? `${total === 1 ? "נמצא" : "נמצאו"} ${booksText(total)}${outside ? `, ועוד ${outside.toLocaleString()} מחוץ למדור` : ""}`
       : "";
-    results.innerHTML = total
+    const matches = total
       ? (byNumber ? "" : facetsHtml(parts, counts)) + cards
       : outside
         ? `<p class="empty">לא נמצאו ספרים עבור “${escapeHtml(q)}” בתוך ${escapeHtml(within!.label)}.<br>
             <button type="button" class="wide-search" data-everywhere>הצגת ${booksText(outside)} בשאר הספרייה</button></p>`
         : emptyHtml(q);
+    results.innerHTML = alsoHtml(also, hints) + matches;
   }
-  if (resetScroll) listView.scrollTop = 0;
+  watchEnd();
+}
+
+/** A short batch may leave the end of the list in view: look at it afresh after each one. */
+function watchEnd() {
+  more.unobserve(sentinel);
+  if (state.shown < state.total) more.observe(sentinel);
 }
 
 const emptyHtml = (q: string) =>
@@ -300,12 +326,13 @@ async function loadMore() {
   if (seq !== searchSeq || offset !== state.shown) return;
   results.insertAdjacentHTML("beforeend", items.map((b, i) => cardHtml(b, i)).join(""));
   state.shown += items.length;
+  watchEnd();
 }
 
-new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void loadMore(), {
+const more = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void loadMore(), {
   root: listView,
-  rootMargin: "600px",
-}).observe(sentinel);
+  rootMargin: phone.matches ? "300px" : "600px",
+});
 
 function setMode(mode: SearchMode) {
   state.mode = mode;
@@ -402,6 +429,9 @@ async function openBook(id: string, push = true) {
   }
   if (refreshing && JSON.stringify(book) === JSON.stringify(state.detail)) return;
   const scroll = refreshing ? detailView.querySelector(".detail-scroll")!.scrollTop : 0;
+  // inApp: the entry before this one is ours, so closing the book may go back to it
+  if (push) history.pushState({ book: id, inApp: true }, "", urlFor(id));
+  else history.replaceState({ ...history.state, book: id }, "", urlFor(id));
   state.detail = book;
   // The keyboard's place is on the card or link that opened the book: both are about to go
   const keyboard = !!document.querySelector("#listView :focus-visible, #detailView :focus-visible");
@@ -409,10 +439,7 @@ async function openBook(id: string, push = true) {
   detailView.hidden = false;
   listView.hidden = true;
   if (keyboard) detailView.querySelector<HTMLElement>("[data-action=back]")!.focus();
-  detailView.querySelector<HTMLElement>(".detail-scroll")!.scrollTop = scroll;
-  // inApp: the entry before this one is ours, so closing the book may go back to it
-  if (push) history.pushState({ book: id, inApp: true }, "", urlFor(id));
-  else history.replaceState({ ...history.state, book: id }, "", urlFor(id));
+  if (scroll) detailView.querySelector<HTMLElement>(".detail-scroll")!.scrollTop = scroll;
   document.title = `${book.title} · קטלוג הספרייה`;
   void showLoanSection(book);
   if (!refreshing) sheet.half();
@@ -426,6 +453,7 @@ function closeDetail(viaHistory = true) {
   const card = detailView.querySelector(":focus-visible") && `[data-id="${CSS.escape(state.detail.id)}"]`;
   state.detail = null;
   detailView.hidden = true;
+  listView.classList.add("is-back"); // the list itself returns, its rows do not enter one by one again
   listView.hidden = false;
   if (card) results.querySelector<HTMLElement>(card)?.focus(); // back to the keyboard's place in the list
   document.title = "קטלוג הספרייה";
@@ -453,6 +481,12 @@ function renderLocation(fly: boolean) {
     if (stood) scene?.show(chosenView);
     return;
   }
+  if (b.english) {
+    currentHits = [];
+    body.innerHTML = englishHtml() + englishButton(true);
+    if (fly) focusEnglish();
+    return;
+  }
   if (shelfLoadFailed) {
     body.innerHTML = `<p class="muted">לא ניתן לטעון את מפת המדפים כרגע.</p>`;
     return;
@@ -460,8 +494,31 @@ function renderLocation(fly: boolean) {
   if (!ranges) return;
   const { hits, missingVols } = findLocations(ranges, b.shelfCode, b.shelfVols);
   currentHits = hits;
-  body.innerHTML = locHtml(hits, missingVols, shelvesFor, b.place);
+  body.innerHTML = locHtml(hits, missingVols, shelvesFor, b.place) + englishButton(false);
   if (fly) focusHits(hits);
+}
+
+/** The columns of the books in English, all their shelves. */
+function focusEnglish() {
+  colTip.hidden = true;
+  const hits = ["n1", "n2", "n3"].flatMap((col) =>
+    Array.from({ length: shelvesFor(col) }, (_, i) => ({ col, shelf: i + 1, vols: [] })),
+  );
+  scene?.focus(hits, "ספרים באנגלית · N1-N3");
+}
+
+async function markEnglish(on: boolean) {
+  const book = state.detail;
+  if (!book) return;
+  const res = await act((person) =>
+    rpc<{ error?: string }>("mark_english", { p_token: token(), p_person: person, p_book: Number(book.id), p_on: on }),
+  );
+  if (!res) return;
+  toast(on ? "סומן כספר באנגלית. תודה!" : "הסימון בוטל");
+  catalog.refresh();
+  if (state.detail?.id !== book.id) return;
+  state.detail = { ...state.detail, english: on };
+  renderLocation(true);
 }
 
 function focusHits(hits: ShelfHit[]) {
@@ -483,6 +540,12 @@ detailView.addEventListener("click", (ev) => {
   if (action === "back") return closeDetail();
   if (action === "share") return void share();
   if (toggleBound(t)) return;
+  const english = t.closest<HTMLElement>("[data-english]");
+  if (english) return void markEnglish(english.dataset.english === "on");
+  if (t.closest("[data-show-english]")) {
+    sheet.half();
+    return focusEnglish();
+  }
   const open = t.closest<HTMLElement>("[data-open]");
   if (open) return void openBook(open.dataset.open!);
   const hit = t.closest<HTMLElement>("[data-hit]");
@@ -862,11 +925,12 @@ syncShelves((rows) => {
 // ------------------------------------------------------------------ boot
 
 initSignIn($<HTMLButtonElement>("signIn"), (id) => void openBook(id));
-initMine($("mine"), $("signIn"));
+initMine($("mine"));
 initLoans(detailView, () => state.detail, toast);
 input.value = params.get("q") || "";
 setMode(state.mode);
 void runSearch();
+document.body.classList.add("is-up"); // the panel shows grey rows while the catalog loads: no need to cover it
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
   addEventListener("load", () => void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`));
   // A new deploy's worker takes over: reload once so the page and its files match

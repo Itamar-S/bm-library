@@ -1,5 +1,6 @@
 // HTML for result cards, browse sections and the book page. Every value goes through escapeHtml.
 
+import type { Also } from "../lib/referrals";
 import type { ShelfHit } from "../lib/shelves";
 import type { BookCard, BookDetail, Section } from "../lib/types";
 import { compressNumbers, escapeHtml as e } from "../lib/text";
@@ -42,15 +43,17 @@ function boundHtml(subs: BookCard["subs"], attr: "data-id" | "data-open"): strin
   const list = [...subs.filter((s) => s.match), ...subs.filter((s) => !s.match)];
   const shown = list.length > BOUND_SHOWN + 1 ? BOUND_SHOWN : list.length;
   const items = list.map(
-    (s, i) => `<li${i < shown ? "" : " hidden"}><button type="button" class="bound-item" ${attr}="${e(s.id)}">
+    (
+      s,
+      i,
+    ) => `<li${i < shown ? "" : " hidden"}><button type="button" class="bound-item${s.match ? " found" : ""}" ${attr}="${e(s.id)}">
         <span>${s.match ? `<mark>${e(s.title)}</mark>` : e(s.title)}</span>${s.author ? ` <small>${e(s.author)}</small>` : ""}</button></li>`,
   );
   const rest = list.length - shown;
   const more = rest
-    ? `<button type="button" class="bound-more" data-more aria-expanded="false"><span>עוד ${ltr(rest)} כרוכים</span>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7" /></svg></button>`
+    ? `<button type="button" class="bound-more" data-more aria-expanded="false">עוד ${ltr(rest)}</button>`
     : "";
-  return `<div class="bound" data-shown="${shown}"><span class="bound-head">כרוכים בו</span><ul>${items.join("")}</ul>${more}</div>`;
+  return `<div class="bound" data-shown="${shown}"><span class="bound-head">באותו כרך</span><ul>${items.join("")}</ul>${more}</div>`;
 }
 
 /** Opens or closes the rest of a list of bound works. Returns whether the click was for that. */
@@ -63,7 +66,7 @@ export function toggleBound(target: Element): boolean {
   const shown = Number(box.dataset.shown);
   items.forEach((li, i) => (li.hidden = !open && i >= shown));
   button.setAttribute("aria-expanded", String(open));
-  button.querySelector("span")!.innerHTML = open ? "הצגת פחות" : `עוד ${ltr(items.length - shown)} כרוכים`;
+  button.innerHTML = open ? "פחות" : `עוד ${ltr(items.length - shown)}`;
   // Closing a long list: stay at the book, not where the list used to be
   if (!open) (box.closest(".card") ?? box).scrollIntoView({ block: "nearest" });
   return true;
@@ -149,7 +152,7 @@ export function facetsHtml(sections: Section[], counts: number[]): string {
     .join("")}</div>`;
 }
 
-const placeLine = (place: string[]) => place.map(e).join(" › ");
+const placeLine = (place: string[]) => place.map(e).join(" · ");
 
 /** Above the books whose number starts with what was typed. */
 export function numberHtml(n: NonNullable<SearchResult["number"]>, total: number): string {
@@ -207,7 +210,7 @@ export function detailHtml(b: BookDetail): string {
 
   return `<div class="detail-bar">
       <button type="button" class="icon-btn" data-action="back" aria-label="חזרה לתוצאות" title="חזרה לתוצאות">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-5.5-5.5L19 12l-5.5 5.5" /></svg>
       </button>
       <button type="button" class="icon-btn" data-action="share" aria-label="שיתוף קישור לספר" title="שיתוף קישור לספר">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 13v6h14v-6" /></svg>
@@ -221,12 +224,38 @@ export function detailHtml(b: BookDetail): string {
       ${b.contributors ? `<p class="detail-alt">מחבר נוסף: ${e(b.contributors)}</p>` : ""}
       ${host}
       <section class="loc" id="loc"><h3>מיקום בספרייה</h3><div class="loc-body">${locLoadingHtml()}</div></section>
-      <section class="loan" id="loan" hidden></section>
+      <section class="loan" id="loan" aria-label="השאלה"></section>
       ${factHtml ? `<dl class="facts">${factHtml}</dl>` : ""}
       ${b.notes ? `<p class="notes">${e(b.notes)}</p>` : ""}
       ${boundHtml(b.subs, "data-open")}
     </div>`;
 }
+
+const referralHtml = (a: Also): string =>
+  a.book
+    ? `<button type="button" class="link" data-id="${e(a.book)}">${e(a.to)}</button>`
+    : `<button type="button" class="link" data-query="${e(a.to)}">${e(a.to)}</button>`;
+
+/** "תלמוד המערב ← תלמוד ירושלמי": why the results hold more than what was typed. */
+export function alsoHtml(also: Also[], hints: Also[]): string {
+  const followed = also.map(
+    (a) => `<p class="also"><b>${e(a.word)}</b> <span aria-label="ראו גם">←</span> ${referralHtml(a)}</p>`,
+  );
+  const offered = hints.map(
+    (a) =>
+      `<p class="also"><button type="button" class="link" data-query="${e(a.word)}">${e(a.word)}</button> <span aria-label="ראו גם">←</span> ${e(a.to)}</p>`,
+  );
+  return [...followed, ...offered].join("");
+}
+
+/** For a book that was marked as one in English. */
+export const englishHtml = () =>
+  `<p class="loc-rare loc-english"><b>נמצא בין הספרים באנגלית, בעמודות ${ltr("N1-N3")}.</b> המדף המדויק לא ידוע.</p>
+    <button type="button" class="link" data-show-english>הצגה במפה</button>`;
+
+/** Under the location: whoever holds the book can say, or take back, that it is in English. */
+export const englishButton = (on: boolean) =>
+  `<button type="button" class="link english" data-english="${on ? "off" : "on"}">${on ? "הספר לא באנגלית? ביטול הסימון" : "הספר באנגלית? סימון"}</button>`;
 
 /** Instead of shelves, for a book that is not on them. */
 export const rareHtml = () => `<p class="loc-rare"><b>נמצא בארון הספרים הנדירים.</b> לקבלת גישה פנו לספרן.</p>`;

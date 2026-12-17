@@ -1,6 +1,7 @@
 // Moving a range of numbers: the librarian chooses the books, the new first number and how to count,
 // sees every new number, and only then moves.
 
+import { ask, working } from "../lib/ask";
 import { normalizeCode, type LibraryBook } from "../lib/books";
 import { syncShelves } from "../lib/data";
 import { planMove, readRange, shelfEffect, type Method, type MoveRow } from "../lib/moves";
@@ -67,7 +68,7 @@ function show(
   const places = new Map<string, number>();
   for (const r of rows) {
     const path = placeOf(sectionTree(), r.code);
-    const key = path.length > 1 ? path.join(" › ") : `!${r.code.slice(0, 3)}`;
+    const key = path.length > 1 ? path.join(" · ") : `!${r.code.slice(0, 3)}`;
     places.set(key, (places.get(key) ?? 0) + 1);
   }
   const placeHtml = [...places]
@@ -128,7 +129,10 @@ function show(
       desk.toast("הפעולה נכשלה. נסו שוב.");
     });
   });
-  $("runMove").addEventListener("click", () => void run(rows, note, stamp, taken.length));
+  $("runMove").addEventListener(
+    "click",
+    (ev) => void working(ev.currentTarget as Element, () => run(rows, note, stamp, taken.length)),
+  );
 }
 
 /** Shelves are mapped by numbers, so new numbers may point at other shelves. */
@@ -155,39 +159,35 @@ async function run(
   stamp: string | null,
   taken: number,
 ) {
-  const warn = taken ? ` ${count(taken)} יקבלו מספר שכבר תפוס.` : "";
-  if (busy || !confirm(`להעביר ${count(rows.length)} למספרים החדשים?${warn} אפשר לבטל ביומן הפעולות.`)) return;
+  const body = `${taken ? `${count(taken)} יקבלו מספר שכבר תפוס. ` : ""}אפשר לבטל ביומן הפעולות.`;
+  if (busy || !(await ask(`להעביר ${count(rows.length)} למספרים החדשים?`, { body, yes: "העברה" }))) return;
   busy = true;
-  const button = $<HTMLButtonElement>("runMove");
-  button.disabled = true;
   const res = await desk.call<{ moved?: number; taken?: number }>("move_books", {
     p_stamp: stamp,
     p_moves: rows.map((r) => ({ id: r.book.id, code: r.code })),
     p_note: note,
     p_taken_ok: taken > 0,
   });
-  busy = button.disabled = false;
+  busy = false;
   if (!res) return;
   if (res.taken) return desk.toast("בינתיים אחד המספרים החדשים נתפס. הציגו את התצוגה המקדימה שוב.");
   $("movePanel").hidden = true;
   desk.toast(`הועברו ${count(res.moved!)}`);
-  await reload();
-  void loadSections();
-  await desk.refresh();
+  void Promise.all([reload(), loadSections(), desk.refresh()]);
 }
 
 export function initMove(host: Desk, reloadBooks: () => Promise<void>) {
   desk = host;
   reload = reloadBooks;
-  form().addEventListener("submit", async (ev) => {
+  form().addEventListener("submit", (ev) => {
     ev.preventDefault();
     if (busy) return;
-    busy = true;
-    await preview().catch((err: unknown) => {
-      console.error(err);
-      desk.toast("הפעולה נכשלה. נסו שוב.");
-    });
-    busy = false;
+    void working(ev.submitter, () =>
+      preview().catch((err: unknown) => {
+        console.error(err);
+        desk.toast("הפעולה נכשלה. נסו שוב.");
+      }),
+    );
   });
   // A plan on screen must match what is typed
   form().addEventListener("input", () => ($("movePanel").hidden = true));

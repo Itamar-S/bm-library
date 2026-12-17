@@ -55,13 +55,6 @@ body {
   animation: label-in 0.5s var(--ease) both;
 }
 
-/* opacity alone: the renderer keeps the label's position in its transform */
-@keyframes label-in {
-  from {
-    opacity: 0;
-  }
-}
-
 .scene-note {
   position: fixed;
   inset-block-start: 20px;
@@ -69,10 +62,9 @@ body {
   max-width: 320px;
   padding: 12px 16px;
   border-radius: var(--radius-sm);
-  background: var(--surface);
+  background: var(--surface-solid);
   border: 1px solid var(--line);
   color: var(--muted);
-  backdrop-filter: blur(16px);
 }
 
 /* On the plan the label keeps above the light on the case (see LibraryScene.placeLabel) */
@@ -127,9 +119,8 @@ body {
   overscroll-behavior: contain;
   padding: 12px 14px;
   border-radius: 14px;
-  background: var(--surface);
+  background: var(--surface-solid);
   border: 1px solid var(--line-strong);
-  backdrop-filter: blur(18px);
   box-shadow: var(--shadow);
   animation: pop 0.22s var(--ease) both;
 }
@@ -205,9 +196,8 @@ body {
 .nav-menu,
 .nav-tools {
   border-radius: 12px;
-  background: var(--surface);
+  background: var(--surface-solid);
   border: 1px solid var(--line);
-  backdrop-filter: blur(18px) saturate(1.3);
   box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.6);
 }
 
@@ -404,16 +394,6 @@ body {
   }
 }
 
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 .nav-hint {
   position: absolute;
   top: 0;
@@ -423,8 +403,7 @@ body {
   border-radius: 10px;
   font-size: 12.5px;
   color: var(--text);
-  background: rgba(14, 16, 20, 0.62);
-  backdrop-filter: blur(10px);
+  background: rgba(14, 16, 20, 0.84);
   pointer-events: none;
   opacity: 0;
   translate: 0 -6px;
@@ -563,10 +542,9 @@ button.link {
   width: var(--panel-w);
   display: flex;
   flex-direction: column;
-  background: var(--surface);
+  background: var(--surface-solid);
   border: 1px solid var(--line);
   border-radius: 24px;
-  backdrop-filter: blur(24px) saturate(1.3);
   box-shadow: var(--shadow);
   overflow: hidden;
   animation: panel-in 0.7s var(--ease) both;
@@ -624,9 +602,21 @@ button.link {
     border-color 0.2s;
 }
 
-.ghost-link:hover {
-  color: var(--text);
-  border-color: var(--line-strong);
+@media (hover: hover) {
+  .ghost-link:hover {
+    color: var(--text);
+    border-color: var(--line-strong);
+  }
+}
+
+@media (hover: none) {
+  .ghost-link {
+    transition: scale 0.15s var(--ease);
+  }
+
+  .ghost-link:active {
+    scale: 0.97;
+  }
 }
 
 .search {
@@ -661,7 +651,7 @@ button.link {
 }
 
 .search input::placeholder {
-  color: var(--faint);
+  color: var(--muted);
 }
 
 .search input:focus {
@@ -747,16 +737,23 @@ button.link {
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 10px 12px 24px;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
   animation: view-in 0.35s var(--ease) both;
 }
 
-@keyframes view-in {
-  from {
-    opacity: 0;
-    transform: translateX(14px);
-  }
+#listView.is-back {
+  animation-name: view-back;
+}
+
+#listView.is-back :is(.card, .sec) {
+  animation: none;
+}
+
+.results[data-flow="deeper"] :is(.card, .sec) {
+  animation-name: view-in;
+}
+
+.results[data-flow="back"] :is(.card, .sec) {
+  animation-name: view-back;
 }
 
 .list-head {
@@ -795,7 +792,7 @@ button.link {
     border-color 0.18s,
     transform 0.18s var(--ease);
   animation: rise 0.4s var(--ease) both;
-  animation-delay: calc(var(--i, 0) * 22ms);
+  animation-delay: calc(min(var(--i, 0), 9) * 22ms);
 }
 
 .card:hover {
@@ -851,37 +848,56 @@ button.link {
   color: var(--muted);
 }
 
-/* Works bound in the same volume: smaller, inside the book they belong to */
+/* Works bound in the same volume: small tags under the book they belong to */
 
 .bound {
-  margin: 0 14px 10px;
-  padding-inline-start: 10px;
-  border-inline-start: 2px solid var(--line-strong);
-  font-size: 13px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 14px 12px;
 }
 
 .bound-head {
+  margin-inline-end: 2px;
   color: var(--faint);
   font-size: 12px;
 }
 
 .bound ul {
-  margin: 0;
-  padding: 0;
+  display: contents;
   list-style: none;
+}
+
+.bound li {
+  max-width: 100%;
+}
+
+.bound li:not([hidden]) {
+  display: flex;
 }
 
 .bound-item,
 .bound-more {
-  width: 100%;
-  min-height: 32px;
-  padding: 5px 8px;
-  text-align: start;
-  border-radius: 8px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 3px 10px;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 999px;
+  transition: background 0.18s;
 }
 
 .bound-item {
   color: #d6d0c4;
+  background: var(--raise);
+}
+
+.bound-item.found {
+  background: var(--gold-soft);
 }
 
 .bound-item:hover,
@@ -895,32 +911,21 @@ button.link {
 }
 
 .bound mark {
-  background: var(--gold-soft);
   color: var(--gold);
-  border-radius: 4px;
-  padding: 0 3px;
+  background: none;
 }
 
 .bound-more {
-  display: flex;
-  align-items: center;
-  gap: 6px;
   color: var(--gold);
 }
 
-.bound-more svg {
-  width: 14px;
-  height: 14px;
-  transition: transform 0.2s var(--ease);
-}
-
-.bound-more[aria-expanded="true"] svg {
-  transform: rotate(180deg);
+/* The rest, brought in by "more" */
+.bound li:nth-child(n + 4) {
+  animation: rise 0.35s var(--ease) both;
 }
 
 .detail-scroll .bound {
   margin: 0;
-  font-size: 14px;
 }
 
 .chips {
@@ -962,6 +967,38 @@ button.link {
 
 .loc-rare b {
   display: block;
+}
+
+.loc-english {
+  margin-bottom: 8px;
+  background: rgba(242, 196, 109, 0.08);
+  border-color: rgba(242, 196, 109, 0.3);
+}
+
+.loc-body > .link {
+  min-height: 44px;
+  font: inherit;
+  font-size: 14px;
+}
+
+.english {
+  display: block;
+}
+
+.also {
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.also b {
+  color: var(--text);
+}
+
+.also .link {
+  min-height: 32px;
+  font: inherit;
 }
 
 .card.skeleton {
@@ -1013,7 +1050,7 @@ button.link {
   text-align: start;
   transition: background 0.18s;
   animation: rise 0.35s var(--ease) both;
-  animation-delay: calc(var(--i, 0) * 22ms);
+  animation-delay: calc(min(var(--i, 0), 9) * 22ms);
 }
 
 .sec:hover {
@@ -1300,20 +1337,6 @@ button.link {
   animation: toast-out 0.25s ease both;
 }
 
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-}
-
-@keyframes toast-out {
-  to {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-}
-
 .boot {
   position: fixed;
   inset: 0;
@@ -1322,11 +1345,11 @@ button.link {
   place-items: center;
   background: var(--bg);
   transition:
-    opacity 0.6s var(--ease),
-    visibility 0.6s;
+    opacity 0.35s var(--ease),
+    visibility 0.35s;
 }
 
-.is-ready .boot {
+.is-up .boot {
   opacity: 0;
   visibility: hidden;
 }
@@ -1426,6 +1449,16 @@ button.link {
     transition: transform 0.45s var(--ease);
     animation: none;
     padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+
+  /* Keep the stagger on the visible rows without starting an animation for every offscreen item. */
+  .results :is(.sec, .card):nth-child(n + 11) {
+    animation: none;
+  }
+
+  .results :nth-child(n + 13 of .card) {
+    content-visibility: auto;
+    contain-intrinsic-height: auto 96px;
   }
 
   /* The transformed part below the screen must stay outside the scrollport. */
@@ -1571,7 +1604,6 @@ button.link {
   :root {
     color-scheme: light;
     --bg: #fff;
-    --surface: #fff;
     --surface-solid: #fff;
     --raise: transparent;
     --line: #ccc;
@@ -1609,7 +1641,6 @@ button.link {
     width: auto;
     border: 0;
     box-shadow: none;
-    backdrop-filter: none;
     overflow: visible;
     animation: none;
     transform: none;
@@ -1681,41 +1712,147 @@ button.link {
 @media (pointer: coarse) {
   .bound-item,
   .bound-more {
-    min-height: 44px;
+    min-height: 34px;
   }
 }
 
 /* Signing in */
 
 #signIn {
-  display: block;
+  position: relative;
   max-width: 116px;
+}
+
+#signIn span {
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+/* The number sits on the corner, like the one on an app's icon */
+#signIn .badge {
+  position: absolute;
+  inset-block-start: -5px;
+  inset-inline-end: -5px;
+  min-width: 20px;
+  padding: 0 5px;
+  font-size: 11.5px;
+  line-height: 20px;
+  box-shadow: 0 0 0 2px var(--surface-solid);
 }
 
 .sign-in {
   width: min(440px, calc(100vw - 24px));
-  max-height: min(720px, calc(100dvh - 24px));
+  max-height: min(720px, calc(100dvh - 24px - var(--covered, 0px)));
 }
 
-.sign-in[open],
-.sign-in-page {
+.sign-in {
+  overflow: auto;
+  transition:
+    opacity 0.15s,
+    transform 0.15s,
+    overlay 0.15s allow-discrete,
+    display 0.15s allow-discrete;
+}
+
+.menu {
   display: grid;
+  margin-inline: -8px;
+}
+
+.menu button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 60px;
+  padding: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: start;
+  border-radius: 14px;
+  transition:
+    background 0.18s,
+    scale 0.15s var(--ease);
+}
+
+.menu button:hover {
+  background: var(--raise-hover);
+}
+
+.menu button:active {
+  scale: 0.985;
+}
+
+.menu svg {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  padding: 10px;
+  color: var(--gold);
+  background: var(--gold-soft);
+  border-radius: 12px;
+}
+
+.menu .badge {
+  margin-inline-start: auto;
+}
+
+.sign-in-page {
+  transform-origin: top;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sign-in-page.is-new {
+  animation: view-in 0.4s var(--ease) both;
+}
+
+/* It lies over the new page while it fades out */
+.sign-in-page.is-old {
+  position: absolute;
+  inset-block-start: 24px;
+  inset-inline: 24px;
+  pointer-events: none;
+}
+
+.sign-in-page.is-back {
+  animation-name: view-back;
+}
+
+/* As tall as the list; a long one scrolls inside, between the title and the buttons */
+.sign-in.is-list[open] {
+  display: flex;
+  flex-direction: column;
+  max-height: min(600px, calc(100dvh - 24px - var(--covered, 0px)));
+  overflow: clip;
+}
+
+.is-list .sign-in-page {
   min-height: 0;
 }
 
-.sign-in-page {
-  gap: 14px;
-  grid-auto-rows: auto;
+/* While a name is typed the list changes with every letter, and the window must not */
+.sign-in.is-list:has(.sign-in-page:not(.is-old) input[type="search"]) {
+  height: min(540px, calc(100dvh - 24px - var(--covered, 0px)));
 }
 
-.names {
-  min-height: 160px;
-  max-height: 46dvh;
+.is-list:has(input[type="search"]) .sign-in-page {
+  flex: 1;
+}
+
+.names,
+.waiting-list {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
   overflow: auto;
   overscroll-behavior: contain;
+}
+
+.waiting-list {
+  overflow: clip;
+  list-style: none;
 }
 
 .names ul {
@@ -1727,12 +1864,23 @@ button.link {
 .names summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 10px;
   min-height: 48px;
   padding-inline: 4px;
   font-weight: 600;
+  border-radius: 10px;
+}
+
+.names summary:hover {
+  background: var(--raise);
+}
+
+.names details + details {
   border-top: 1px solid var(--line);
-  cursor: pointer;
+}
+
+.names summary small {
+  margin-inline-start: auto;
 }
 
 .names small {
@@ -1751,6 +1899,7 @@ button.link {
   padding: 6px 12px;
   text-align: start;
   border-radius: 10px;
+  transition: background 0.18s;
 }
 
 .names li button:hover {
@@ -1772,7 +1921,7 @@ button.link {
 
 @container (max-width: 390px) {
   #signIn {
-    max-width: 78px;
+    max-width: 84px;
   }
 }
 
@@ -1806,14 +1955,30 @@ button.link {
 }
 
 .loan > .link {
-  display: inline-block;
-  min-height: 32px;
-  margin-bottom: 8px;
+  display: block;
+  margin: 6px auto -8px;
   font-size: 14px;
 }
 
-.loan-note {
-  color: var(--gold);
+.loan-note,
+.my-books .done {
+  padding: 10px 12px;
+  color: var(--text);
+  background: rgba(111, 207, 151, 0.12);
+  border-radius: var(--radius-sm);
+  animation: rise 0.35s var(--ease) both;
+}
+
+.my-books .failed {
+  padding: 10px 12px;
+  color: var(--danger);
+  background: rgba(240, 138, 126, 0.12);
+  border-radius: var(--radius-sm);
+  animation: rise 0.35s var(--ease) both;
+}
+
+.loan-wait {
+  min-height: 96px;
 }
 
 .loan-list {
@@ -1828,9 +1993,16 @@ button.link {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 48px;
+  min-height: 56px;
   padding-block: 6px;
-  border-bottom: 1px solid var(--line);
+}
+
+:is(.loan-list, .my-books) li + li {
+  border-top: 1px solid var(--line);
+}
+
+.loan-list {
+  margin-bottom: 12px;
 }
 
 .loan small,
@@ -1858,38 +2030,34 @@ button.link {
   background: var(--raise-hover);
 }
 
+/* One row says what to type and holds the number; the button is under it, as wide as the row */
 .loan form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: 1fr 104px;
+  align-items: center;
+  gap: 12px;
 }
 
-.loan label {
-  display: grid;
-  gap: 4px;
-  width: 138px;
-  font-size: 13px;
-  color: var(--muted);
+.loan label b {
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .loan input {
   width: 100%;
-  height: 46px;
+  height: 48px;
   padding: 0 12px;
-  font-size: 16px;
+  font-size: 18px;
+  font-weight: 600;
+  text-align: center;
   color: var(--text);
   background: rgba(0, 0, 0, 0.3);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
 }
 
-.loan form:has(label) {
-  align-items: center;
-}
-
 .loan-take {
-  flex: 1 1 150px;
+  grid-column: 1 / -1;
   min-height: 46px;
   padding: 6px 16px;
   font-weight: 700;
@@ -1936,7 +2104,6 @@ button.link {
   padding: 6px;
   font-size: 14px;
   font-weight: 600;
-  white-space: nowrap;
   background: var(--raise);
   border: 1px solid var(--line-strong);
   border-radius: 13px;
@@ -1954,36 +2121,12 @@ button.link {
   border-color: var(--danger);
 }
 
-.badge {
-  flex: none;
-  min-width: 22px;
-  padding: 2px 7px;
-  font-size: 12px;
-  font-style: normal;
-  font-weight: 700;
-  text-align: center;
-  background: var(--raise-hover);
-  border-radius: 999px;
-}
-
-.badge.new {
-  color: var(--gold-ink);
-  background: var(--gold);
-}
-
-.badge.late {
-  color: #2a0c08;
-  background: var(--danger);
-}
-
-#signIn.has-new {
-  color: var(--text);
-  border-color: var(--gold);
-}
-
 .names .messages li {
   padding: 12px 2px;
-  border-bottom: 1px solid var(--line);
+}
+
+.messages li + li {
+  border-top: 1px solid var(--line);
 }
 
 .messages p {
@@ -2033,7 +2176,6 @@ button.link {
   margin-inline: -4px;
   padding: 0 4px 6px;
   overflow-x: auto;
-  scrollbar-width: thin;
 }
 
 .facets button {

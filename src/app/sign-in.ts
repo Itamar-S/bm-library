@@ -3,10 +3,11 @@
 // forgotten after a few idle minutes, so the next person does not act under it.
 
 import { STORE } from "../config";
-import { codeForm, errorText, keepToken, token, whoIs, type Role } from "../lib/access";
+import { codeForm, errorText, keepToken, MARK, token, type Role } from "../lib/access";
+import { calm, EASE, foldAway, waitingRows, working } from "../lib/ask";
 import { hebrewDate, hebrewDateTime } from "../lib/hebrew-date";
 import { isLate } from "../lib/loans";
-import { byGroup, findPeople, fullName, groupLabel, listName, type Person } from "../lib/people";
+import { byGroup, findPeople, fullName, groupLabel, listName, sentTo, type Person } from "../lib/people";
 import { rpc } from "../lib/rest";
 import { escapeHtml as e } from "../lib/text";
 
@@ -19,6 +20,14 @@ export interface Visitor {
 }
 
 const KEY = `${STORE}.person`;
+/** What waits for this visitor, as numbers on the name button and in the menu. */
+export interface Counts {
+  out: number;
+  late: number;
+  unread: number;
+}
+let counts: Counts = { out: 0, late: 0, unread: 0 };
+
 const IDLE = 3 * 60_000;
 const SHOWN = 40;
 
@@ -28,12 +37,16 @@ let people: Person[] = [];
 let kiosk = false;
 let chosen = false; // a name was picked since the window opened
 let openBook: (id: string) => void = () => {};
+/** The last answers for this visitor: shown at once while the database is asked again. */
+let myLoans: MyLoans | null = null;
+let myMessages: MyMessages | null = null;
 
 const expired = (v: Visitor) => v.kiosk && Date.now() - v.seen > IDLE;
 
 function keep(next: Visitor | null) {
   const other = next?.id !== visitor?.id;
   visitor = next;
+  if (other) myLoans = myMessages = null;
   try {
     if (next) localStorage.setItem(KEY, JSON.stringify(next));
     else localStorage.removeItem(KEY);
@@ -57,12 +70,27 @@ function recall() {
     // keep what this page knows
   }
   showButton();
-  if (visitor?.id !== before) dispatchEvent(new Event("person"));
+  if (visitor?.id === before) return;
+  myLoans = myMessages = null;
+  dispatchEvent(new Event("person"));
 }
 
+const newMessages = (n: number) => (n === 1 ? "הודעה חדשה" : `${n} הודעות חדשות`);
+const lateBooks = (n: number) => (n === 1 ? "ספר אחד באיחור" : `${n} ספרים באיחור`);
+
 function showButton() {
-  button.textContent = visitor?.name ?? "התחברות";
-  button.setAttribute("aria-label", visitor ? `${visitor.name}, החלפה או יציאה` : button.textContent);
+  const { late, unread } = visitor ? counts : { late: 0, unread: 0 };
+  const name = visitor?.name ?? "התחברות";
+  const waiting = [unread ? newMessages(unread) : "", late ? lateBooks(late) : ""].filter(Boolean);
+  button.innerHTML = `<span>${e(name)}</span>${waiting.length ? `<i class="badge ${late ? "late" : "new"}">${late + unread}</i>` : ""}`;
+  button.setAttribute("aria-label", visitor ? [name, ...waiting, "החלפת משתמש או יציאה"].join(", ") : name);
+}
+
+export function showCounts(now: Counts) {
+  counts = now;
+  showButton();
+  const menu = dialog.open && dialog.querySelector(".menu");
+  if (menu) menu.innerHTML = menuHtml();
 }
 
 // ---- The window
@@ -74,21 +102,92 @@ dialog.setAttribute("aria-labelledby", "signInTitle");
 const LIBRARIAN = `<button type="button" class="btn" data-go="librarian">כניסת ספרן</button>`;
 const CLOSE = `<button type="button" class="btn" data-go="close">סגירה</button>`;
 
-function page(title: string, body: string) {
-  dialog.innerHTML = `<div class="sign-in-page"><h2 id="signInTitle">${title}</h2>${body}</div>`;
+const BACK = `<button type="button" class="btn" data-go="me">חזרה</button>`;
+const OFFLINE = `<p>אין חיבור כרגע. בדקו את הרשת ונסו שוב.</p>`;
+const waiting = (rows: number) => `<ul class="waiting-list" role="status" aria-label="טוען">${waitingRows(rows)}</ul>`;
+
+/** The page in the window. An answer that arrives after it was left must not replace what is there now. */
+let turn = 0;
+
+function openWindow(draw: () => void) {
+  if (!dialog.open) {
+    resizing?.cancel();
+    dialog.replaceChildren();
+  }
+  // Show the first page in one layout, without focusing an empty dialog first.
+  draw();
+  if (!dialog.open) {
+    const search = matchMedia("(pointer: fine)").matches && dialog.querySelector('input[type="search"]');
+    const field = dialog.querySelector(".code-form input") || search;
+    (field || dialog.querySelector("h2")!).setAttribute("autofocus", "");
+    dialog.showModal();
+  }
 }
+
+/** Redrawing a page does not animate; a new one takes the place of the last, which fades out under it. */
+function page(title: string, body: string, { list = false, foot = CLOSE, redraw = false, back = false } = {}): number {
+  const old = dialog.querySelector<HTMLElement>(".sign-in-page:not(.is-old)");
+  const scroll = old?.querySelector(".names")?.scrollTop ?? 0;
+  const [before, tall] = old ? [dialog.getBoundingClientRect().height, old.offsetHeight] : [0, 0];
+  const motion = !old || redraw ? "" : back ? " is-new is-back" : " is-new";
+  dialog.classList.toggle("is-list", list);
+  dialog.innerHTML = `<div class="sign-in-page${motion}"><h2 id="signInTitle" tabindex="-1">${title}</h2>${body}<div class="sign-in-foot">${foot}</div></div>`;
+  if (redraw) dialog.querySelector(".names")?.scrollTo(0, scroll);
+  // What had the keyboard is gone: go on from the title
+  else if (dialog.open) dialog.querySelector("h2")!.focus({ preventScroll: true });
+  if (old && !calm()) {
+    glide(before, old);
+    if (!redraw) leave(old, tall, scroll, back);
+  }
+  return ++turn;
+}
+
+let resizing: Animation | undefined;
+/** The window is as tall as what is in it, and glides from one height to the next. */
+function glide(before: number, old: HTMLElement) {
+  resizing?.cancel();
+  const after = dialog.offsetHeight;
+  if (!after || Math.abs(before - after) < 1) return;
+  // Resize on the compositor. Counter-scale the pages so text stays at its natural size throughout.
+  const timing = { duration: 420, easing: EASE };
+  const start = before / after;
+  resizing = dialog.animate([{ scale: `1 ${start}` }, { scale: "1 1" }], timing);
+  const inverse = Array.from({ length: 9 }, (_, i) => ({ scale: `1 ${1 / (start + ((1 - start) * i) / 8)}` }));
+  dialog.firstElementChild!.animate(inverse, timing);
+  old.animate(inverse, timing);
+}
+
+/** The last page goes out the other way while the new one comes in. */
+function leave(old: HTMLElement, height: number, scroll: number, back: boolean) {
+  old.className = "sign-in-page is-old";
+  old.inert = true;
+  old.style.height = `${height}px`;
+  old.querySelector("h2")!.removeAttribute("id");
+  dialog.append(old);
+  if (scroll) old.querySelector(".names")?.scrollTo(0, scroll);
+  const to = { opacity: 0, transform: `translateX(${back ? -24 : 24}px)` };
+  old.animate(to, { duration: 180, easing: "ease-out", fill: "forwards" }).finished.then(
+    () => old.remove(),
+    () => old.remove(),
+  );
+}
+
+/** On a touch screen the keyboard would cover the list that is there to choose from. */
+const focusField = (input: HTMLInputElement) => {
+  if (dialog.open && matchMedia("(pointer: fine)").matches) input.focus();
+};
 
 function askCode(role: Role) {
   const own = role === "librarian";
   page(
     own ? "כניסת ספרן" : "התחברות",
-    `<form>
-      ${own ? "" : `<p class="muted">כדי לבחור שם צריך את קוד הספרייה. במכשיר הזה לא תצטרכו להזין אותו שוב.</p>`}
-      <label>${own ? "סיסמת הספרן" : "קוד הספרייה"}<input type="password" autocomplete="current-password" dir="ltr" required /></label>
+    `${MARK}<form class="code-form">
+      ${own ? "" : `<p class="muted">מזינים את הקוד פעם אחת בכל מכשיר.</p>`}
+      <label><span class="sr-only">${own ? "סיסמת הספרן" : "קוד הספרייה"}</span><input type="password" autocomplete="current-password" dir="ltr" placeholder="${own ? "סיסמה" : "קוד הספרייה"}" required /></label>
       <p class="access-error" role="alert"></p>
       <button type="submit" class="btn primary">כניסה</button>
-    </form>
-    <div class="sign-in-foot">${own ? `<button type="button" class="btn" data-go="names">חזרה</button>` : LIBRARIAN}${CLOSE}</div>`,
+    </form>`,
+    { foot: `${own ? `<button type="button" class="btn" data-go="back">חזרה</button>` : LIBRARIAN}${CLOSE}` },
   );
   const form = dialog.querySelector("form")!;
   codeForm(form, role, () => void (own ? openDesk() : chooseName()));
@@ -97,52 +196,60 @@ function askCode(role: Role) {
 
 const openDesk = () => location.assign("librarian.html");
 
-async function toLibrarian() {
-  const who = await whoIs("librarian").catch(() => null);
-  if (who?.role) openDesk();
-  else askCode("librarian");
+/** The librarian's page itself asks for the password when the session has ended. */
+const toLibrarian = () => (token("librarian") ? openDesk() : askCode("librarian"));
+
+async function askPeople() {
+  const ask = () => rpc<{ error?: string; kiosk: boolean; people: Person[] }>("people", { p_token: held() });
+  // The device's own code says whether this is a library computer, so it goes first
+  const held = () => token("library") ?? token();
+  let res = await ask();
+  if (res.error && token("library")) {
+    keepToken("library", null); // the code was changed
+    if (token()) res = await ask();
+  }
+  return res;
 }
 
 async function chooseName() {
   chosen = false;
-  page("התחברות", `<p class="muted">טוען את השמות…</p><div class="sign-in-foot">${CLOSE}</div>`);
-  let res: { error?: string; kiosk: boolean; people: Person[] };
-  try {
-    res = await rpc("people", { p_token: token() });
-    // A librarian's session that ended must not hide the code this device already has
-    if (res.error && token("librarian")) {
-      keepToken("librarian", null);
-      res = await rpc("people", { p_token: token() });
-    }
-    // Whether this is a library computer is known by the device's own token
-    kiosk = !!(await whoIs("library")).kiosk;
-  } catch {
-    page(
-      "התחברות",
-      `<p>אין חיבור כרגע. בדקו את הרשת ונסו שוב.</p><button type="button" class="btn primary" data-go="names">ניסיון נוסף</button><div class="sign-in-foot">${CLOSE}</div>`,
-    );
-    return;
+  if (people.length) showNamePage();
+  const now = people.length ? turn : page("מי אתם?", waiting(6), { list: true });
+  const res = await askPeople().catch(() => null);
+  if (!dialog.open || now !== turn) return;
+  if (!res) {
+    if (people.length) return;
+    const again = `<button type="button" class="btn primary" data-go="names">ניסיון נוסף</button>`;
+    return void page("התחברות", OFFLINE + again);
   }
-  if (!dialog.open) return;
   if (res.error) {
-    if (token("library")) keepToken("library", null); // the code was changed
+    people = [];
     return askCode("library");
   }
-  people = res.people;
-  if (!people.length) {
-    page("התחברות", `<p>רשימת השמות עוד לא הוזנה. פנו לספרן.</p><div class="sign-in-foot">${LIBRARIAN}${CLOSE}</div>`);
+  kiosk = res.kiosk;
+  if (!res.people.length) {
+    page("התחברות", `<p>רשימת השמות עוד לא הוזנה. פנו לספרן.</p>`, { foot: LIBRARIAN + CLOSE });
     return;
   }
+  const same = JSON.stringify(people) === JSON.stringify(res.people);
+  if (same) return;
+  const shown = people.length > 0;
+  people = res.people;
+  if (shown) showNames(dialog.querySelector("input")!.value);
+  else showNamePage();
+}
+
+function showNamePage() {
   page(
     "מי אתם?",
-    `<label>חיפוש לפי שם<input type="search" autocomplete="off" /></label>
-    <div class="names" id="names"></div>
-    <div class="sign-in-foot">${LIBRARIAN}${CLOSE}</div>`,
+    `<label>חיפוש לפי שם<input type="search" autocomplete="off" enterkeyhint="search" /></label>
+    <div class="names" id="names"></div>`,
+    { list: true, foot: LIBRARIAN + CLOSE },
   );
   const input = dialog.querySelector("input")!;
   input.addEventListener("input", () => showNames(input.value));
   showNames("");
-  input.focus();
+  focusField(input);
 }
 
 const nameButton = (p: Person, withGroup: boolean) =>
@@ -186,103 +293,166 @@ interface MyLoans {
 
 const date = (iso: string) => e(hebrewDate(new Date(iso)));
 
-/** What is out under this name, and what came back. */
-async function showLoans(message = "") {
+const askLoans = (who: Visitor) => rpc<MyLoans>("my_loans", { p_token: token(), p_person: who.id }).catch(() => null);
+const askMessages = (who: Visitor) =>
+  rpc<MyMessages>("my_messages", { p_token: token(), p_person: who.id }).catch(() => null);
+
+/** Shows the last answer at once, or grey rows, and then the new one. */
+async function showMine<T extends { error?: string }>(
+  title: string,
+  last: T | null,
+  ask: (who: Visitor) => Promise<T | null>,
+  draw: (res: T, redraw: boolean) => void,
+): Promise<T | null> {
   const who = visitor!;
-  const foot = `<div class="sign-in-foot"><button type="button" class="btn" data-go="me">חזרה</button>${CLOSE}</div>`;
-  if (!message) page("הספרים שלי", `<p class="muted">טוען…</p>${foot}`);
-  const res = await rpc<MyLoans>("my_loans", { p_token: token(), p_person: who.id }).catch(() => null);
-  if (!dialog.open || visitor?.id !== who.id) return;
-  if (!res) return page("הספרים שלי", `<p>אין חיבור כרגע. בדקו את הרשת ונסו שוב.</p>${foot}`);
+  if (last) draw(last, false);
+  else page(title, waiting(2), { list: true, foot: BACK + CLOSE });
+  const now = turn;
+  const res = await ask(who);
+  if (!dialog.open || visitor?.id !== who.id || now !== turn) return null;
+  if (!res) {
+    if (!last) page(title, OFFLINE, { list: true, foot: BACK + CLOSE });
+    return null;
+  }
   if (res.error) {
     if (res.error === "no_person") keep(null);
-    return void chooseName(); // asks for the code again when it was changed
+    void chooseName(); // asks for the code again when it was changed
+    return null;
   }
-  const row = (l: MyLoan) => `<li><button type="button" class="my-book" data-loan-book="${l.book_id}">
+  if (JSON.stringify(res) !== JSON.stringify(last)) draw(res, !!last);
+  return res;
+}
+
+const loanDates = (l: MyLoan) => {
+  if (l.returned_at) return `<span>${date(l.borrowed_at)} עד ${date(l.returned_at)}</span>`;
+  const late = isLate(l.due_at);
+  const due = `<span${late ? ` class="late"` : ""}>${late ? "באיחור, היה להחזיר עד" : "להחזיר עד"} ${date(l.due_at!)}</span>`;
+  return `<span>מאז ${date(l.borrowed_at)}</span>${l.due_at ? due : ""}`;
+};
+
+const loanRow = (l: MyLoan) => `<li><button type="button" class="my-book" data-loan-book="${l.book_id}">
       <span>${e(l.title ?? "ללא שם")}${l.vol ? `, כרך ${l.vol}` : ""}</span>
-      <small><bdi dir="ltr">${e(l.code)}</bdi> · ${
-        l.returned_at
-          ? `${date(l.borrowed_at)} עד ${date(l.returned_at)}`
-          : `מאז ${date(l.borrowed_at)}${l.due_at ? ` · <span${isLate(l.due_at) ? ` class="late"` : ""}>${isLate(l.due_at) ? "באיחור, היה להחזיר עד" : "להחזיר עד"} ${date(l.due_at)}</span>` : ""}`
-      }</small></button>
+      <small class="facts-line"><bdi dir="ltr">${e(l.code)}</bdi>${loanDates(l)}</small></button>
       ${l.returned_at ? "" : `<button type="button" class="loan-back" data-return="${l.id}">החזרה</button>`}</li>`;
+
+/** What is out under this name, and what came back. */
+function drawLoans(res: MyLoans, redraw: boolean, message = "", failed = false) {
+  myLoans = res;
   const over = res.max && res.open.length > res.max ? ` הכמות המרבית היא ${res.max}.` : "";
   page(
     "הספרים שלי",
     `<div class="names my-books">
-      ${message ? `<p role="status"><b>${message}</b></p>` : ""}
+      ${message ? `<p class="${failed ? "failed" : "done"}" role="${failed ? "alert" : "status"}">${message}</p>` : ""}
       <p class="muted">${res.open.length ? `מושאלים עכשיו: ${res.open.length}.${over}` : "אין אצלך ספרים מושאלים."}</p>
-      <ul>${res.open.map(row).join("")}</ul>
-      ${res.returned.length ? `<details><summary>ספרים שהוחזרו<small>${res.returned.length}</small></summary><ul>${res.returned.map(row).join("")}</ul></details>` : ""}
-    </div>${foot}`,
+      <ul>${res.open.map(loanRow).join("")}</ul>
+      ${res.returned.length ? `<details><summary>ספרים שהוחזרו<small>${res.returned.length}</small></summary><ul>${res.returned.map(loanRow).join("")}</ul></details>` : ""}
+    </div>`,
+    { list: true, foot: BACK + CLOSE, redraw },
   );
 }
+
+const showLoans = () => showMine("הספרים שלי", myLoans, askLoans, drawLoans);
 
 interface MyMessage {
   id: number;
   body: string;
   everyone: boolean;
+  /** the groups it came through; null when it was sent to this person by name */
+  via: string | null;
   sent_at: string;
   read_at: string | null;
+}
+interface MyMessages {
+  error?: string;
+  rows: MyMessage[];
+}
+
+const messageRow = (
+  m: MyMessage,
+) => `<li${m.read_at ? "" : ` class="is-new"`}>${m.read_at ? "" : `<i class="badge new">חדשה</i>`}
+                <p>${e(m.body)}</p><small><b>${e(sentTo(m.everyone, m.via))}</b> · ${e(hebrewDateTime(new Date(m.sent_at)))}</small></li>`;
+
+function drawMessages(res: MyMessages, redraw: boolean) {
+  myMessages = res;
+  page(
+    "הודעות",
+    `<div class="names">${res.rows.length ? `<ul class="messages">${res.rows.map(messageRow).join("")}</ul>` : `<p class="muted">אין לך הודעות.</p>`}</div>`,
+    { list: true, foot: BACK + CLOSE, redraw },
+  );
 }
 
 /** Messages from the librarian. Seeing them here is reading them. */
 async function showMessages() {
   const who = visitor!;
-  const foot = `<div class="sign-in-foot"><button type="button" class="btn" data-go="me">חזרה</button>${CLOSE}</div>`;
-  page("הודעות", `<p class="muted">טוען…</p>${foot}`);
-  const args = { p_token: token(), p_person: who.id };
-  const res = await rpc<{ error?: string; rows: MyMessage[] }>("my_messages", args).catch(() => null);
-  if (!dialog.open || visitor?.id !== who.id) return;
-  if (!res) return page("הודעות", `<p>אין חיבור כרגע. בדקו את הרשת ונסו שוב.</p>${foot}`);
-  if (res.error) {
-    if (res.error === "no_person") keep(null);
-    return void chooseName();
-  }
-  page(
-    "הודעות",
-    `<div class="names">${
-      res.rows.length
-        ? `<ul class="messages">${res.rows
-            .map(
-              (m) => `<li${m.read_at ? "" : ` class="is-new"`}>${m.read_at ? "" : `<i class="badge new">חדשה</i>`}
-                <p>${e(m.body)}</p><small>${m.everyone ? "הודעה לכולם · " : ""}${e(hebrewDateTime(new Date(m.sent_at)))}</small></li>`,
-            )
-            .join("")}</ul>`
-        : `<p class="muted">אין לך הודעות.</p>`
-    }</div>${foot}`,
-  );
-  const fresh = res.rows.filter((m) => !m.read_at).map((m) => m.id);
+  const res = await showMine("הודעות", myMessages, askMessages, drawMessages);
+  const fresh = res?.rows.filter((m) => !m.read_at).map((m) => m.id) ?? [];
   if (!fresh.length) return;
-  await rpc("read_messages", { ...args, p_ids: `{${fresh.join(",")}}` }).catch(() => null);
+  const args = { p_token: token(), p_person: who.id, p_ids: `{${fresh.join(",")}}` };
+  if (!(await rpc("read_messages", args).catch(() => null))) return;
+  if (visitor?.id === who.id) myMessages = null; // they are no longer new
   dispatchEvent(new Event("mine"));
 }
 
 async function giveBack(id: number, button: HTMLButtonElement) {
-  button.disabled = true;
+  const now = turn;
   const res = await rpc<{ error?: string }>("return_loans", { p_token: token(), p_ids: `{${id}}` }).catch(() => null);
   announce();
   dispatchEvent(new Event("mine"));
-  await showLoans(!res ? "אין חיבור כרגע. נסו שוב." : res.error ? errorText(res.error) : "הספר הוחזר. תודה.");
+  const loan = myLoans?.open.find((l) => l.id === id);
+  if (!loan || !myLoans) return;
+  let next = myLoans;
+  if (res && !res.error) {
+    next = {
+      ...myLoans,
+      open: myLoans.open.filter((l) => l !== loan),
+      returned: [{ ...loan, returned_at: new Date().toISOString() }, ...myLoans.returned],
+    };
+    myLoans = next;
+    if (now === turn) await foldAway(button.closest("li"));
+  }
+  if (!dialog.open || now !== turn) return;
+  const problem = !res ? "אין חיבור כרגע. נסו שוב." : res.error ? errorText(res.error) : "";
+  drawLoans(next, true, problem || "הספר הוחזר. תודה.", !!problem);
 }
 
-function showVisitor() {
+const ICONS = {
+  loans: `<path d="M4 5h4v15H4zM9.5 5h4v15h-4zM15.6 5.9l3.8-1 3.5 14.3-3.8 1z" />`,
+  messages: `<path d="M4 5h16a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 17h-8.5L7 20.5V17H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 5ZM7 9.3h10M7 12.8h6" />`,
+  names: `<circle cx="9" cy="8.5" r="3.5" /><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M17 8h5m0 0-2-2m2 2-2 2" />`,
+  out: `<path d="M10 4H5.5A1.5 1.5 0 0 0 4 5.5v13A1.5 1.5 0 0 0 5.5 20H10M9 12h11m0 0-4-4m4 4-4 4" />`,
+};
+
+function menuHtml(): string {
+  const { out, late, unread } = counts;
+  const row = (go: keyof typeof ICONS, label: string, badge = "") =>
+    `<button type="button" data-go="${go}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[go]}</svg><span>${label}</span>${badge}</button>`;
+  const books = late ? `<i class="badge late">${lateBooks(late)}</i>` : out ? `<i class="badge">${out}</i>` : "";
+  return [
+    row("loans", "הספרים שלי", books),
+    row("messages", "הודעות", unread ? `<i class="badge new">${newMessages(unread)}</i>` : ""),
+    row("names", "החלפת משתמש"),
+    row("out", "יציאה"),
+  ].join("");
+}
+
+function showVisitor(back = false) {
   page(
     `שלום, ${e(visitor!.name)}`,
     `${visitor!.kiosk ? `<p class="muted">במחשב הזה השם נמחק אחרי 3 דקות בלי שימוש.</p>` : ""}
-    <button type="button" class="btn primary" data-go="loans">הספרים שלי</button>
-    <button type="button" class="btn" data-go="messages">הודעות</button>
-    <button type="button" class="btn" data-go="names">החלפת שם</button>
-    <button type="button" class="btn" data-go="out">יציאה</button>
-    <div class="sign-in-foot">${LIBRARIAN}${CLOSE}</div>`,
+    <div class="menu">${menuHtml()}</div>`,
+    { foot: LIBRARIAN + CLOSE, back },
   );
+  // The two lists are one click away: have them ready
+  const who = visitor!;
+  const ready = <T extends { error?: string }>(res: T | null) =>
+    res && !res.error && visitor?.id === who.id ? res : null;
+  void askLoans(who).then((res) => (myLoans = ready(res) ?? myLoans));
+  void askMessages(who).then((res) => (myMessages = ready(res) ?? myMessages));
 }
 
 function open() {
   recall(); // another tab may have changed it
-  if (!dialog.open) dialog.showModal();
-  if (visitor) showVisitor();
-  else void chooseName();
+  openWindow(visitor ? showVisitor : chooseName);
 }
 
 export const currentVisitor = () => {
@@ -296,22 +466,19 @@ export function forgetVisitor() {
 
 export function openMyLoans() {
   if (!currentVisitor()) return;
-  if (!dialog.open) dialog.showModal();
-  void showLoans();
+  openWindow(showLoans);
 }
 
 export function openMyMessages() {
   if (!currentVisitor()) return;
-  if (!dialog.open) dialog.showModal();
-  void showMessages();
+  openWindow(showMessages);
 }
 
 /** Opens the window for choosing a name. Null when it was closed without one. */
 export function askWho(): Promise<Visitor | null> {
   const before = visitor;
   keep(null);
-  if (!dialog.open) dialog.showModal();
-  void chooseName();
+  openWindow(chooseName);
   return new Promise((resolve) =>
     dialog.addEventListener(
       "close",
@@ -330,7 +497,7 @@ dialog.addEventListener("click", (ev) => {
   );
   if (!target) return;
   const { return: back, loanBook } = target.dataset;
-  if (back) return void giveBack(Number(back), target as HTMLButtonElement);
+  if (back) return void working(target, () => giveBack(Number(back), target as HTMLButtonElement));
   if (loanBook) {
     dialog.close();
     return openBook(loanBook);
@@ -346,8 +513,9 @@ dialog.addEventListener("click", (ev) => {
   if (go === "names") void chooseName();
   else if (go === "loans") void showLoans();
   else if (go === "messages") void showMessages();
-  else if (go === "me") showVisitor();
-  else if (go === "librarian") void toLibrarian();
+  else if (go === "me") showVisitor(true);
+  else if (go === "back") open();
+  else if (go === "librarian") toLibrarian();
   else {
     if (go === "out") keep(null);
     dialog.close();

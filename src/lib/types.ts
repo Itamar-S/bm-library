@@ -16,6 +16,8 @@ export interface RawBook {
   copies?: number;
   /** kept in the rare books cabinet, not on the mapped shelves */
   rare?: boolean;
+  /** stands with the books in English, at columns that are not mapped */
+  english?: boolean;
   /** id of the book this one is printed inside ("בתוך ספר") */
   parent?: string;
   /** another name for the parent, not a separate work */
@@ -57,6 +59,8 @@ export interface BookDetail extends BookCard {
   notes?: string;
   city?: string;
   host?: { id: string; title: string; code: string; vols?: number };
+  /** the volume on the shelf was marked as a book in English */
+  english: boolean;
   /** where to look on the shelves: the host volume for a bound work */
   shelfCode: string;
   /** section, sub-section and part names */

@@ -15,7 +15,6 @@ const SLOW_RUN = 4;
 const PATIENCE = 90;
 
 export class MotionResolution {
-  private step = 0;
   private last: number;
   private average = 0;
   private frames = 0;
@@ -23,13 +22,15 @@ export class MotionResolution {
   private patience = PATIENCE;
   private raised = false;
 
-  /** `full` is the pixel ratio at rest. In motion it never drops below `floor`. */
+  /** `full` is the pixel ratio at rest. In motion it starts `step` steps lower and never drops below `floor`. */
   constructor(
     readonly full: number,
     private floor = Math.min(full, Math.max(0.75, full / 2)),
+    private step = 0,
   ) {
     const reached = STEPS.findIndex((s) => full * s <= this.floor);
     this.last = reached < 0 ? STEPS.length - 1 : reached;
+    this.step = Math.min(step, this.last);
   }
 
   /** The pixel ratio for frames in motion. */

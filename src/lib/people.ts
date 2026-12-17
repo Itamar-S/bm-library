@@ -40,6 +40,27 @@ export function yearGroup(name: string | null): number | null {
 export const groupLabel = (name: string | null) =>
   !name ? "ללא קבוצה" : yearGroup(name) !== null && !name.includes("מחזור") ? `מחזור ${name}` : name;
 
+/** Groups that follow from the loans: their members change by themselves. */
+export const LATE = "מאחרים בהחזרה";
+export const HEAVY = "מעל הכמות";
+
+/** How a message reached the person who reads it. */
+export function sentTo(everyone: boolean, via?: string | null): string {
+  if (everyone) return "הודעה לכולם";
+  if (via === undefined) return "הודעה"; // a database without 20261218090000_message_groups.sql
+  if (!via) return "הודעה אישית";
+  if (via === LATE) return `הודעה ל${LATE}`;
+  if (via === HEAVY) return `הודעה למי ש${HEAVY}`;
+  return `${via.includes(", ") ? "הודעה לקבוצות" : "הודעה לקבוצה"}: ${via}`;
+}
+
+/** Groups with a word that starts like each word of the query; "מט" finds מחזור מ"ט. */
+export function groupMatches(label: string, query: string): boolean {
+  const words = normalizeText(query).split(" ").filter(Boolean);
+  const name = normalizeText(label).split(" ");
+  return !!words.length && words.every((w) => name.some((x) => x.startsWith(w)));
+}
+
 /** Year groups from the newest, then the others by name, then people without a group. */
 export function compareGroups(a: string | null, b: string | null): number {
   if (!a || !b) return Number(!a) - Number(!b);

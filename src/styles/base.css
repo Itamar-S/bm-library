@@ -5,7 +5,7 @@
 :root {
   color-scheme: dark;
   --bg: #0e1014;
-  --surface: rgba(22, 24, 30, 0.82);
+  /* Solid, not blurred glass: over the 3D view a blur is computed again for every frame */
   --surface-solid: #16181e;
   --raise: rgba(255, 255, 255, 0.045);
   --raise-hover: rgba(255, 255, 255, 0.085);
@@ -13,7 +13,7 @@
   --line-strong: rgba(255, 255, 255, 0.16);
   --text: #f4efe6;
   --muted: #a39d92;
-  --faint: #6f6a62;
+  --faint: #918b80;
   --gold: #f2c46b;
   --gold-soft: rgba(242, 196, 107, 0.14);
   --gold-ink: #1d1505;
@@ -22,7 +22,7 @@
   --radius: 18px;
   --radius-sm: 11px;
   --shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.25);
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
   --font: "Rubik Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
@@ -137,10 +137,81 @@ svg {
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
+  *::after,
+  *::backdrop {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
+}
+
+/* Every button answers the pointer the same way */
+.btn,
+.loan-take,
+.loan-back,
+.show-more,
+.mine button,
+.views button,
+.facets button {
+  transition:
+    background 0.18s,
+    border-color 0.18s,
+    color 0.18s,
+    opacity 0.18s,
+    scale 0.15s var(--ease);
+}
+
+:is(.btn, .loan-take, .loan-back, .show-more, .mine button, .views button, .facets button):active {
+  scale: 0.97;
+}
+
+/* Working: the label makes room for a turning ring, after a moment, so a quick answer does not flash */
+button[aria-busy="true"] {
+  position: relative;
+  pointer-events: none;
+}
+
+button[aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 18px;
+  height: 18px;
+  margin: auto;
+  border: 2px solid var(--text);
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation:
+    spin 0.7s linear infinite,
+    label-in 0.15s 0.12s both;
+}
+
+:is(.primary, .loan-take)[aria-busy="true"]::after {
+  border-color: var(--gold-ink);
+  border-inline-end-color: transparent;
+}
+
+button[aria-busy="true"]:not(.found button) {
+  animation: make-room 0.1s 0.12s both;
+}
+
+@keyframes make-room {
+  to {
+    color: transparent;
+  }
+}
+
+@keyframes label-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes spin {
+  to {
+    rotate: 1turn;
   }
 }
 
@@ -153,10 +224,22 @@ svg {
   border: 1px solid var(--line-strong);
 }
 
+.btn:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+
 .btn.primary {
   background: var(--gold);
   border-color: var(--gold);
   color: var(--gold-ink);
+}
+
+:is(.btn.primary, .loan-take):hover {
+  background: #f7d289;
+}
+
+.btn.danger {
+  color: var(--danger);
 }
 
 .btn.small {
@@ -174,6 +257,7 @@ svg {
 /* Entering a code, on any page */
 
 .access {
+  inset-block-end: var(--covered, 0px);
   width: min(380px, calc(100vw - 32px));
   padding: 24px;
   color: var(--text);
@@ -183,8 +267,80 @@ svg {
   box-shadow: var(--shadow);
 }
 
-.access::backdrop {
-  background: rgba(14, 16, 20, 0.86);
+/* Windows open in the middle of the screen: they rise a little, and leave faster than they came */
+
+dialog {
+  opacity: 0;
+  transform: translateY(24px) scale(0.96);
+  transition:
+    opacity 0.15s,
+    transform 0.15s,
+    overlay 0.15s allow-discrete,
+    display 0.15s allow-discrete;
+}
+
+dialog:not([open]) {
+  pointer-events: none;
+}
+
+dialog[open] {
+  opacity: 1;
+  transform: none;
+  transition-duration: 0.42s;
+  transition-timing-function: var(--ease);
+}
+
+dialog::backdrop {
+  background: rgba(14, 16, 20, 0.8);
+  opacity: 0;
+  transition:
+    opacity 0.22s,
+    overlay 0.22s allow-discrete,
+    display 0.22s allow-discrete;
+}
+
+dialog[open]::backdrop {
+  opacity: 1;
+  transition-duration: 0.42s;
+}
+
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: translateY(24px) scale(0.96);
+  }
+
+  dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+dialog :is(h2):focus {
+  outline: none; /* it only holds the keyboard's place */
+}
+
+.ask h2 {
+  font: 700 18px/1.4 var(--font);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.ask p {
+  font-size: 15px;
+  white-space: pre-line;
+}
+
+.ask-do {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.ask .btn {
+  height: auto;
+  min-height: 48px;
+  padding-block: 8px;
 }
 
 .access form,
@@ -202,14 +358,19 @@ svg {
   justify-self: center;
 }
 
-:is(.access, .card) label {
+:is(.access, .card, .login) label {
   display: grid;
   gap: 6px;
   font-size: 14px;
   color: var(--muted);
 }
 
-:is(.access, .card) input {
+/* Numbers read left to right but start where every other field does */
+input[dir="ltr"] {
+  text-align: right;
+}
+
+:is(.access, .card, .login) input {
   width: 100%;
   height: 48px;
   padding: 0 14px;
@@ -220,10 +381,392 @@ svg {
   border-radius: var(--radius-sm);
 }
 
+/* Rows that open: the arrow points at the text, and down once open */
+
+summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+/* At the end of the row: points down, and up when open */
+summary::before {
+  content: "";
+  flex: none;
+  order: 9;
+  width: 18px;
+  height: 18px;
+  margin-inline-start: auto;
+  background: var(--muted);
+  mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%23000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6.5 9.5 5.5 5.5 5.5-5.5"/></svg>')
+    center / contain no-repeat;
+  transition:
+    rotate 0.3s var(--ease),
+    background 0.18s;
+}
+
+summary:is([data-count], :has(> small, > .sum))::before {
+  margin-inline-start: 0;
+}
+
+summary:hover::before {
+  background: var(--text);
+}
+
+details[open] > summary::before {
+  background: var(--gold);
+  rotate: 180deg;
+}
+
+/* Scroll bars: a thin rounded one for the mouse; under a finger lists only fade at the end that has more */
+@media (pointer: fine) {
+  ::-webkit-scrollbar {
+    width: 12px;
+    height: 12px;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.14) padding-box;
+    border: 4px solid transparent;
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(255, 255, 255, 0.32);
+  }
+
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: var(--line-strong) transparent;
+    }
+  }
+}
+
+@media (pointer: coarse) {
+  :not(html, body) {
+    scrollbar-width: none;
+  }
+}
+
+@property --above {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --below {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@supports (animation-timeline: scroll()) {
+  .names {
+    mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent);
+    animation: more-to-see linear both;
+    animation-timeline: scroll(self);
+  }
+}
+
+@keyframes more-to-see {
+  from {
+    --above: 0px;
+    --below: 36px;
+  }
+
+  12%,
+  88% {
+    --above: 36px;
+    --below: 36px;
+  }
+
+  to {
+    --above: 36px;
+    --below: 0px;
+  }
+}
+
+:root {
+  interpolate-size: allow-keywords;
+}
+
+details::details-content {
+  height: 0;
+  opacity: 0;
+  overflow: clip;
+  overflow-clip-margin: 6px; /* focus rings */
+  transition:
+    height 0.38s var(--ease),
+    opacity 0.3s,
+    content-visibility 0.38s allow-discrete;
+}
+
+details[open]::details-content {
+  height: auto;
+  opacity: 1;
+}
+
+/* A list that is still on its way */
+
+.waiting,
+.loan-wait {
+  display: grid;
+  align-content: center;
+  gap: 9px;
+  min-height: 60px;
+}
+
+.waiting span:first-child,
+.loan-wait span:first-child {
+  width: 52%;
+}
+
+.waiting span:last-child,
+.loan-wait span:last-child {
+  width: 34%;
+}
+
+/* Facts in one line; when it is too short, whole facts move down and dates are not torn */
+
+:is(.loan, .loans, .my-book) .facts-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+p {
+  text-wrap: pretty; /* no single word on the last line */
+}
+
+/* Phone and catalog numbers are not torn at their hyphen */
+bdi[dir="ltr"] {
+  white-space: nowrap;
+}
+
+/* A number of things that wait */
+
+.badge {
+  flex: none;
+  min-width: 24px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 24px;
+  text-align: center;
+  white-space: nowrap;
+  background: var(--raise-hover);
+  border-radius: 999px;
+  animation: badge-in 0.4s var(--ease) both;
+}
+
+.badge.new {
+  color: var(--gold-ink);
+  background: var(--gold);
+}
+
+.badge.late {
+  color: #2a0c08;
+  background: var(--danger);
+}
+
+@keyframes badge-in {
+  from {
+    opacity: 0;
+    scale: 0.5;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* Screens: deeper comes in from the left, the way the arrows point, and back from the right */
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+
+@keyframes view-back {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+/* Between the catalog, the mapping page and the librarian's page */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+
+::view-transition-group(*) {
+  animation-duration: 0.44s;
+  animation-timing-function: var(--ease);
+}
+
+/* The old screen is nearly gone before the new one shows, so text never lies on text */
+::view-transition-old(*) {
+  animation-duration: 0.16s;
+}
+
+::view-transition-new(*) {
+  animation-duration: 0.32s;
+  animation-delay: 0.06s;
+}
+
 .access-error {
-  min-height: 1.5em;
   font-size: 14px;
   color: var(--danger);
+}
+
+.access-error:empty {
+  display: none;
+}
+
+/* Entering a code: the library's mark, a title, one field and one gold button, all in the middle */
+.code-form,
+.sign-in-page:has(.code-form) > h2 {
+  text-align: center;
+}
+
+.code-form h2,
+.sign-in-page:has(.code-form) > h2 {
+  font: 700 21px/1.3 var(--font);
+}
+
+.code-mark {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  margin: 2px auto 0;
+  background: var(--gold-soft);
+  border: 1px solid rgba(242, 196, 107, 0.22);
+  border-radius: 18px;
+}
+
+.code-mark .brand-mark {
+  width: 40px;
+  height: 40px;
+}
+
+.code-mark .brand-mark rect {
+  fill: none;
+}
+
+/* page() puts the title first; the mark stands above it */
+.sign-in-page > .code-mark {
+  order: -1;
+}
+
+/* The title and what it says stand together, apart from the field */
+.code-form label {
+  margin-top: 6px;
+}
+
+.code-form input {
+  height: 56px;
+  font-size: 20px;
+  letter-spacing: 0.12em;
+  text-align: center;
+  background: var(--raise);
+  transition:
+    background 0.2s,
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+
+.code-form input::placeholder {
+  font-size: 16px;
+  letter-spacing: 0;
+  color: var(--faint);
+}
+
+.code-form input:focus-visible {
+  outline: none;
+  border-color: var(--gold);
+  box-shadow: 0 0 0 4px var(--gold-soft);
+}
+
+.code-form input[aria-invalid="true"] {
+  background: rgba(240, 138, 126, 0.2);
+  border-color: var(--danger);
+  outline: none;
+  box-shadow: 0 0 0 4px rgba(240, 138, 126, 0.16);
+}
+
+.code-form input[aria-invalid="true"]::selection {
+  background: rgba(240, 138, 126, 0.4);
+}
+
+.code-form .btn.primary {
+  height: 52px;
+}
+
+/* The ways out are quiet text, so the gold button is the only thing that asks to be pressed */
+:is(.code-form .link, .sign-in-page:has(.code-form) .sign-in-foot .btn) {
+  display: inline-grid;
+  place-items: center;
+  height: 44px;
+  padding-inline: 14px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--muted);
+  text-decoration: none;
+  background: none;
+  border: 0;
+  border-radius: 12px;
+  transition:
+    background 0.18s,
+    color 0.18s,
+    scale 0.15s var(--ease);
+}
+
+:is(.code-form .link, .sign-in-page:has(.code-form) .sign-in-foot .btn):hover {
+  color: var(--text);
+  background: var(--raise);
+}
+
+.sign-in-page:has(.code-form) .sign-in-foot {
+  margin-inline: -14px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .test-banner {

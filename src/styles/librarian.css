@@ -1,10 +1,30 @@
 /* The librarian's page. */
 
+:root {
+  --page: 720px;
+  /* the title, the way back and the content share their edges */
+  --edge: max(16px, env(safe-area-inset-left), env(safe-area-inset-right), calc((100% - var(--page)) / 2));
+}
+
+html {
+  scrollbar-gutter: stable; /* moving between a short and a long part does not shift the middle */
+}
+
+@media (min-width: 1100px) {
+  :root {
+    --page: 1000px;
+  }
+}
+
 .bar {
+  position: sticky;
+  z-index: 2;
+  top: 0;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 16px;
+  min-height: 64px;
+  padding: calc(8px + env(safe-area-inset-top)) var(--edge) 8px;
   border-bottom: 1px solid var(--line);
   background: var(--surface-solid);
 }
@@ -20,7 +40,11 @@
   place-items: center;
   width: 44px;
   height: 44px;
+  margin-inline-start: -14px; /* the arrow itself stands on the edge */
   border-radius: 10px;
+  transition:
+    background 0.18s,
+    color 0.18s;
   color: var(--muted);
 }
 
@@ -35,9 +59,56 @@
 }
 
 main {
-  width: min(720px, 100%);
-  margin-inline: auto;
-  padding: 20px 16px 64px;
+  padding: 20px var(--edge) calc(64px + env(safe-area-inset-bottom));
+}
+
+/* A button on the home screen grows into its part (see flowTo in parts.ts): both keep their own size and fade */
+
+::view-transition-old(part),
+::view-transition-new(part) {
+  height: 100%;
+  object-fit: none;
+  object-position: right top;
+  overflow: clip;
+}
+
+/* The bar stays as it is and only its title changes */
+.bar {
+  view-transition-name: bar;
+}
+
+::view-transition-old(bar),
+::view-transition-new(bar) {
+  animation-duration: 0.2s;
+  animation-delay: 0s;
+}
+
+#pageTitle {
+  width: fit-content;
+  outline: none;
+  view-transition-name: title;
+}
+
+@supports not (view-transition-name: none) {
+  [data-part],
+  .home {
+    animation: view-in 0.28s var(--ease) both;
+  }
+}
+
+.login,
+#loanAll,
+#loanPeople,
+#messageGroupField,
+#messagePeople {
+  animation: home-in 0.28s var(--ease) both;
+}
+
+@keyframes home-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 #desk {
@@ -64,8 +135,26 @@ main {
 }
 
 .login {
-  max-width: 380px;
-  margin: 8vh auto 0;
+  width: min(340px, 100%);
+  margin: 0 auto;
+}
+
+/* Before signing in the page is only the form: the bar keeps the way back, and the form stands in the
+   middle of the screen, not of what is under the bar */
+main:has(> .login:not([hidden])) {
+  display: grid;
+  align-content: center;
+  min-height: calc(100dvh - 65px - var(--covered, 0px));
+  padding-block: 20px 84px;
+}
+
+.bar:has(+ main > .login:not([hidden])) {
+  background: none;
+  border-color: transparent;
+}
+
+.bar:has(+ main > .login:not([hidden])) h1 {
+  opacity: 0;
 }
 
 .row {
@@ -133,7 +222,13 @@ main {
   background: var(--text);
   color: var(--bg);
   font-weight: 600;
+  text-align: center;
   box-shadow: var(--shadow);
+  animation: toast-in 0.3s var(--ease) both;
+}
+
+.toast.out {
+  animation: toast-out 0.25s ease both;
 }
 
 @media (max-width: 480px) {
@@ -207,15 +302,15 @@ main {
 
 .panel summary {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  gap: 10px;
   min-height: 48px;
   font-weight: 600;
-  cursor: pointer;
 }
 
 .panel summary::after {
   content: attr(data-count);
+  margin-inline-start: auto;
   color: var(--muted);
   font-weight: 500;
 }
@@ -255,12 +350,49 @@ main {
   width: 100%;
   height: 48px;
   padding: 0 14px;
+  padding-inline-end: 38px;
+  overflow: hidden;
   font: inherit;
   font-size: 16px;
+  text-overflow: ellipsis;
   color: var(--text);
-  background: #101216;
+  appearance: none;
+  background: #101216
+    url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="%23a39d92" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m2 3 5 5 5-5"/></svg>')
+    left 14px center / 14px 11px no-repeat;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.card select option,
+.book select :is(option, optgroup) {
+  color: var(--text);
+  background: #101216;
+}
+
+/* Every field answers the pointer and the keyboard like the search box of the catalog */
+:is(.card, .book) :is(input, select, textarea) {
+  transition:
+    border-color 0.18s,
+    box-shadow 0.18s;
+}
+
+:is(.card, .book) textarea {
+  min-height: 112px;
+  max-height: 40dvh;
+  field-sizing: content; /* grows with the text */
+  resize: none;
+}
+
+:is(.card, .book) :is(input, select, textarea):hover {
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+:is(.card, .book) :is(input:not([type="checkbox"], [type="radio"]), select, textarea):focus {
+  border-color: rgba(242, 196, 107, 0.6);
+  outline: none;
+  box-shadow: 0 0 0 4px rgba(242, 196, 107, 0.12);
 }
 
 #sectionName {
@@ -280,19 +412,16 @@ main {
 .subs summary,
 .loose {
   display: grid;
-  grid-template-columns: 74px 1fr auto;
+  grid-template-columns: 66px 1fr auto 18px;
   align-items: center;
   gap: 10px;
   min-height: 48px;
   padding-block: 6px;
 }
 
-.subs summary {
-  cursor: pointer;
-}
-
 .subs bdi {
   color: var(--gold);
+  text-align: right; /* beside the arrow, also when it is one short number */
 }
 
 .subs small {
@@ -304,7 +433,7 @@ main {
 }
 
 .loose {
-  grid-template-columns: 74px 1fr;
+  grid-template-columns: 66px 1fr;
 }
 
 .loose .actions {
@@ -385,9 +514,11 @@ main {
   gap: 10px;
   width: 100%;
   min-height: 48px;
-  padding: 6px 4px;
+  padding: 6px 8px;
   text-align: start;
   overflow-wrap: anywhere;
+  border-radius: 10px;
+  transition: background 0.18s;
 }
 
 .found button:hover {
@@ -413,19 +544,17 @@ main {
 /* The book form */
 
 .book {
-  width: min(680px, 100vw);
+  width: min(680px, calc(100vw - 24px));
   max-width: none;
-  max-height: 100dvh;
+  max-height: calc(100dvh - 24px);
   padding: 20px 20px 0;
+  overscroll-behavior: contain;
+  scroll-padding-block: 20px 96px; /* a field is not hidden behind the buttons at the bottom */
   color: var(--text);
   background: var(--surface-solid);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-}
-
-.book::backdrop {
-  background: rgba(14, 16, 20, 0.86);
 }
 
 .book h2 {
@@ -478,7 +607,6 @@ main {
 
 .book textarea {
   padding-block: 10px;
-  resize: vertical;
 }
 
 .book select:disabled {
@@ -495,10 +623,63 @@ main {
   cursor: pointer;
 }
 
-.check input {
+.check input:is([type="checkbox"], [type="radio"]) {
+  display: grid;
+  flex: none;
+  place-content: center;
   width: 22px;
   height: 22px;
-  accent-color: var(--gold);
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1.5px solid var(--faint);
+  border-radius: 6px;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+.check input[type="radio"] {
+  border-radius: 50%;
+}
+
+.check input::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  background: var(--gold);
+  border-radius: 50%;
+  scale: 0;
+  transition: scale 0.2s var(--ease);
+}
+
+.check input[type="checkbox"]::before {
+  width: 12px;
+  height: 12px;
+  background: var(--gold-ink);
+  border-radius: 0;
+  clip-path: polygon(14% 47%, 0 62%, 40% 100%, 100% 18%, 85% 5%, 38% 70%);
+}
+
+.check input:checked {
+  border-color: var(--gold);
+}
+
+.check input[type="checkbox"]:checked {
+  background: var(--gold);
+}
+
+.check input:checked::before {
+  scale: 1;
+}
+
+@media (forced-colors: active) {
+  .check input {
+    appearance: auto;
+  }
 }
 
 .pair {
@@ -556,9 +737,8 @@ main {
   flex: 1 1 100%;
 }
 
-.btn.danger {
+.foot .danger {
   margin-inline-start: auto;
-  color: var(--danger);
 }
 
 @media (max-width: 480px) {
@@ -570,7 +750,7 @@ main {
 /* People */
 
 .narrow {
-  width: min(520px, 100vw);
+  width: min(520px, calc(100vw - 24px));
 }
 
 #findPerson {
@@ -583,10 +763,6 @@ main {
 
 .group-form {
   margin: 4px 0 10px;
-}
-
-.group-form .danger {
-  margin: 0;
 }
 
 .found .phone {
@@ -628,12 +804,6 @@ main {
   cursor: pointer;
 }
 
-.card .check input {
-  flex: none;
-  width: 22px;
-  height: 22px;
-}
-
 .check small {
   display: block;
   color: var(--muted);
@@ -657,7 +827,7 @@ main {
 
 .loans li {
   display: grid;
-  grid-template-columns: 170px 1fr auto;
+  grid-template-columns: minmax(150px, 24%) 1fr auto;
   align-items: center;
   gap: 6px 14px;
   min-height: 60px;
@@ -724,10 +894,6 @@ main {
   color: var(--muted);
 }
 
-.check input[type="radio"] {
-  accent-color: var(--gold);
-}
-
 .plain {
   margin: 0 0 12px;
   padding: 0;
@@ -781,21 +947,30 @@ main {
   gap: 14px;
 }
 
+@media (min-width: 1100px) {
+  .home {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
 .home a {
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 18px;
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 14px;
   min-height: 158px;
   padding: 20px;
   color: var(--text);
+  text-align: center;
   text-decoration: none;
   background: var(--surface-solid);
   border: 1px solid var(--line);
   border-radius: var(--radius);
   transition:
-    background 0.15s,
-    border-color 0.15s;
+    background 0.18s,
+    border-color 0.18s,
+    scale 0.15s var(--ease);
 }
 
 .home a:hover {
@@ -805,13 +980,34 @@ main {
 
 .home a:active {
   background: #22252d;
+  scale: 0.985;
 }
 
 .home svg {
-  width: 34px;
-  height: 34px;
+  grid-area: 1 / 1;
+  width: 48px;
+  height: 48px;
+  padding: 11px;
   color: var(--gold);
-  stroke-width: 1.5;
+  background: var(--gold-soft);
+  border-radius: 14px;
+  stroke-width: 1.6;
+  transition: scale 0.3s var(--ease);
+}
+
+.home a:hover svg {
+  scale: 1.06;
+}
+
+/* On the corner of the icon, like on the name button */
+.home .badge {
+  grid-area: 1 / 1;
+  align-self: start;
+  min-width: 28px;
+  font-size: 14px;
+  line-height: 28px;
+  translate: -28px -10px;
+  box-shadow: 0 0 0 3px var(--surface-solid);
 }
 
 .home b {
@@ -826,8 +1022,17 @@ main {
   color: var(--muted);
 }
 
-.home small.warn {
-  color: var(--gold);
+/* until its number arrives */
+.home small:empty::before {
+  content: "";
+  display: block;
+  width: 70%;
+  min-width: 84px;
+  height: 10px;
+  margin: 8px auto 0;
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--raise) 0%, var(--raise-hover) 50%, var(--raise) 100%) 0 0 / 200% 100%;
+  animation: shimmer 1.3s linear infinite;
 }
 
 /* Folded parts */
@@ -847,29 +1052,6 @@ main {
   gap: 10px;
   min-height: 52px;
   font-weight: 600;
-  cursor: pointer;
-  list-style: none;
-}
-
-.fold > summary::-webkit-details-marker,
-.edit-group > summary::-webkit-details-marker {
-  display: none;
-}
-
-.fold > summary::before {
-  content: "";
-  flex: none;
-  width: 8px;
-  height: 8px;
-  margin-inline: 3px 4px;
-  border: solid var(--gold);
-  border-width: 0 0 2px 2px;
-  rotate: 45deg;
-  transition: rotate 0.15s;
-}
-
-.fold[open] > summary::before {
-  rotate: -45deg;
 }
 
 .fold > summary small {
@@ -926,6 +1108,14 @@ main {
   margin-bottom: 12px;
 }
 
+/* Finding, and beside it adding */
+.find-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: end;
+  gap: 10px;
+}
+
 #loanFilter .filters {
   grid-template-columns: 1fr 1fr;
   margin-bottom: 0;
@@ -965,14 +1155,16 @@ main {
   border-top: 0;
 }
 
-/* The first button is the widest: seven parts */
+/* The first button is the widest: seven parts fill the rows */
 
 .home a:first-child {
   grid-column: 1 / -1;
-  flex-direction: row;
-  align-items: center;
-  justify-content: start;
-  min-height: 112px;
+}
+
+@media (min-width: 1100px) {
+  .home a:first-child {
+    grid-column: span 2;
+  }
 }
 
 /* What a loan is, at a glance */
@@ -995,8 +1187,8 @@ main {
 }
 
 .tag.late {
-  color: #2a0c08;
-  background: var(--danger);
+  color: var(--danger);
+  background: rgba(240, 138, 126, 0.14);
 }
 
 .tag.done {
@@ -1005,34 +1197,97 @@ main {
 }
 
 .views {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  max-width: 480px;
   margin-bottom: 18px;
+  padding: 4px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+}
+
+/* the gold behind the chosen one slides to the next */
+.views::before {
+  content: "";
+  position: absolute;
+  inset-block: 4px;
+  inset-inline-start: 4px;
+  width: calc((100% - 16px) / 3);
+  background: var(--gold);
+  border-radius: 11px;
+  transition: translate 0.32s var(--ease);
+}
+
+.views:has(:nth-child(2)[aria-pressed="true"])::before {
+  translate: calc(-100% - 4px);
+}
+
+.views:has(:nth-child(3)[aria-pressed="true"])::before {
+  translate: calc(-200% - 8px);
 }
 
 .views button {
+  position: relative;
   min-height: 44px;
-  padding-inline: 16px;
+  padding-inline: 4px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--muted);
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
+  border-radius: 11px;
 }
 
-.views [aria-pressed="true"] {
+.views button:hover {
+  color: var(--text);
+}
+
+.views [aria-pressed="true"],
+.views [aria-pressed="true"]:hover {
   color: var(--gold-ink);
-  background: var(--gold);
-  border-color: var(--gold);
+}
+
+@media (forced-colors: active) {
+  .views [aria-pressed="true"] {
+    forced-color-adjust: none;
+    color: HighlightText;
+    background: Highlight;
+  }
 }
 
 .views i {
-  margin-inline-start: 7px;
+  margin-inline-start: 5px;
   font-style: normal;
 }
 
 .views i:empty {
   display: none;
+}
+
+@media (max-width: 400px) {
+  .views button {
+    padding-inline: 0;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  .views i {
+    margin-inline-start: 3px;
+  }
+
+  .foot .btn {
+    padding-inline: 13px;
+  }
+
+  .days {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.borrowers:empty {
+  margin: 0;
 }
 
 .borrowers,
@@ -1050,11 +1305,9 @@ main {
 .borrowers summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   min-height: 60px;
   padding-block: 6px;
-  cursor: pointer;
 }
 
 .borrowers small,
@@ -1065,18 +1318,28 @@ main {
 }
 
 .sum {
+  display: flex;
   flex: none;
-  text-align: end;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: end;
+  gap: 2px 8px;
+  margin-inline-start: auto;
 }
 
 .sum .tag {
-  margin: 0 8px 0 0;
+  margin: 0;
+}
+
+@media (max-width: 480px) {
+  .sum {
+    flex-direction: column;
+    align-items: end;
+  }
 }
 
 .borrowers .inner {
   margin: 0 0 10px;
-  padding-inline-start: 12px;
-  border-inline-start: 2px solid var(--line-strong);
 }
 
 .borrowers .inner li {
@@ -1131,7 +1394,6 @@ main {
   background: rgba(0, 0, 0, 0.3);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
-  resize: vertical;
 }
 
 .chosen-list {
@@ -1147,15 +1409,117 @@ main {
 }
 
 .chosen {
-  min-height: 40px;
+  min-height: 44px;
   padding-inline: 14px;
   font-size: 14px;
   background: var(--raise-hover);
   border-radius: 999px;
 }
 
-.card .sent-head {
-  margin-top: 28px;
+#referralForm {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+#referralList {
+  margin-top: 8px;
+}
+
+.pick {
+  max-height: 46dvh;
+  margin-top: 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.pick ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pick li {
+  padding-inline: 12px;
+}
+
+.pick > ul > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.pick li.muted {
+  padding-block: 12px;
+  font-size: 14px;
+}
+
+.pick li li {
+  padding-inline: 0;
+}
+
+.pick small {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.pick-group {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.pick-group details {
+  flex: 1;
+  min-width: 0;
+}
+
+.pick summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pick summary small {
+  margin-inline-start: auto;
+}
+
+/* Writing, and beside it what was sent */
+.two {
+  display: grid;
+  gap: 32px;
+}
+
+.two > * {
+  min-width: 0;
+}
+
+@media (min-width: 1100px) {
+  .two {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+    gap: 48px;
+  }
+}
+
+.sent > li:not(.waiting, .muted) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 0 14px;
+}
+
+.sent > li > :is(p, small, details) {
+  grid-column: 1;
+}
+
+.sent > li > .btn {
+  grid-area: 1 / 2 / span 2;
 }
 
 .sent > li {
@@ -1173,8 +1537,8 @@ main {
 .sent summary {
   display: flex;
   align-items: center;
-  min-height: 40px;
+  gap: 8px;
+  min-height: 44px;
   font-size: 14px;
   color: var(--gold);
-  cursor: pointer;
 }
