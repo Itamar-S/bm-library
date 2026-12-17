@@ -1574,7 +1574,7 @@ body:not(.can-mark) .english {
 
   /* The transformed part below the screen must stay outside the scrollport. */
   .view {
-    bottom: min(100%, var(--sheet-y, 0px));
+    bottom: min(100%, var(--room, 0px));
   }
 
   .grabber {
@@ -2101,6 +2101,7 @@ body:not(.can-mark) .english {
   gap: 8px;
   min-height: 72px;
   padding: 11px 16px;
+  background: var(--surface-solid); /* the page passes behind it while the sheet moves */
   border-top: 1px solid var(--line);
 }
 
