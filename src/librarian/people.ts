@@ -1,5 +1,6 @@
 // The people card: groups and their people, one person's form, and the list from Excel.
 
+import { ask, askLeave, working } from "../lib/ask";
 import type { Cell } from "../lib/books";
 import {
   byGroup,
@@ -28,6 +29,10 @@ let desk: Desk;
 let people: Person[] = [];
 let groups: { id: number; name: string }[] = [];
 let stamp: string | null = null;
+/** What the form was filled from: the database refuses to save over anything newer. */
+let seen: string | null = null;
+let opening = 0;
+let answer = "";
 let editing: Person | null = null;
 let before = "";
 let busy = false;
@@ -36,6 +41,9 @@ let busy = false;
 export async function loadPeople(): Promise<boolean> {
   const res = await desk.call<{ stamp: string | null; groups: typeof groups; people: Person[] }>("librarian_people");
   if (!res) return false;
+  const now = JSON.stringify(res);
+  if (now === answer) return true;
+  answer = now;
   ({ people, groups, stamp } = res);
   show();
   return true;
@@ -58,7 +66,7 @@ const personHtml = (p: Person, withGroup = false) =>
 function show() {
   $("peopleState").textContent = people.length
     ? `${count(people.length)} ב-${n(groups.length)} קבוצות.`
-    : "עדיין אין כאן אנשים. אפשר לייבא רשימה מאקסל או להוסיף אחד אחד.";
+    : "עוד אין כאן אנשים. ייבאו רשימה מאקסל או הוסיפו אחד אחד.";
   setStatus("people", people.length ? `${count(people.length)}, ${n(groups.length)} קבוצות` : "הרשימה עוד ריקה");
   $<HTMLButtonElement>("exportPeople").disabled = !people.length;
   const open = new Set(
@@ -109,19 +117,37 @@ const dialog = () => $<HTMLDialogElement>("personDialog");
 const form = () => $<HTMLFormElement>("personForm");
 const input = (field: string) => form().elements.namedItem(field) as HTMLInputElement;
 const snapshot = () => JSON.stringify(FIELDS.map((f) => input(f).value));
-const leave = () => !busy && (snapshot() === before || confirm("לצאת בלי לשמור את השינויים?"));
+const leave = async () => !busy && (snapshot() === before || askLeave());
 
 async function openPerson(id: number | null) {
-  if (!(await loadPeople())) return;
-  editing = id === null ? null : (people.find((p) => p.id === id) ?? null);
-  if (id !== null && !editing) return desk.toast("האדם הזה כבר לא ברשימה.");
+  // The form opens with what is in memory; a change by someone else arrives a moment later
+  if (stamp === null && !(await loadPeople())) return;
+  const person = id === null ? null : (people.find((p) => p.id === id) ?? null);
+  if (id !== null && !person) return desk.toast("האדם הזה כבר לא ברשימה.");
+  fillForm(person);
+  dialog().showModal();
+  if (person) $("personHeading").focus({ preventScroll: true });
+  else input("family").focus();
+  const now = ++opening;
+  if (!(await loadPeople()) || now !== opening || !dialog().open) return;
+  const fresh = person && people.find((p) => p.id === person.id);
+  if (fresh === undefined) {
+    dialog().close();
+    return desk.toast("האדם הזה כבר לא ברשימה.");
+  }
+  if (JSON.stringify(fresh) === JSON.stringify(person)) seen = stamp;
+  // A form that was already touched keeps its stamp, so saving it is refused
+  else if (snapshot() === before) fillForm(fresh);
+}
+
+function fillForm(person: Person | null) {
+  editing = person;
+  seen = stamp;
   $("personHeading").textContent = editing ? "עריכת אדם" : "אדם חדש";
   for (const field of FIELDS) input(field).value = editing?.[field] ?? "";
   $("personError").textContent = "";
   $("removePerson").hidden = !editing;
   before = snapshot();
-  dialog().showModal();
-  input("family").focus();
 }
 
 async function savePerson(sameOk = false) {
@@ -134,19 +160,19 @@ async function savePerson(sameOk = false) {
   busy = true;
   const res = await desk.call<{ same?: boolean; unchanged?: boolean }>("save_person", {
     p_id: editing?.id ?? null,
-    p_stamp: stamp,
+    p_stamp: seen,
     p_person: value,
     p_same_ok: sameOk,
   });
   busy = false;
   if (!res) return;
   if (res.same) {
-    if (confirm("כבר יש בקבוצה הזאת אדם בשם הזה. לשמור בכל זאת?")) await savePerson(true);
+    if (await ask("כבר יש בקבוצה הזאת אדם בשם הזה. לשמור בכל זאת?", { yes: "שמירה" })) await savePerson(true);
     return;
   }
   dialog().close();
   desk.toast(res.unchanged ? "לא היה שינוי" : "נשמר");
-  if (!res.unchanged) await changed();
+  if (!res.unchanged) void changed();
 }
 
 async function changed() {
@@ -154,13 +180,17 @@ async function changed() {
 }
 
 /** For the buttons that only ask and do. */
-async function run(question: string, name: string, args: Record<string, unknown>, done: string) {
-  if (busy || !confirm(question)) return;
+async function run(question: string, body: string, name: string, args: Record<string, unknown>, done: string) {
+  if (busy || !(await ask(question, { body, yes: "הסרה", danger: true }))) return;
   busy = true;
   let res = await desk.call<{ loans?: number }>(name, args);
   if (res?.loans) {
     const still = res.loans === 1 ? "עדיין רשום כאן ספר מושאל אחד" : `עדיין רשומים כאן ${n(res.loans)} ספרים מושאלים`;
-    res = confirm(`${still}. להסיר בכל זאת? ההשאלות יישארו פתוחות ברשימת ההשאלות.`)
+    res = (await ask(`${still}. להסיר בכל זאת?`, {
+      body: "ההשאלות יישארו פתוחות ברשימת ההשאלות.",
+      yes: "הסרה",
+      danger: true,
+    }))
       ? await desk.call(name, { ...args, p_loans_ok: true })
       : null;
   }
@@ -181,7 +211,8 @@ async function saveGroup(id: number | null, name: string): Promise<boolean> {
       return false;
     }
     const other = byGroup(people).find((g) => g.name === args.p_name)?.people.length ?? 0;
-    if (!confirm(`כבר יש קבוצה בשם "${args.p_name}" (${count(other)}). לאחד את שתי הקבוצות?`)) return false;
+    const body = `כבר יש קבוצה בשם "${args.p_name}" (${count(other)}).`;
+    if (!(await ask("לאחד את שתי הקבוצות?", { body, yes: "איחוד" }))) return false;
     res = await desk.call("save_group", { ...args, p_merge: true });
   }
   if (!res) return false;
@@ -294,11 +325,13 @@ export function initPeople(host: Desk) {
   desk = host;
   $("personSearch").addEventListener("input", search);
   $("findPerson").addEventListener("submit", (ev) => ev.preventDefault());
-  $("newPerson").addEventListener("click", () => void openPerson(null));
-  $("newGroup").addEventListener("submit", async (ev) => {
+  $("newPerson").addEventListener("click", (ev) => void working(ev.currentTarget as Element, () => openPerson(null)));
+  $("newGroup").addEventListener("submit", (ev) => {
     ev.preventDefault();
     const field = $("newGroup").querySelector("input")!;
-    if (await saveGroup(null, field.value)) field.value = "";
+    void working(ev.submitter, async () => {
+      if (await saveGroup(null, field.value)) field.value = "";
+    });
   });
   const file = $<HTMLInputElement>("peopleFile");
   file.addEventListener("change", () => {
@@ -323,9 +356,10 @@ export function initPeople(host: Desk) {
     if (!target.closest("[data-remove-group]")) return;
     const group = groups.find((g) => g.id === Number(target.closest<HTMLElement>("[data-group]")!.dataset.group))!;
     const inside = people.filter((p) => p.group === group.name).length;
-    const also = inside ? ` ${count(inside)} יוסרו יחד איתה.` : "";
+    const also = inside ? `${count(inside)} יוסרו יחד איתה. ` : "";
     void run(
-      `להסיר את הקבוצה "${group.name}"?${also} אפשר לבטל ביומן הפעולות.`,
+      `להסיר את הקבוצה "${group.name}"?`,
+      `${also}אפשר לבטל ביומן הפעולות.`,
       "remove_group",
       { p_id: group.id, p_count: inside },
       "הקבוצה הוסרה",
@@ -334,21 +368,23 @@ export function initPeople(host: Desk) {
   $("peopleGroups").addEventListener("submit", (ev) => {
     ev.preventDefault();
     const f = ev.target as HTMLFormElement;
-    void saveGroup(Number(f.closest<HTMLElement>("[data-group]")!.dataset.group), f.querySelector("input")!.value);
+    const id = Number(f.closest<HTMLElement>("[data-group]")!.dataset.group);
+    void working(ev.submitter, () => saveGroup(id, f.querySelector("input")!.value));
   });
 
   form().addEventListener("submit", (ev) => {
     ev.preventDefault();
-    void savePerson();
+    void working(ev.submitter, () => savePerson());
   });
   form().addEventListener("input", () => ($("personError").textContent = ""));
-  $("closePerson").addEventListener("click", () => leave() && dialog().close());
+  $("closePerson").addEventListener("click", async () => (await leave()) && dialog().close());
   $("removePerson").addEventListener("click", () => {
     const who = editing!;
-    const ask = `להסיר את ${fullName(who)} מהרשימה? אפשר לבטל ביומן הפעולות.`;
-    void run(ask, "remove_person", { p_id: who.id }, "האדם הוסר");
+    const question = `להסיר את ${fullName(who)} מהרשימה?`;
+    void run(question, "אפשר לבטל ביומן הפעולות.", "remove_person", { p_id: who.id }, "האדם הוסר");
   });
-  dialog().addEventListener("cancel", (ev) => {
-    if (!leave()) ev.preventDefault();
+  dialog().addEventListener("cancel", async (ev) => {
+    ev.preventDefault();
+    if (await leave()) dialog().close();
   });
 }

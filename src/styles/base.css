@@ -13,7 +13,7 @@
   --line-strong: rgba(255, 255, 255, 0.16);
   --text: #f4efe6;
   --muted: #a39d92;
-  --faint: #6f6a62;
+  --faint: #918b80;
   --gold: #f2c46b;
   --gold-soft: rgba(242, 196, 107, 0.14);
   --gold-ink: #1d1505;
@@ -139,8 +139,78 @@ svg {
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
+}
+
+/* Every button answers the pointer the same way */
+.btn,
+.loan-take,
+.loan-back,
+.show-more,
+.mine button,
+.views button,
+.facets button {
+  transition:
+    background 0.18s,
+    border-color 0.18s,
+    color 0.18s,
+    opacity 0.18s,
+    scale 0.15s var(--ease);
+}
+
+:is(.btn, .loan-take, .loan-back, .show-more, .mine button, .views button, .facets button):active {
+  scale: 0.97;
+}
+
+/* Working: the label makes room for a turning ring, after a moment, so a quick answer does not flash */
+button[aria-busy="true"] {
+  position: relative;
+  pointer-events: none;
+}
+
+button[aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 18px;
+  height: 18px;
+  margin: auto;
+  border: 2px solid var(--text);
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+  animation:
+    spin 0.7s linear infinite,
+    label-in 0.15s 0.12s both;
+}
+
+:is(.primary, .loan-take)[aria-busy="true"]::after {
+  border-color: var(--gold-ink);
+  border-inline-end-color: transparent;
+}
+
+button[aria-busy="true"]:not(.found button) {
+  animation: make-room 0.1s 0.12s both;
+}
+
+@keyframes make-room {
+  to {
+    color: transparent;
+  }
+}
+
+@keyframes label-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes spin {
+  to {
+    rotate: 1turn;
   }
 }
 
@@ -153,10 +223,22 @@ svg {
   border: 1px solid var(--line-strong);
 }
 
+.btn:hover {
+  background: rgba(255, 255, 255, 0.13);
+}
+
 .btn.primary {
   background: var(--gold);
   border-color: var(--gold);
   color: var(--gold-ink);
+}
+
+:is(.btn.primary, .loan-take):hover {
+  background: #f7d289;
+}
+
+.btn.danger {
+  color: var(--danger);
 }
 
 .btn.small {
@@ -183,8 +265,80 @@ svg {
   box-shadow: var(--shadow);
 }
 
-.access::backdrop {
-  background: rgba(14, 16, 20, 0.86);
+/* Windows open in the middle of the screen: they rise a little, and leave faster than they came */
+
+dialog {
+  opacity: 0;
+  transform: translateY(24px) scale(0.96);
+  transition:
+    opacity 0.15s,
+    transform 0.15s,
+    overlay 0.15s allow-discrete,
+    display 0.15s allow-discrete;
+}
+
+dialog:not([open]) {
+  pointer-events: none;
+}
+
+dialog[open] {
+  opacity: 1;
+  transform: none;
+  transition-duration: 0.34s;
+  transition-timing-function: var(--ease);
+}
+
+dialog::backdrop {
+  background: rgba(14, 16, 20, 0.8);
+  opacity: 0;
+  transition:
+    opacity 0.15s,
+    overlay 0.15s allow-discrete,
+    display 0.15s allow-discrete;
+}
+
+dialog[open]::backdrop {
+  opacity: 1;
+  transition-duration: 0.28s;
+}
+
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: translateY(24px) scale(0.96);
+  }
+
+  dialog[open]::backdrop {
+    opacity: 0;
+  }
+}
+
+dialog :is(h2):focus {
+  outline: none; /* it only holds the keyboard's place */
+}
+
+.ask h2 {
+  font: 700 18px/1.4 var(--font);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.ask p {
+  font-size: 15px;
+  white-space: pre-line;
+}
+
+.ask-do {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.ask .btn {
+  height: auto;
+  min-height: 48px;
+  padding-block: 8px;
 }
 
 .access form,
@@ -209,6 +363,11 @@ svg {
   color: var(--muted);
 }
 
+/* Numbers read left to right but start where every other field does */
+input[dir="ltr"] {
+  text-align: right;
+}
+
 :is(.access, .card) input {
   width: 100%;
   height: 48px;
@@ -218,6 +377,176 @@ svg {
   background: rgba(0, 0, 0, 0.3);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
+}
+
+/* Rows that open: the arrow points at the text, and down once open */
+
+summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline: 3px 4px;
+  border: solid var(--gold);
+  border-width: 0 0 2px 2px;
+  rotate: 45deg;
+  transition: rotate 0.25s var(--ease);
+}
+
+details[open] > summary::before {
+  rotate: -45deg;
+}
+
+:root {
+  interpolate-size: allow-keywords;
+}
+
+details::details-content {
+  height: 0;
+  opacity: 0;
+  overflow: clip;
+  overflow-clip-margin: 6px; /* focus rings */
+  transition:
+    height 0.28s var(--ease),
+    opacity 0.2s,
+    content-visibility 0.28s allow-discrete;
+}
+
+details[open]::details-content {
+  height: auto;
+  opacity: 1;
+}
+
+/* A list that is still on its way */
+
+.waiting,
+.loan-wait {
+  display: grid;
+  align-content: center;
+  gap: 9px;
+  min-height: 60px;
+}
+
+.waiting span:first-child,
+.loan-wait span:first-child {
+  width: 52%;
+}
+
+.waiting span:last-child,
+.loan-wait span:last-child {
+  width: 34%;
+}
+
+/* Facts in one line; when it is too short, whole facts move down and dates are not torn */
+
+:is(.loan, .loans, .my-book) .facts-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+p {
+  text-wrap: pretty; /* no single word on the last line */
+}
+
+/* Phone and catalog numbers are not torn at their hyphen */
+bdi[dir="ltr"] {
+  white-space: nowrap;
+}
+
+/* A number of things that wait */
+
+.badge {
+  flex: none;
+  min-width: 24px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 24px;
+  text-align: center;
+  white-space: nowrap;
+  background: var(--raise-hover);
+  border-radius: 999px;
+  animation: badge-in 0.4s var(--ease) both;
+}
+
+.badge.new {
+  color: var(--gold-ink);
+  background: var(--gold);
+}
+
+.badge.late {
+  color: #2a0c08;
+  background: var(--danger);
+}
+
+@keyframes badge-in {
+  from {
+    opacity: 0;
+    scale: 0.5;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
+/* Screens: deeper comes in from the left, the way the arrows point, and back from the right */
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+
+@keyframes view-back {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+
+/* Between the catalog, the mapping page and the librarian's page */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+
+::view-transition-group(*) {
+  animation-duration: 0.34s;
+  animation-timing-function: var(--ease);
+}
+
+/* The old screen is nearly gone before the new one shows, so text never lies on text */
+::view-transition-old(*) {
+  animation-duration: 0.12s;
+}
+
+::view-transition-new(*) {
+  animation-duration: 0.22s;
+  animation-delay: 0.04s;
 }
 
 .access-error {

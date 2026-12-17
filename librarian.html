@@ -15,7 +15,7 @@
       <a class="back" id="back" href="./" aria-label="חזרה לקטלוג">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7" /></svg>
       </a>
-      <h1 id="pageTitle">ספרן</h1>
+      <h1 id="pageTitle" tabindex="-1">ספרן</h1>
       <button type="button" id="signOut" class="btn small" hidden>יציאה</button>
     </header>
 
@@ -130,7 +130,7 @@
           </div>
         </section>
 
-        <section class="card" data-part="messages" aria-label="הודעות" hidden>
+        <section class="card two" data-part="messages" aria-label="הודעות" hidden>
           <form id="messageForm" novalidate>
             <fieldset class="to">
               <legend>למי לשלוח</legend>
@@ -146,8 +146,7 @@
             </div>
             <label>ההודעה<textarea id="messageBody" rows="4" maxlength="2000"></textarea></label>
             <p class="muted">
-              ההודעה מופיעה באתר אחרי שבוחרים שם, בלי התראה לטלפון. אין סיסמה אישית, ולכן גם אחרים יכולים לראות אותה. אל
-              תכתבו בה דברים פרטיים.
+              ההודעה תופיע באתר, בלי התראה לטלפון. גם אחרים יכולים לראות אותה, אז אל תכתבו דברים פרטיים.
             </p>
             <p id="messageError" class="form-error" role="alert"></p>
             <div class="actions">
@@ -155,16 +154,18 @@
               <span id="messageTo" class="muted" role="status"></span>
             </div>
           </form>
-          <h2 class="sent-head">הודעות שנשלחו</h2>
-          <ul id="sentList" class="sent"></ul>
+          <div>
+            <h2>הודעות שנשלחו</h2>
+            <ul id="sentList" class="sent"></ul>
+          </div>
         </section>
 
         <section class="card" data-part="books" aria-label="ספרים" hidden>
-          <form id="findBook" role="search">
+          <form id="findBook" class="find-row" role="search">
             <label>חיפוש לפי שם, מחבר או מספר<input type="search" id="bookSearch" /></label>
+            <button type="button" id="newBook" class="btn primary">ספר חדש</button>
           </form>
           <ul id="bookResults" class="found" aria-live="polite"></ul>
-          <button type="button" id="newBook" class="btn primary">ספר חדש</button>
           <div class="folds">
             <details class="fold">
               <summary>ייבוא וייצוא לאקסל</summary>
@@ -204,7 +205,7 @@
             </details>
             <details class="fold">
               <summary>דוח חריגים</summary>
-              <p class="muted">ספרים בלי מספר, מספרים כפולים, ועוד שורות שכדאי לבדוק.</p>
+              <p class="muted">ספרים בלי מספר, מספרים כפולים ושורות נוספות לבדיקה.</p>
               <button type="button" id="showReport" class="btn">הצגת הדוח</button>
               <div id="reportPanel" class="panel" hidden></div>
             </details>
@@ -213,11 +214,11 @@
 
         <section class="card" id="peopleCard" data-part="people" aria-label="אנשים" hidden>
           <p id="peopleState" class="muted"></p>
-          <form id="findPerson" role="search">
+          <form id="findPerson" class="find-row" role="search">
             <label>חיפוש לפי שם<input type="search" id="personSearch" /></label>
+            <button type="button" id="newPerson" class="btn primary">אדם חדש</button>
           </form>
           <ul id="personResults" class="found" aria-live="polite"></ul>
-          <button type="button" id="newPerson" class="btn primary">אדם חדש</button>
           <div class="folds">
             <details class="fold" id="groupsFold">
               <summary>קבוצות ומחזורים</summary>
@@ -278,7 +279,7 @@
         </section>
 
         <section class="card" data-part="log" aria-label="יומן" hidden>
-          <p class="muted">כל מה שנעשה, מהחדש לישן. אפשר לבטל פעולה כל עוד לא נעשה אחריה שינוי באותו דבר.</p>
+          <p class="muted">אפשר לבטל פעולה כל עוד הפריט לא השתנה אחריה.</p>
           <ul id="log" class="list"></ul>
           <button type="button" id="moreLog" class="show-more" hidden>הצג עוד</button>
         </section>
@@ -293,18 +294,22 @@
             <details class="fold">
               <summary>כללי השאלה<small id="rulesNow"></small></summary>
               <form id="loanRules">
-                <p>שדה ריק הוא בלי הגבלה. שינוי הימים חל על השאלות חדשות בלבד.</p>
+                <p class="muted">
+                  כשהשדה ריק אין הגבלה. ימי ההשאלה חלים רק על השאלות חדשות. מי שעובר את הכמות רואה הודעה ויכול לשאול בכל
+                  זאת.
+                </p>
                 <div class="row">
                   <label>ימי השאלה<input id="loanDays" inputmode="numeric" dir="ltr" maxlength="4" /></label>
                   <label>כמות מרבית לאדם<input id="loanMax" inputmode="numeric" dir="ltr" maxlength="4" /></label>
                   <button type="submit" class="btn">שמירה</button>
                 </div>
-                <p class="muted">מי שעובר את הכמות מקבל הודעה, אבל ההשאלה לא נחסמת.</p>
               </form>
             </details>
             <details class="fold">
               <summary>החלפת קודים</summary>
-              <p class="muted">החלפת קוד הספרייה תדרוש מכל הטלפונים להזין את הקוד החדש. מחשבי הספרייה לא יושפעו.</p>
+              <p class="muted">
+                אחרי החלפת קוד הספרייה צריך להזין את הקוד החדש בכל טלפון. מחשבי הספרייה יישארו מחוברים.
+              </p>
               <form class="row" data-code="library">
                 <label>
                   קוד ספרייה חדש
@@ -339,7 +344,7 @@
 
     <dialog id="bookDialog" class="book" aria-labelledby="bookHeading">
       <form id="bookForm" novalidate autocomplete="off">
-        <h2 id="bookHeading"></h2>
+        <h2 id="bookHeading" tabindex="-1"></h2>
 
         <fieldset>
           <legend>מקום בספרייה</legend>
@@ -390,7 +395,7 @@
 
     <dialog id="personDialog" class="book narrow" aria-labelledby="personHeading">
       <form id="personForm" novalidate autocomplete="off">
-        <h2 id="personHeading"></h2>
+        <h2 id="personHeading" tabindex="-1"></h2>
         <div class="pair">
           <label>שם משפחה<input name="family" maxlength="100" /></label>
           <label>שם פרטי<input name="first_name" maxlength="100" /></label>
@@ -415,13 +420,13 @@
 
     <dialog id="loanDialog" class="book narrow" aria-labelledby="loanHeading">
       <form id="loanForm" novalidate autocomplete="off">
-        <h2 id="loanHeading">תיקון השאלה</h2>
+        <h2 id="loanHeading" tabindex="-1">תיקון השאלה</h2>
         <p id="loanBook"></p>
         <label>מושאל אצל<select name="person"></select></label>
         <label id="loanVolField">כרך<input name="vol" dir="ltr" inputmode="numeric" maxlength="4" /></label>
         <fieldset id="loanDueField">
           <legend id="loanDue" aria-live="polite"></legend>
-          <div class="actions">
+          <div class="actions days">
             <button type="button" class="btn small" data-days="7">עוד 7 ימים</button>
             <button type="button" class="btn small" data-days="14">עוד 14</button>
             <button type="button" class="btn small" data-days="30">עוד 30</button>

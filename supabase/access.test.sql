@@ -79,6 +79,13 @@ begin
   perform set_config('request.headers', '{"cf-connecting-ip":"192.0.2.2"}', true);
   boss := public.sign_in('librarian', '123456') ->> 'token'; assert boss is not null, 'others are not';
   reset role;
+  -- the time of the last call is written once a minute, and keeps a librarian who works signed in
+  update app.sessions set last_seen = now() - interval '29 minutes' where role = 'librarian';
+  assert public.whoami(boss) ->> 'role' = 'librarian', 'a working librarian';
+  assert exists (select 1 from app.sessions where role = 'librarian' and last_seen = now()), 'the time is written';
+  update app.sessions set last_seen = now() - interval '30 seconds' where role = 'librarian';
+  assert public.whoami(boss) ->> 'role' = 'librarian', 'still working';
+  assert not exists (select 1 from app.sessions where role = 'librarian' and last_seen = now()), 'not written at every call';
   update app.sessions set last_seen = now() - interval '31 minutes' where role = 'librarian';
   assert public.whoami(boss) ->> 'role' is null, 'idle librarian';
   raise notice 'ALL PASSED';

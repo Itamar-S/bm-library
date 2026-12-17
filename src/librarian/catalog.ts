@@ -43,7 +43,7 @@ let working = false;
 export function showCatalogState(total: number | undefined) {
   count = total;
   $("catalogState").textContent = count
-    ? `${n(count)} ספרים במסד הנתונים.`
+    ? `${n(count)} ספרים בקטלוג.`
     : "הקטלוג עדיין מגיע מקובץ האקסל הישן. ייבוא ראשון יעביר אותו לכאן.";
   setControls();
 }
@@ -85,11 +85,11 @@ async function readSheet(file: File): Promise<Cell[][]> {
 // ---- Report
 
 const bookLine = (b: LibraryBook, extra = "") =>
-  `<li><bdi dir="ltr">${e(b.code ?? "—")}</bdi><span>${e(b.title ?? "ללא שם")}</span>${extra ? `<small>${extra}</small>` : ""}</li>`;
+  `<li><bdi dir="ltr">${e(b.code ?? "ללא")}</bdi><span>${e(b.title ?? "ללא שם")}</span>${extra ? `<small>${extra}</small>` : ""}</li>`;
 
 /** The same, opening the book's form. */
 const bookButton = (b: LibraryBook, extra = "") =>
-  `<li><button type="button" data-book="${b.id}"><bdi dir="ltr">${e(b.code ?? "—")}</bdi><span>${e(b.title ?? "ללא שם")}${extra ? `<small>${extra}</small>` : ""}</span></button></li>`;
+  `<li><button type="button" data-book="${b.id}"><bdi dir="ltr">${e(b.code ?? "ללא")}</bdi><span>${e(b.title ?? "ללא שם")}${extra ? `<small>${extra}</small>` : ""}</span></button></li>`;
 
 const more = (total: number) =>
   total > LISTED ? `<li><span></span><small>ועוד ${n(total - LISTED)}</small></li>` : "";
@@ -206,9 +206,7 @@ async function runImport(list: LibraryBook[], fileName: string, button: HTMLElem
   });
   if (!done) return;
   closePanels();
-  void reloadBooks();
-  void loadSections();
-  await desk.refresh();
+  void Promise.all([reloadBooks(), loadSections(), desk.refresh()]);
   desk.toast(`הייבוא הושלם. נוספו: ${n(done.added)}, עודכנו: ${n(done.changed)}`);
 }
 
