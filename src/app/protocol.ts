@@ -1,5 +1,6 @@
 // Messages between the page and the catalog worker.
 
+import type { Also } from "../lib/referrals";
 import type { BookCard, BookDetail, SearchMode, Section } from "../lib/types";
 
 export interface SearchResult {
@@ -11,6 +12,10 @@ export interface SearchResult {
   counts: number[];
   /** the query was searched as a catalog number, so in the whole library */
   byNumber: boolean;
+  /** referrals this search followed: their results are in it too */
+  also: Also[];
+  /** names that start with what was typed */
+  hints: Also[];
   /** when it was one number and not a range */
   number?: {
     code: string;
@@ -38,7 +43,9 @@ export type WorkerRequest =
       offset: number;
       limit: number;
     }
-  | { type: "book"; seq: number; id: string };
+  | { type: "book"; seq: number; id: string }
+  /** something changed on this device: ask the database again */
+  | { type: "refresh"; seq: number };
 
 export type WorkerResponse =
   | { type: "ready"; total: number; sections: Section[]; fresh: boolean }

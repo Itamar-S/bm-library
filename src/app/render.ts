@@ -1,5 +1,6 @@
 // HTML for result cards, browse sections and the book page. Every value goes through escapeHtml.
 
+import type { Also } from "../lib/referrals";
 import type { ShelfHit } from "../lib/shelves";
 import type { BookCard, BookDetail, Section } from "../lib/types";
 import { compressNumbers, escapeHtml as e } from "../lib/text";
@@ -227,6 +228,32 @@ export function detailHtml(b: BookDetail): string {
       ${boundHtml(b.subs, "data-open")}
     </div>`;
 }
+
+const referralHtml = (a: Also): string =>
+  a.book
+    ? `<button type="button" class="link" data-id="${e(a.book)}">${e(a.to)}</button>`
+    : `<button type="button" class="link" data-query="${e(a.to)}">${e(a.to)}</button>`;
+
+/** "תלמוד המערב ← תלמוד ירושלמי": why the results hold more than what was typed. */
+export function alsoHtml(also: Also[], hints: Also[]): string {
+  const followed = also.map(
+    (a) => `<p class="also"><b>${e(a.word)}</b> <span aria-label="ראו גם">←</span> ${referralHtml(a)}</p>`,
+  );
+  const offered = hints.map(
+    (a) =>
+      `<p class="also"><button type="button" class="link" data-query="${e(a.word)}">${e(a.word)}</button> <span aria-label="ראו גם">←</span> ${e(a.to)}</p>`,
+  );
+  return [...followed, ...offered].join("");
+}
+
+/** For a book that was marked as one in English. */
+export const englishHtml = () =>
+  `<p class="loc-rare loc-english"><b>נמצא בין הספרים באנגלית, בעמודות ${ltr("N1-N3")}.</b> המדף המדויק לא ידוע.</p>
+    <button type="button" class="link" data-show-english>הצגה במפה</button>`;
+
+/** Under the location: whoever holds the book can say, or take back, that it is in English. */
+export const englishButton = (on: boolean) =>
+  `<button type="button" class="link english" data-english="${on ? "off" : "on"}">${on ? "הספר לא באנגלית? ביטול הסימון" : "הספר באנגלית? סימון"}</button>`;
 
 /** Instead of shelves, for a book that is not on them. */
 export const rareHtml = () => `<p class="loc-rare"><b>נמצא בארון הספרים הנדירים.</b> לקבלת גישה פנו לספרן.</p>`;

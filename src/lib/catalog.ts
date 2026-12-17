@@ -5,9 +5,13 @@
 //   aliases - other names that point to it ("... - ראה: ..."), used only for searching
 
 import type { Book, RawBook } from "./types";
+import type { Referral } from "./referrals";
 import { authorLine, normalizeText } from "./text";
 
-export function linkCatalog(raw: RawBook[]): {
+export function linkCatalog(
+  raw: RawBook[],
+  referrals: Referral[] = [],
+): {
   entries: Book[];
   groups: Book[];
   byId: Map<string, Book>;
@@ -33,6 +37,10 @@ export function linkCatalog(raw: RawBook[]): {
     }
   }
   for (const b of entries) b.nAliases = b.aliases.map((a) => a.nTitle).join(" ");
+  for (const r of referrals) {
+    const b = r.book ? byId.get(r.book) : undefined;
+    if (b) b.nAliases = `${b.nAliases} ${normalizeText(r.word)}`.trim();
+  }
 
   const groups = entries.filter((b) => !b.host).sort((a, b) => a.code.localeCompare(b.code) || a.index - b.index);
   return { entries, groups, byId };
@@ -40,15 +48,15 @@ export function linkCatalog(raw: RawBook[]): {
 
 /**
  * Every (code, volume) on the shelves, sorted: a multi-volume set gives one item per volume.
- * The mapping page uses it to suggest where the next shelf starts, so rare books, which stand in
- * their own cabinet, are left out.
+ * The mapping page uses it to suggest where the next shelf starts, so rare books and books in
+ * English, which stand elsewhere, are left out.
  */
 export function shelfIndex(raw: RawBook[]): { code: string; vol: number | null }[] {
-  const rare = new Set(raw.filter((b) => b.rare).map((b) => b.id));
+  const elsewhere = new Set(raw.filter((b) => b.rare || b.english).map((b) => b.id));
   const seen = new Set<string>();
   const out: { code: string; vol: number | null }[] = [];
   for (const b of raw) {
-    if (rare.has(b.id) || (b.parent && rare.has(b.parent))) continue;
+    if (elsewhere.has(b.id) || (b.parent && elsewhere.has(b.parent))) continue;
     const vols = b.vols && b.vols > 1 ? Array.from({ length: b.vols }, (_, i) => i + 1) : [null];
     for (const vol of vols) {
       const key = `${b.code}|${vol}`;

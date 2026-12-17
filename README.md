@@ -73,6 +73,14 @@ Three views (`src/scene/navigation.ts`): the 3D model, a walk among the shelves 
 
 Words are searched inside the open section, listed sub-section or shelf (`?in=100-199`), and without one the results are counted by section. A catalog number is an address: it is found in the whole library whatever section is open, with the numbers around it, or with its place when no book has it (`numberQuery`, `neighbors` in `src/lib/search.ts`).
 
+### Referrals
+
+Catalog cards such as "ירושלמי ראה תלמוד ירושלמי" are kept in `app.referrals`, not as books. `src/lib/referrals.ts` adds their searches to what was typed and shows both. A `name` counts when it is the whole search; a `word` is a second spelling, inside any search and in both directions. The librarian edits them under "ספרים". `supabase/data/20261218_referrals.sql` converted the entries once.
+
+### Books in English
+
+They stand at columns N1-N3, which are not mapped. Whoever chose a name can mark a book, or take the mark back (`mark_english`); its page then shows those columns.
+
 ## Sections
 
 A section is the first digit of a book's number. Sub-sections hold one three-digit number or several in a row, and may be divided into parts. The librarian's page edits them (names, numbers, merging, splitting); every change is a new version in `app.section_trees` and can be undone. `src/lib/sections-default.json` is the library's original list, used until the database answers.

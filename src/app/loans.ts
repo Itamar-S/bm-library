@@ -113,7 +113,7 @@ function render() {
 }
 
 /** One call at a time. Asks for a name and a code when they are missing, and tries once more. */
-async function act<T extends { error?: string }>(call: (person: number) => Promise<T>): Promise<T | null> {
+export async function act<T extends { error?: string }>(call: (person: number) => Promise<T>): Promise<T | null> {
   if (busy) return null;
   let who = currentVisitor() ?? (await askWho());
   if (!who) return null;

@@ -43,7 +43,14 @@ export class CatalogClient {
 
   async search(req: Omit<Extract<WorkerRequest, { type: "search" }>, "type" | "seq">): Promise<SearchResult> {
     const res = await this.ask({ type: "search", ...req });
-    return res.type === "search" ? res : { total: 0, items: [], all: 0, counts: [], byNumber: false };
+    return res.type === "search"
+      ? res
+      : { total: 0, items: [], all: 0, counts: [], byNumber: false, also: [], hints: [] };
+  }
+
+  /** Asks for changes again; they arrive through onReady. */
+  refresh() {
+    this.worker.postMessage({ type: "refresh", seq: 0 } satisfies WorkerRequest);
   }
 
   async book(id: string): Promise<BookDetail | null> {

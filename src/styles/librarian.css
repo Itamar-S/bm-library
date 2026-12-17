@@ -1154,6 +1154,16 @@ main {
   border-radius: 999px;
 }
 
+#referralForm {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+#referralList {
+  margin-top: 8px;
+}
+
 .pick {
   max-height: 46dvh;
   margin-top: 8px;

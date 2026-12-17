@@ -137,7 +137,25 @@ function collectHits(groups: Book[], score: (book: Book) => number): SearchHit[]
     }
     if (best > 0) hits.push({ group, score: best, matched });
   }
-  return hits.sort(
-    (a, b) => b.score - a.score || a.group.code.localeCompare(b.group.code) || a.group.index - b.group.index,
-  );
+  return hits.sort(byScore);
+}
+
+const byScore = (a: SearchHit, b: SearchHit) =>
+  b.score - a.score || a.group.code.localeCompare(b.group.code) || a.group.index - b.group.index;
+
+/** One list from what was typed (first) and the other ways to say it, which count a little less. */
+export function mergeHits([own = [], ...others]: SearchHit[][]): SearchHit[] {
+  const merged = new Map(own.map((h) => [h.group, h]));
+  for (const h of others.flat()) {
+    const score = h.score * 0.95;
+    const known = merged.get(h.group);
+    if (!known) merged.set(h.group, { ...h, score });
+    else if (known.score < score || h.matched.size)
+      merged.set(h.group, {
+        group: h.group,
+        score: Math.max(known.score, score),
+        matched: new Set([...known.matched, ...h.matched]),
+      });
+  }
+  return [...merged.values()].sort(byScore);
 }

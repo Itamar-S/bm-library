@@ -8,6 +8,7 @@ import { initMessages, loadMessages } from "./messages";
 import { initMove } from "./move";
 import { initParts, setStatus, showFirst } from "./parts";
 import { initPeople, loadPeople } from "./people";
+import { initReferrals, loadReferrals } from "./referrals";
 import { initSections, loadSections } from "./sections";
 import { hebrewDateTime } from "../lib/hebrew-date";
 import { rpc } from "../lib/rest";
@@ -47,6 +48,8 @@ interface Entry {
     target?: string;
     text?: string;
     count?: number;
+    word?: string;
+    on?: boolean;
     vols?: number[];
     days?: number | null;
     max?: number | null;
@@ -79,6 +82,10 @@ const UNDOABLE: Record<string, string> = {
   return: "את ההחזרה",
   edit_loan: "את התיקון",
   remove_loan: "את המחיקה",
+  mark_english: "את הסימון הזה",
+  make_referrals: "את הפיכת הרשומות להפניות",
+  save_referral: "את שמירת ההפניה",
+  remove_referral: "את הסרת ההפניה",
   send_message: "את שליחת ההודעה",
   remove_message: "את מחיקת ההודעה",
   import_people: "את ייבוא האנשים",
@@ -175,7 +182,22 @@ const describeMove = (d: Entry["detail"]) =>
 
 const describeMessage = (d: Entry["detail"]) => `הודעה אל ${e(d.to)}: "${e(d.text)}"`;
 
+/** Marking a book as one in English, and what was done to referrals. Null for anything else. */
+function describeCatalog(action: string, d: Entry["detail"]): string | null {
+  const referral = `"${e(d.word)}" ← "${e(d.to)}"`;
+  if (action === "mark_english")
+    return `${d.on ? "סומן כספר באנגלית" : "בוטל הסימון באנגלית"}: ${d.code ? `<bdi dir="ltr">${e(d.code)}</bdi> ` : ""}${e(d.title)}${d.name ? ` (${e(d.name)})` : ""}`;
+  if (action === "make_referrals") return `${(d.count ?? 0).toLocaleString("he")} רשומות "ראה" הפכו להפניות`;
+  if (action === "save_referral") return `הפניה: ${referral}`;
+  if (action === "remove_referral") return `הסרת הפניה: ${referral}`;
+  return null;
+}
+
 function describe(a: Entry): string {
+  const catalog =
+    describeCatalog(a.action, a.detail) ??
+    (a.action === "undo" ? describeCatalog(a.detail.action ?? "", a.detail) : null);
+  if (catalog) return a.action === "undo" ? `ביטול: ${catalog}` : catalog;
   if (PEOPLE_ACTIONS.has(a.action)) return describePeople(a.action, a.detail);
   if (LOAN_ACTIONS.has(a.action)) return describeLoan(a.action, a.detail);
   const label = e(a.detail.label);
@@ -307,6 +329,7 @@ initCatalog({ call, toast, refresh });
 initSections({ call, toast, refresh });
 initBooks({ call, toast, refresh });
 initPeople({ call, toast, refresh });
+initReferrals({ call, toast, refresh });
 initLoans({ call, toast, refresh });
 initMove({ call, toast, refresh }, reloadBooks);
 initMessages({ call, toast, refresh }, loadLoans);
@@ -356,6 +379,7 @@ desk.addEventListener("click", async (ev) => {
     closePanels();
     void loadLoans();
     if (action === "send_message" || action === "remove_message") void loadMessages();
+    if (action!.endsWith("_referral") || action === "make_referrals") void loadReferrals();
     if (PEOPLE_ACTIONS.has(action!)) void loadPeople();
     else if (action !== "save_shelves" && !LOAN_ACTIONS.has(action!)) {
       void reloadBooks();

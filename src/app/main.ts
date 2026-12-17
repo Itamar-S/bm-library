@@ -13,14 +13,19 @@ import {
   type Submission,
 } from "../lib/shelves";
 import type { BookDetail, SearchMode, Section } from "../lib/types";
+import { token } from "../lib/access";
+import { rpc } from "../lib/rest";
 import { compressNumbers, escapeHtml, padCode } from "../lib/text";
 import type { LibraryScene } from "../scene/library";
 import { nextView, startView, type NavMode } from "../scene/nav-math";
 import { CatalogClient } from "./catalog-client";
 import {
+  alsoHtml,
   cardHtml,
   colName,
   detailHtml,
+  englishButton,
+  englishHtml,
   facetsHtml,
   findRange,
   locHtml,
@@ -37,7 +42,7 @@ import {
 } from "./render";
 import { initMine } from "./mine";
 import { initSheet } from "./sheet";
-import { initLoans, showLoanSection } from "./loans";
+import { act, initLoans, showLoanSection } from "./loans";
 import { initSignIn } from "./sign-in";
 import "../lib/test-banner";
 
@@ -250,7 +255,7 @@ async function runSearch(resetScroll = true) {
     return;
   }
   const parts = partsOfScope();
-  const { total, items, all, counts, number, byNumber } = await ask(q, 0);
+  const { total, items, all, counts, number, byNumber, also, hints } = await ask(q, 0);
   if (seq !== searchSeq) return;
   state.total = total;
   state.shown = items.length;
@@ -272,7 +277,8 @@ async function runSearch(resetScroll = true) {
     listHead.textContent = total
       ? `${total === 1 ? "נמצא" : "נמצאו"} ${booksText(total)}${outside ? `, ועוד ${outside.toLocaleString()} מחוץ למדור` : ""}`
       : "";
-    results.innerHTML = total
+    results.innerHTML = alsoHtml(also, hints);
+    results.innerHTML += total
       ? (byNumber ? "" : facetsHtml(parts, counts)) + cards
       : outside
         ? `<p class="empty">לא נמצאו ספרים עבור “${escapeHtml(q)}” בתוך ${escapeHtml(within!.label)}.<br>
@@ -453,6 +459,12 @@ function renderLocation(fly: boolean) {
     if (stood) scene?.show(chosenView);
     return;
   }
+  if (b.english) {
+    currentHits = [];
+    body.innerHTML = englishHtml() + englishButton(true);
+    if (fly) focusEnglish();
+    return;
+  }
   if (shelfLoadFailed) {
     body.innerHTML = `<p class="muted">לא ניתן לטעון את מפת המדפים כרגע.</p>`;
     return;
@@ -460,8 +472,31 @@ function renderLocation(fly: boolean) {
   if (!ranges) return;
   const { hits, missingVols } = findLocations(ranges, b.shelfCode, b.shelfVols);
   currentHits = hits;
-  body.innerHTML = locHtml(hits, missingVols, shelvesFor, b.place);
+  body.innerHTML = locHtml(hits, missingVols, shelvesFor, b.place) + englishButton(false);
   if (fly) focusHits(hits);
+}
+
+/** The columns of the books in English, all their shelves. */
+function focusEnglish() {
+  colTip.hidden = true;
+  const hits = ["n1", "n2", "n3"].flatMap((col) =>
+    Array.from({ length: shelvesFor(col) }, (_, i) => ({ col, shelf: i + 1, vols: [] })),
+  );
+  scene?.focus(hits, "ספרים באנגלית · N1-N3");
+}
+
+async function markEnglish(on: boolean) {
+  const book = state.detail;
+  if (!book) return;
+  const res = await act((person) =>
+    rpc<{ error?: string }>("mark_english", { p_token: token(), p_person: person, p_book: Number(book.id), p_on: on }),
+  );
+  if (!res) return;
+  toast(on ? "סומן כספר באנגלית. תודה!" : "הסימון בוטל");
+  catalog.refresh();
+  if (state.detail?.id !== book.id) return;
+  state.detail = { ...state.detail, english: on };
+  renderLocation(true);
 }
 
 function focusHits(hits: ShelfHit[]) {
@@ -483,6 +518,12 @@ detailView.addEventListener("click", (ev) => {
   if (action === "back") return closeDetail();
   if (action === "share") return void share();
   if (toggleBound(t)) return;
+  const english = t.closest<HTMLElement>("[data-english]");
+  if (english) return void markEnglish(english.dataset.english === "on");
+  if (t.closest("[data-show-english]")) {
+    sheet.half();
+    return focusEnglish();
+  }
   const open = t.closest<HTMLElement>("[data-open]");
   if (open) return void openBook(open.dataset.open!);
   const hit = t.closest<HTMLElement>("[data-hit]");

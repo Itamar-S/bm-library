@@ -2,11 +2,20 @@
 // search, so typing never competes with the 3D view for the main thread.
 
 import { linkCatalog } from "../lib/catalog";
-import { syncBooks, syncSections } from "../lib/data";
-import { inRange, neighbors, numberQuery, searchGroups, type NumberQuery, type SearchHit } from "../lib/search";
+import { syncBooks, syncReferrals, syncSections } from "../lib/data";
+import { follow, hints, type Also, type Referral } from "../lib/referrals";
+import {
+  inRange,
+  mergeHits,
+  neighbors,
+  numberQuery,
+  searchGroups,
+  type NumberQuery,
+  type SearchHit,
+} from "../lib/search";
 import { browseSections, DEFAULT_SECTIONS, placeOf } from "../lib/sections";
 import { authorLine } from "../lib/text";
-import type { Book, BookCard, BookDetail } from "../lib/types";
+import type { Book, BookCard, BookDetail, RawBook, SearchMode } from "../lib/types";
 import type { SearchResult, WorkerRequest, WorkerResponse } from "./protocol";
 
 const post = (msg: WorkerResponse) => postMessage(msg);
@@ -14,7 +23,9 @@ const post = (msg: WorkerResponse) => postMessage(msg);
 let tree = DEFAULT_SECTIONS;
 let groups: Book[] = [];
 let byId = new Map<string, Book>();
-let last: { key: string; hits: SearchHit[] } = { key: "", hits: [] };
+let raw: RawBook[] = [];
+let referrals: Referral[] = [];
+let last: { key: string; hits: SearchHit[]; also: Also[] } = { key: "", hits: [], also: [] };
 
 function toCard(b: Book, matched: Set<Book> = new Set()): BookCard {
   return {
@@ -46,6 +57,7 @@ function toDetail(b: Book): BookDetail {
     notes: b.notes,
     city: b.city,
     host: b.host ? { id: b.host.id, title: b.host.title || "", code: b.host.code, vols: b.host.vols } : undefined,
+    english: !!shelf.english,
     shelfCode: shelf.code,
     place: placeOf(tree, shelf.code),
     shelfVols: shelf.vols || 0,
@@ -83,16 +95,41 @@ syncSections((now) => {
   if (groups.length) post({ type: "sections", sections: browse() });
 }).catch((err: unknown) => console.warn("sections:", err)); // the built-in list stays
 
-const synced = syncBooks((rows, fresh) => {
-  ({ groups, byId } = linkCatalog(rows));
-  last = { key: "", hits: [] };
+function link(fresh: boolean) {
+  ({ groups, byId } = linkCatalog(raw, referrals));
+  last = { key: "", hits: [], also: [] };
   post({ type: "ready", total: groups.length, sections: browse(), fresh });
-}).catch((err: unknown) => post({ type: "error", message: err instanceof Error ? err.message : String(err) }));
+}
+
+const sync = () =>
+  syncBooks((rows, fresh) => {
+    raw = rows;
+    link(fresh);
+  });
+const synced = sync().catch((err: unknown) =>
+  post({ type: "error", message: err instanceof Error ? err.message : String(err) }),
+);
+
+syncReferrals((rows) => {
+  referrals = rows;
+  if (groups.length) link(true);
+}).catch((err: unknown) => console.warn("referrals:", err)); // searching works without them
+
+/** What was typed, and what the referrals add to it. */
+function search(q: string, mode: SearchMode): Pick<typeof last, "hits" | "also"> {
+  if (!q) return { hits: everything(), also: [] };
+  const own = searchGroups(groups, q, mode);
+  // A number is an address, and a title is not an author's name
+  if (mode === "code" || (numberQuery(q, mode) && own.length)) return { hits: own, also: [] };
+  const { queries, also } = follow(q, referrals, mode !== "author");
+  if (!queries.length) return { hits: own, also };
+  return { hits: mergeHits([own, ...queries.map((x) => searchGroups(groups, x, mode))]), also };
+}
 
 onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
   if (data.type === "search") {
     const key = `${data.mode}\u0000${data.q}`;
-    if (key !== last.key) last = { key, hits: data.q ? searchGroups(groups, data.q, data.mode) : everything() };
+    if (key !== last.key) last = { key, ...search(data.q, data.mode) };
     const query = numberQuery(data.q, data.mode);
     // "613" with no such catalog number was searched as a word
     const byNumber =
@@ -111,8 +148,12 @@ onmessage = async ({ data }: MessageEvent<WorkerRequest>) => {
         return hits.reduce((n, h) => n + Number(test(h.group.code)), 0);
       }),
       byNumber,
+      also: last.also,
+      hints: byNumber || data.offset || data.mode === "author" ? [] : hints(data.q, referrals),
       number: byNumber ? numberInfo(query!) : undefined,
     });
+  } else if (data.type === "refresh") {
+    await sync().catch((err: unknown) => console.warn("catalog:", err));
   } else {
     // A shared link can point to a book added since the cached catalog.
     if (!byId.has(data.id)) await synced;

@@ -964,6 +964,38 @@ button.link {
   display: block;
 }
 
+.loc-english {
+  margin-bottom: 8px;
+  background: rgba(242, 196, 109, 0.08);
+  border-color: rgba(242, 196, 109, 0.3);
+}
+
+.loc-body > .link {
+  min-height: 40px;
+  font: inherit;
+  font-size: 14px;
+}
+
+.english {
+  display: block;
+}
+
+.also {
+  margin: 0;
+  padding: 4px 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.also b {
+  color: var(--text);
+}
+
+.also .link {
+  min-height: 32px;
+  font: inherit;
+}
+
 .card.skeleton {
   display: flex;
   padding: 13px 14px;

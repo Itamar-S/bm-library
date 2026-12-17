@@ -175,6 +175,33 @@
               </div>
               <div id="importPanel" class="panel" aria-live="polite" hidden></div>
             </details>
+            <details class="fold" id="referralFold">
+              <summary>הפניות בחיפוש ("ראה")</summary>
+              <p class="muted">
+                שמות אחרים וכתיבים שהחיפוש מכיר. הוא מציג תמיד גם את מה שהוקלד וגם את מה שההפניה מוסיפה.
+                <span id="referralCount"></span>
+              </p>
+              <form id="referralForm" novalidate>
+                <b id="referralTitle">הפניה חדשה</b>
+                <label class="check"
+                  ><input type="radio" name="kind" value="name" checked /><span
+                    >שם אחר (תלמוד המערב ← תלמוד ירושלמי)</span
+                  ></label
+                >
+                <label class="check"
+                  ><input type="radio" name="kind" value="word" /><span>שני כתיבים (חדושי = חידושי)</span></label
+                >
+                <label>מה שמחפשים<input name="word" maxlength="100" autocomplete="off" /></label>
+                <label>להציג גם תוצאות של<input name="target" maxlength="100" autocomplete="off" /></label>
+                <div class="actions">
+                  <button type="submit" class="btn primary">שמירה</button>
+                  <button type="button" id="cancelReferral" class="btn" hidden>ביטול העריכה</button>
+                  <button type="button" id="removeReferral" class="btn" hidden>הסרה</button>
+                </div>
+              </form>
+              <label>חיפוש ברשימה<input type="search" id="referralSearch" autocomplete="off" /></label>
+              <ul id="referralList" class="found"></ul>
+            </details>
             <details class="fold">
               <summary>דוח חריגים</summary>
               <p class="muted">ספרים בלי מספר, מספרים כפולים, ועוד שורות שכדאי לבדוק.</p>
