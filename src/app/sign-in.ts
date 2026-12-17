@@ -3,7 +3,7 @@
 // forgotten after a few idle minutes, so the next person does not act under it.
 
 import { STORE } from "../config";
-import { codeForm, errorText, keepToken, MARK, token, type Role } from "../lib/access";
+import { codeForm, errorText, keepToken, MARK, token, type Role, type Who } from "../lib/access";
 import { calm, EASE, foldAway, waitingRows, working } from "../lib/ask";
 import { hebrewDate, hebrewDateTime } from "../lib/hebrew-date";
 import { isLate } from "../lib/loans";
@@ -117,10 +117,13 @@ function openWindow(draw: () => void) {
   // Show the first page in one layout, without focusing an empty dialog first.
   draw();
   if (!dialog.open) {
-    const search = matchMedia("(pointer: fine)").matches && dialog.querySelector('input[type="search"]');
-    const field = dialog.querySelector(".code-form input") || search;
-    (field || dialog.querySelector("h2")!).setAttribute("autofocus", "");
+    dialog.querySelector("h2")!.setAttribute("autofocus", "");
     dialog.showModal();
+    // Phones open the keyboard only for a field that gets the focus during the tap itself
+    const code = dialog.querySelector<HTMLInputElement>(".code-form input");
+    const search = dialog.querySelector<HTMLInputElement>('input[type="search"]');
+    if (code) code.focus();
+    else if (search) focusField(search);
   }
 }
 
@@ -211,12 +214,24 @@ async function askPeople() {
   return res;
 }
 
+/** Known before the first tap: a library that is not open to everyone wants a code from this device. */
+let locked = false;
+const askLocked = () =>
+  rpc<Who>("whoami", { p_token: null }).then(
+    (who) => (locked = !who.open),
+    () => {},
+  );
+
 async function chooseName() {
   chosen = false;
+  const coded = locked && !people.length && !token();
   if (people.length) showNamePage();
-  const now = people.length ? turn : page("מי אתם?", waiting(6), { list: true });
+  else if (coded) askCode("library");
+  else page("מי אתם?", waiting(6), { list: true });
+  const now = turn;
   const res = await askPeople().catch(() => null);
   if (!dialog.open || now !== turn) return;
+  if (coded && (!res || res.error)) return;
   if (!res) {
     if (people.length) return;
     const again = `<button type="button" class="btn primary" data-go="names">ניסיון נוסף</button>`;
@@ -528,6 +543,7 @@ export function initSignIn(target: HTMLButtonElement, showBook: (id: string) => 
   openBook = showBook;
   document.body.append(dialog);
   recall();
+  if (!token()) void askLocked();
   button.addEventListener("click", open);
   addEventListener("storage", (ev) => {
     if (ev.key === KEY) recall();
