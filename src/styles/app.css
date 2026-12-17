@@ -1022,22 +1022,55 @@ button.link {
   display: block;
 }
 
-.loc-english {
-  margin-bottom: 8px;
-  background: rgba(242, 196, 109, 0.08);
-  border-color: rgba(242, 196, 109, 0.3);
-}
-
-.loc-body > .link {
-  min-height: 44px;
-  font: inherit;
+/* A quiet row with a switch */
+.english {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  min-height: 52px;
+  margin-top: 8px;
+  padding: 8px 14px;
   font-size: 14px;
+  text-align: start;
+  background: var(--raise);
+  border-radius: 14px;
 }
 
-.loc-body > .english {
+.english small {
   display: block;
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--muted);
+}
+
+.english i {
+  flex: none;
+  width: 42px;
+  height: 24px;
+  padding: 3px;
+  background: var(--line-strong);
+  border-radius: 999px;
+  transition: background 0.25s var(--ease);
+}
+
+.english i::before {
+  content: "";
+  display: block;
+  width: 18px;
+  height: 18px;
+  background: var(--text);
+  border-radius: 50%;
+  transition: translate 0.25s var(--ease);
+}
+
+.english[aria-checked="true"] i {
+  background: var(--gold);
+}
+
+.english[aria-checked="true"] i::before {
+  translate: -18px;
+  background: var(--gold-ink);
 }
 
 .also {

@@ -24,8 +24,8 @@ import {
   cardHtml,
   colName,
   detailHtml,
-  englishButton,
   englishHtml,
+  englishSwitch,
   facetsHtml,
   findRange,
   locHtml,
@@ -485,7 +485,7 @@ function renderLocation(fly: boolean) {
   }
   if (b.english) {
     currentHits = [];
-    body.innerHTML = englishHtml() + englishButton(true);
+    body.innerHTML = englishHtml() + englishSwitch(true);
     if (fly) focusEnglish();
     return;
   }
@@ -496,7 +496,7 @@ function renderLocation(fly: boolean) {
   if (!ranges) return;
   const { hits, missingVols } = findLocations(ranges, b.shelfCode, b.shelfVols);
   currentHits = hits;
-  body.innerHTML = locHtml(hits, missingVols, shelvesFor, b.place) + englishButton(false);
+  body.innerHTML = locHtml(hits, missingVols, shelvesFor, b.place) + englishSwitch(false);
   if (fly) focusHits(hits);
 }
 
@@ -509,18 +509,25 @@ function focusEnglish() {
   scene?.focus(hits, "ספרים באנגלית · N1-N3");
 }
 
-async function markEnglish(on: boolean) {
+async function markEnglish(toggle: HTMLElement) {
   const book = state.detail;
-  if (!book) return;
+  if (!book || toggle.ariaDisabled) return;
+  const on = toggle.ariaChecked !== "true";
+  // It moves under the finger, and back if the answer is no
+  toggle.ariaChecked = String(on);
+  toggle.ariaDisabled = "true";
   const res = await act((person) =>
     rpc<{ error?: string }>("mark_english", { p_token: token(), p_person: person, p_book: Number(book.id), p_on: on }),
   );
-  if (!res) return;
+  toggle.ariaDisabled = null;
+  if (!res) return void (toggle.ariaChecked = String(!on));
   toast(on ? "סומן כספר באנגלית. תודה!" : "הסימון בוטל");
   catalog.refresh();
   if (state.detail?.id !== book.id) return;
   state.detail = { ...state.detail, english: on };
+  const held = document.activeElement === toggle;
   renderLocation(true);
+  if (held) detailView.querySelector<HTMLElement>(".english")?.focus({ preventScroll: true, focusVisible: false });
 }
 
 function focusHits(hits: ShelfHit[]) {
@@ -542,8 +549,8 @@ detailView.addEventListener("click", (ev) => {
   if (action === "back") return closeDetail();
   if (action === "share") return void share();
   if (toggleBound(t)) return;
-  const english = t.closest<HTMLElement>("[data-english]");
-  if (english) return void markEnglish(english.dataset.english === "on");
+  const english = t.closest<HTMLElement>(".english");
+  if (english) return void markEnglish(english);
   if (t.closest("[data-show-english]")) {
     sheet.half();
     return focusEnglish();
