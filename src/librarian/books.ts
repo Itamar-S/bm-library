@@ -7,6 +7,7 @@ import { placesOf, suggest, writeFree, type Place } from "../lib/numbers";
 import { placeOf } from "../lib/sections";
 import { escapeHtml as e } from "../lib/text";
 import type { Desk } from "./catalog";
+import { bookHistory, historyFold } from "./history";
 import { showFirst } from "./parts";
 import { loadSections, sectionTree } from "./sections";
 import { authorOf, booksStamp, findBooks, loadBooks } from "./store";
@@ -138,6 +139,9 @@ function fillForm(book: LibraryBook | null, host?: number) {
   input("vols").value = b ? String(b.vols || "") : "1";
   input("copies").value = b ? String(b.copies ?? "") : "1";
   input("rare").checked = !!b?.rare;
+  const id = b?.id;
+  if (id === undefined) $("bookHistory").innerHTML = "";
+  else historyFold($("bookHistory"), () => bookHistory(desk, id));
   // 0 volumes without a volume it belongs to: one of the rows in the report
   input("bound").checked = inside !== null || b?.vols === 0;
   $("bookError").textContent = "";

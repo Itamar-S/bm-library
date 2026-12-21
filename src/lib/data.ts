@@ -140,7 +140,10 @@ export async function syncReferrals(onRows: (rows: Referral[]) => void): Promise
   void cacheSet("referrals", now);
 }
 
+/** What the librarian saved, or else the file that came with the site. */
 export async function loadShelfConfig(): Promise<ShelfConfig> {
+  const saved = await rpc<ShelfConfig | null>("shelf_config", {}).catch(() => null);
+  if (saved && typeof saved.default === "number") return saved;
   const res = await fetch(`${import.meta.env.BASE_URL}data/shelf_config.json`, {
     cache: "no-cache",
   });

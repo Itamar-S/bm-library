@@ -35,7 +35,7 @@ begin
   assert (public.catalog() ->> 'total')::int = 0 and jsonb_array_length(public.librarian_overview(boss) -> 'log') = 0, 'no trace';
   -- the real thing
   perform public.import_part(boss, u, 0, jsonb_build_array(b, a)); perform public.import_part(boss, u, 1, jsonb_build_array(n));
-  r := public.import_books(boss, u, 3, 'f.xlsx'); assert r = '{"added":3,"changed":0}', 'added ' || r::text;
+  r := public.import_books(boss, u, 3, 'f.xlsx'); assert r ->> 'added' = '3' and r ->> 'changed' = '0', 'added ' || r::text;
   c := public.catalog(); stamp := (c ->> 'stamp')::timestamptz;
   assert (c ->> 'total')::int = 2 and c #>> '{rows,0,author}' = 'ר'' משה כהן' and c #>> '{rows,0,nickname}' is null
     and c #>> '{rows,1,parent}' = '1' and c #>> '{rows,1,nickname}' = 'רמב"ם' and c #>> '{rows,1,author}' is null
@@ -44,7 +44,7 @@ begin
   assert json_array_length(public.catalog(stamp) -> 'rows') = 0, 'nothing new';
   -- a second import: one changed, one losing its number, one the same
   perform public.import_part(boss, u, 0, jsonb_build_array(a || '{"title":"א חדש"}', b || '{"code":null,"parent_id":null}', n));
-  assert public.import_books(boss, u, 3, 'g.xlsx') = '{"added":0,"changed":2}', 'changed';
+  assert public.import_books(boss, u, 3, 'g.xlsx') @> '{"added":0,"changed":2}', 'changed';
   c := public.catalog(stamp);
   assert json_array_length(c -> 'rows') = 1 and c #>> '{rows,0,title}' = 'א חדש' and c ->> 'gone' = '["2"]', 'delta ' || c::text;
   -- undo, newest first
@@ -61,7 +61,7 @@ begin
   assert public.undo_action(boss, first) ->> 'error' = 'already_undone', 'twice';
   -- and importing once more brings them back
   perform public.import_part(boss, u, 0, jsonb_build_array(a, b, n));
-  assert public.import_books(boss, u, 3, 'f.xlsx') = '{"added":0,"changed":3}', 'back';
+  assert public.import_books(boss, u, 3, 'f.xlsx') @> '{"added":0,"changed":3}', 'back';
   assert (public.catalog() ->> 'total')::int = 2, 'shown again';
   raise notice 'ALL PASSED';
 end $$;

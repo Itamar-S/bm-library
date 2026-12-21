@@ -4,7 +4,7 @@
 
 import { STORE } from "../config";
 import { codeForm, errorText, keepToken, MARK, token, type Role, type Who } from "../lib/access";
-import { calm, EASE, foldAway, waitingRows, working } from "../lib/ask";
+import { ask, calm, EASE, foldAway, waitingRows, working } from "../lib/ask";
 import { hebrewDate, hebrewDateTime } from "../lib/hebrew-date";
 import { isLate } from "../lib/loans";
 import { byGroup, findPeople, fullName, groupLabel, listName, sentTo, type Person } from "../lib/people";
@@ -373,6 +373,8 @@ interface MyLoans {
   max: number | null;
   open: MyLoan[];
   returned: MyLoan[];
+  /** books that came back and were taken off this list; the librarian still sees them */
+  hidden?: number;
 }
 
 const date = (iso: string) => e(hebrewDate(new Date(iso)));
@@ -421,7 +423,20 @@ const loanDates = (l: MyLoan) => {
 const loanRow = (l: MyLoan) => `<li><button type="button" class="my-book" data-loan-book="${l.book_id}">
       <span>${e(l.title ?? "ללא שם")}${l.vol ? `, כרך ${l.vol}` : ""}</span>
       <small class="facts-line"><bdi dir="ltr">${e(l.code)}</bdi>${loanDates(l)}</small></button>
-      ${l.returned_at ? "" : `<button type="button" class="loan-back" data-return="${l.id}">החזרה</button>`}</li>`;
+      ${
+        l.returned_at
+          ? `<button type="button" class="tidy" data-hide="loan:${l.id}" aria-label="הסתרה מהרשימה">הסתרה</button>`
+          : `<button type="button" class="loan-back" data-return="${l.id}">החזרה</button>`
+      }</li>`;
+
+/** A line under a list: hide all of it, or bring back what was hidden. */
+const tidyLine = (kind: "loan" | "message", shown: number, hidden = 0) => {
+  const all = shown > 1 ? `<button type="button" class="tidy" data-hide="${kind}:all">הסתרת כולם</button>` : "";
+  const back = hidden
+    ? `<button type="button" class="tidy" data-unhide="${kind}">החזרת ${hidden === 1 ? "אחד שהוסתר" : `${hidden} שהוסתרו`}</button>`
+    : "";
+  return all || back ? `<p class="tidy-line">${all}${back}</p>` : "";
+};
 
 /** What is out under this name, and what came back. */
 function drawLoans(res: MyLoans, redraw: boolean, message = "", failed = false) {
@@ -433,7 +448,9 @@ function drawLoans(res: MyLoans, redraw: boolean, message = "", failed = false) 
       ${message ? `<p class="${failed ? "failed" : "done"}" role="${failed ? "alert" : "status"}">${message}</p>` : ""}
       <p class="muted">${res.open.length ? `מושאלים עכשיו: ${res.open.length}.${over}` : "אין אצלך ספרים מושאלים."}</p>
       <ul>${res.open.map(loanRow).join("")}</ul>
-      ${res.returned.length ? `<details${res.returned.length > FEW ? "" : " open"}><summary>ספרים שהוחזרו<small>${res.returned.length}</small></summary><ul>${res.returned.map(loanRow).join("")}</ul></details>` : ""}
+      ${res.open.length > 1 ? `<p class="tidy-line"><button type="button" class="loan-back" data-return-all>החזרת כל ${res.open.length} הספרים</button></p>` : ""}
+      ${res.returned.length ? `<details${res.returned.length > FEW ? "" : " open"}><summary>ספרים שהוחזרו<small>${res.returned.length}</small></summary><ul>${res.returned.map(loanRow).join("")}</ul>${tidyLine("loan", res.returned.length)}</details>` : ""}
+      ${res.hidden ? tidyLine("loan", 0, res.hidden) : ""}
     </div>`,
     { list: true, foot: BACK + CLOSE, redraw },
   );
@@ -453,18 +470,22 @@ interface MyMessage {
 interface MyMessages {
   error?: string;
   rows: MyMessage[];
+  /** messages this person took off the list; the librarian still sees them */
+  hidden?: number;
 }
 
 const messageRow = (
   m: MyMessage,
 ) => `<li${m.read_at ? "" : ` class="is-new"`}>${m.read_at ? "" : `<i class="badge new">חדשה</i>`}
-                <p>${e(m.body)}</p><small><b>${e(sentTo(m.everyone, m.via))}</b> · ${e(hebrewDateTime(new Date(m.sent_at)))}</small></li>`;
+                <p>${e(m.body)}</p><small><b>${e(sentTo(m.everyone, m.via))}</b> · ${e(hebrewDateTime(new Date(m.sent_at)))}</small>
+                <button type="button" class="tidy" data-hide="message:${m.id}" aria-label="הסתרת ההודעה">הסתרה</button></li>`;
 
 function drawMessages(res: MyMessages, redraw: boolean) {
   myMessages = res;
   page(
     "הודעות",
-    `<div class="names">${res.rows.length ? `<ul class="messages">${res.rows.map(messageRow).join("")}</ul>` : `<p class="muted">אין לך הודעות.</p>`}</div>`,
+    `<div class="names">${res.rows.length ? `<ul class="messages">${res.rows.map(messageRow).join("")}</ul>` : `<p class="muted">אין לך הודעות.</p>`}
+      ${tidyLine("message", res.rows.length, res.hidden)}</div>`,
     { list: true, foot: BACK + CLOSE, redraw },
   );
 }
@@ -501,6 +522,50 @@ async function giveBack(id: number, button: HTMLButtonElement) {
   if (!dialog.open || now !== turn) return;
   const problem = !res ? "אין חיבור כרגע. נסו שוב." : res.error ? errorText(res.error) : "";
   drawLoans(next, true, problem || "הספר הוחזר. תודה.", !!problem);
+}
+
+/** Takes books that came back, or messages, off this person's own lists, or brings them back. */
+async function tidy(spec: string, hide: boolean, button: HTMLButtonElement) {
+  const [kind, which] = spec.split(":") as ["loan" | "message", string | undefined];
+  const who = visitor!;
+  const now = turn;
+  const all = !which || which === "all";
+  const args = { p_token: token(), p_person: who.id, p_kind: kind, p_ids: all ? null : `{${which}}`, p_hide: hide };
+  const res = await rpc<{ error?: string; count?: number }>("hide_mine", args).catch(() => null);
+  if (!res || res.error) {
+    if (now === turn && dialog.open) button.textContent = !res ? "אין חיבור" : errorText(res.error!);
+    return;
+  }
+  if (hide && !all && now === turn) await foldAway(button.closest("li"));
+  if (kind === "message") dispatchEvent(new Event("mine")); // a hidden new message is no longer waiting
+  const fresh = await (kind === "loan" ? askLoans(who) : askMessages(who));
+  if (!fresh || fresh.error || !dialog.open || now !== turn || visitor?.id !== who.id) return;
+  if (kind === "loan") drawLoans(fresh as MyLoans, true);
+  else drawMessages(fresh as MyMessages, true);
+}
+
+/** Everything under this name goes back at once, after asking. */
+async function giveAllBack() {
+  const loans = myLoans?.open ?? [];
+  if (!loans.length) return;
+  const sure = await ask(`להחזיר את כל ${loans.length} הספרים?`, {
+    body: "כל הספרים שמושאלים עכשיו על שמך יסומנו כמוחזרים.",
+    yes: "החזרת כולם",
+  });
+  if (!sure) return;
+  const now = turn;
+  const ids = loans.map((l) => l.id);
+  const res = await rpc<{ error?: string }>("return_loans", { p_token: token(), p_ids: `{${ids.join(",")}}` }).catch(
+    () => null,
+  );
+  announce();
+  dispatchEvent(new Event("mine"));
+  if (!dialog.open || now !== turn) return;
+  const problem = !res ? "אין חיבור כרגע. נסו שוב." : res.error ? errorText(res.error) : "";
+  if (problem) return drawLoans(myLoans!, true, problem, true);
+  const fresh = await askLoans(visitor!);
+  if (!dialog.open || now !== turn) return;
+  drawLoans(fresh && !fresh.error ? fresh : myLoans!, true, "כל הספרים הוחזרו. תודה.");
 }
 
 const ICONS = {
@@ -591,11 +656,13 @@ dialog.addEventListener("click", (ev) => {
     return fold(group);
   }
   const target = (ev.target as HTMLElement).closest<HTMLElement>(
-    "[data-go], [data-name], [data-return], [data-loan-book]",
+    "[data-go], [data-name], [data-return], [data-return-all], [data-hide], [data-unhide], [data-loan-book]",
   );
   if (!target) return;
-  const { return: back, loanBook } = target.dataset;
+  const { return: back, loanBook, hide, unhide } = target.dataset;
   if (back) return void working(target, () => giveBack(Number(back), target as HTMLButtonElement));
+  if (target.hasAttribute("data-return-all")) return void working(target, giveAllBack);
+  if (hide || unhide) return void working(target, () => tidy((hide ?? unhide)!, !!hide, target as HTMLButtonElement));
   if (loanBook) {
     dialog.close();
     return openBook(loanBook);

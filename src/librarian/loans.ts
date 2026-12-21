@@ -20,6 +20,7 @@ import type { Desk } from "./catalog";
 import { saveExcel } from "./excel";
 import { setReminders, writeTo } from "./messages";
 import { fill, setBadge, setStatus, showFirst } from "./parts";
+import { returnAll } from "./history";
 import { loadPeople, peopleNow } from "./people";
 import { sectionTree } from "./sections";
 
@@ -147,6 +148,7 @@ function show() {
   $("loanState").innerHTML = open.length
     ? `מושאלים עכשיו: <b>${n(open.length)}</b>${late ? `, מהם באיחור: <b class="late">${n(late)}</b>` : ""}.`
     : "אין כרגע ספרים מושאלים.";
+  $("returnEverything").hidden = !open.length;
   $("loanCount").textContent = found.length === 1 ? "השאלה אחת" : `${n(found.length)} השאלות`;
   fill($("loanList"), found.slice(0, shown).map(rowHtml).join("") || `<li class="muted">אין השאלות כאלה.</li>`);
   $("moreLoans").hidden = found.length <= shown;
@@ -190,7 +192,8 @@ function borrowerHtml(b: Borrower): string {
           <button type="button" class="btn small" data-return="${r.id}">החזרה</button></li>`,
       )
       .join("")}</ul>
-    <button type="button" class="btn small" data-write="${b.id}">כתיבת הודעה</button></details></li>`;
+    <span class="actions"><button type="button" class="btn small" data-write="${b.id}">כתיבת הודעה</button>
+      ${b.loans.length > 1 ? `<button type="button" class="btn small danger" data-return-of="${b.id}">החזרת כל ${n(b.loans.length)} הספרים</button>` : ""}</span></details></li>`;
 }
 
 function showView() {
@@ -398,7 +401,21 @@ export function initLoans(host: Desk) {
     if (person && view !== "list") writeTo(person.id, REMIND[view]);
     if (button?.dataset.return) void working(button, () => giveBack(Number(button.dataset.return), button));
     if (button?.dataset.edit) void working(button, () => openLoan(Number(button.dataset.edit)));
+    const of = listed.find((b) => b.id === Number(button?.dataset.returnOf));
+    if (of && button)
+      void working(button, async () => {
+        if (await returnAll(desk, of.loans.length, { id: of.id, name: listName(of) })) answer = "";
+        await changed();
+      });
   });
+  $("returnEverything").addEventListener("click", (ev) => {
+    const count = rows.filter((r) => !r.returned_at).length;
+    void working(ev.currentTarget as Element, async () => {
+      if (await returnAll(desk, count)) answer = "";
+      await changed();
+    });
+  });
+  addEventListener("loans", () => void loadLoans());
 
   const saveRules = async () => {
     const read = (id: string) => {

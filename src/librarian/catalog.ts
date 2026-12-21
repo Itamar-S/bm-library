@@ -11,6 +11,7 @@ import {
   type Cell,
   type LibraryBook,
 } from "../lib/books";
+import { ask } from "../lib/ask";
 import { escapeHtml as e } from "../lib/text";
 import { reloadBooks } from "./books";
 import { readExcel, saveExcel } from "./excel";
@@ -43,7 +44,7 @@ let working = false;
 export function showCatalogState(total: number | undefined) {
   count = total;
   $("catalogState").textContent = count
-    ? `${n(count)} ספרים בקטלוג.`
+    ? `${n(count)} כותרים בקטלוג.`
     : "הקטלוג עדיין מגיע מקובץ האקסל הישן. ייבוא ראשון יעביר אותו לכאן.";
   setControls();
 }
@@ -158,6 +159,16 @@ async function previewImport(file: File) {
   const byId = new Map(current.map((b) => [b.id, b]));
   const total = added.length + changed.length;
   const sameCount = parsed.books.length - total;
+  // Books that are out stay even when they are not in the file
+  const out = absent.length
+    ? new Set(
+        ((await desk.call<{ rows: { book_id: number }[] }>("librarian_loans", { p_all: false }))?.rows ?? []).map(
+          (l) => l.book_id,
+        ),
+      )
+    : new Set<number>();
+  const staying = absent.filter((b) => out.has(b.id));
+  const going = absent.length - staying.length;
   const absentFields = COLUMNS.filter(([, field]) => parsed.absent.includes(field)).map(([heading]) => heading);
   panel.innerHTML = `
     <ul class="counts">
@@ -165,7 +176,22 @@ async function previewImport(file: File) {
       <li>ישתנו: <b>${n(changed.length)}</b></li>
       <li>ללא שינוי: <b>${n(sameCount)}</b></li>
     </ul>
-    ${absent.length ? `<p class="muted">${n(absent.length)} ספרים שנמצאים באתר ולא בקובץ יישארו כמו שהם.</p>` : ""}
+    ${
+      absent.length
+        ? `<div class="absent">
+            <p class="muted">${absent.length === 1 ? "ספר אחד נמצא" : `${n(absent.length)} כותרים נמצאים`} באתר ולא בקובץ. בלי סימון הם יישארו כמו שהם.</p>
+            ${
+              going
+                ? `<label class="check"><input type="checkbox" id="removeAbsent" />${staying.length ? `להסיר מהקטלוג ${going === 1 ? "את מי שאינו מושאל" : `את ${n(going)} שאינם מושאלים`}` : "להסיר אותם מהקטלוג"}</label>`
+                : `<p class="muted">כולם מושאלים עכשיו, ולכן לא יוסרו.</p>`
+            }
+            <details><summary data-count="${n(absent.length)}">אילו</summary><ul class="rows">${absent
+              .slice(0, LISTED)
+              .map((b) => bookLine(b, out.has(b.id) ? "מושאל עכשיו, יישאר" : ""))
+              .join("")}${more(absent.length)}</ul></details>
+          </div>`
+        : ""
+    }
     ${absentFields.length ? `<p class="muted">עמודות שאין בקובץ לא ישתנו: ${e(absentFields.join(", "))}.</p>` : ""}
     ${parsed.noId.length ? `<p class="warn">${n(parsed.noId.length)} שורות בלי codeID לא ייובאו (שורות ${e(parsed.noId.slice(0, 10).join(", "))}).</p>` : ""}
     ${
@@ -184,15 +210,47 @@ async function previewImport(file: File) {
         : ""
     }
     <div class="actions">
-      ${total ? `<button type="button" class="btn primary" id="runImport">ייבוא ${total === 1 ? "ספר אחד" : `${n(total)} ספרים`}</button>` : `<p>הקובץ זהה לקטלוג. אין מה לייבא.</p>`}
+      <p id="importNothing"${total ? " hidden" : ""}>הקובץ זהה לקטלוג. אין מה לייבא.</p>
+      <button type="button" class="btn primary" id="runImport"${total ? "" : " hidden"}></button>
       <button type="button" class="btn" id="closeImport">סגירה</button>
     </div>`;
   $("closeImport").addEventListener("click", () => (panel.hidden = true));
-  const run = document.getElementById("runImport");
-  run?.addEventListener("click", () => busy(run, () => runImport([...added, ...changed], file.name, run)));
+  const run = $<HTMLButtonElement>("runImport");
+  const remove = document.getElementById("removeAbsent") as HTMLInputElement | null;
+  const label = () => {
+    const removing = !!remove?.checked;
+    const parts = [
+      total ? `ייבוא ${total === 1 ? "כותר אחד" : `${n(total)} כותרים`}` : "",
+      removing ? `הסרת ${going === 1 ? "כותר אחד" : `${n(going)} כותרים`}` : "",
+    ].filter(Boolean);
+    run.textContent = parts.join(" ו");
+    run.hidden = !parts.length;
+    run.classList.toggle("danger", removing);
+    run.classList.toggle("primary", !removing);
+    $("importNothing").hidden = !!parts.length;
+  };
+  label();
+  remove?.addEventListener("change", label);
+  run.addEventListener("click", async () => {
+    const removing = !!remove?.checked;
+    if (
+      removing &&
+      !(await ask(`להסיר ${going === 1 ? "כותר אחד" : `${n(going)} כותרים`} שאינם בקובץ?`, {
+        body: "הם ייעלמו מהקטלוג ומהחיפוש. ספרים מושאלים יישארו. אפשר לבטל את כל הייבוא ביומן הפעולות.",
+        yes: "ייבוא והסרה",
+        danger: true,
+      }))
+    )
+      return;
+    const list = [...added, ...changed];
+    // The books that did not change, so they are not taken for missing
+    const sending = new Set(list.map((b) => b.id));
+    const keep = removing ? parsed.books.filter((b) => !sending.has(b.id)).map((b) => b.id) : null;
+    void busy(run, () => runImport(list, file.name, run, keep));
+  });
 }
 
-async function runImport(list: LibraryBook[], fileName: string, button: HTMLElement) {
+async function runImport(list: LibraryBook[], fileName: string, button: HTMLElement, keep: number[] | null) {
   const batch = crypto.randomUUID();
   for (let i = 0; i < list.length; i += PART) {
     button.textContent = `נשלחו ${n(i)} מתוך ${n(list.length)}`;
@@ -200,15 +258,18 @@ async function runImport(list: LibraryBook[], fileName: string, button: HTMLElem
       return;
   }
   button.textContent = "שומר…";
-  const done = await desk.call<{ added: number; changed: number }>("import_books", {
+  const done = await desk.call<{ added: number; changed: number; removed?: number; kept?: number }>("import_books", {
     p_batch: batch,
     p_count: list.length,
     p_file: fileName,
+    ...(keep ? { p_remove: true, p_keep: `{${keep.join(",")}}` } : {}),
   });
   if (!done) return;
   closePanels();
   void Promise.all([reloadBooks(), loadSections(), desk.refresh()]);
-  desk.toast(`הייבוא הושלם. נוספו: ${n(done.added)}, עודכנו: ${n(done.changed)}`);
+  desk.toast(
+    `הייבוא הושלם. נוספו: ${n(done.added)}, עודכנו: ${n(done.changed)}${keep ? `, הוסרו: ${n(done.removed ?? 0)}` : ""}${done.kept ? `, נשארו כי הם מושאלים: ${n(done.kept)}` : ""}`,
+  );
 }
 
 export function initCatalog(host: Desk) {

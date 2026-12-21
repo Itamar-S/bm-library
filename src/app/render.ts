@@ -90,7 +90,7 @@ function sectionRow(s: Section, i: number, nested: boolean): string {
   const inside = nested && s.range && s.children ? s.children.slice(1).map((c) => c.label) : [];
   return `<button type="button" class="sec" ${attr} style="--i:${Math.min(i, 12)}">
     <span class="sec-name">${e(s.label)}</span>
-    <span class="sec-meta">${ltr(s.count.toLocaleString())} ספרים</span>
+    <span class="sec-meta">${ltr(s.count.toLocaleString())} כותרים</span>
     ${s.range ? `<span class="sec-range"><span class="sr-only">מספרים </span>${ltr(s.range)}</span>` : ""}
     ${inside.length ? `<span class="sec-inside">כולל גם: ${e(inside.join(" · "))}</span>` : ""}
   </button>`;
@@ -178,7 +178,7 @@ export function sectionsHtml(sections: Section[], keys: string[]): string {
   const open = path.at(-1);
   if (!open) return `<div class="sec-list">${sections.map((s, i) => sectionRow(s, i, false)).join("")}</div>`;
   // A divided sub-section can also be listed whole
-  const whole = path.length > 1 && open.range ? [{ ...open, label: "כל הספרים בתת-המדור", children: undefined }] : [];
+  const whole = path.length > 1 && open.range ? [{ ...open, label: "כל הכותרים בתת-המדור", children: undefined }] : [];
   return `${crumbsHtml(path.map((s) => s.label))}<div class="sec-list">${[...whole, ...open.children!].map((s, i) => sectionRow(s, i, true)).join("")}</div>`;
 }
 

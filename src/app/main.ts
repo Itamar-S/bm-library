@@ -147,7 +147,7 @@ const catalog = new CatalogClient(
       pendingScope = null;
       restoreScope(range);
     }
-    statusEl.textContent = `${total.toLocaleString()} ספרים בקטלוג`;
+    statusEl.textContent = `${total.toLocaleString()} כותרים בקטלוג`;
     document.body.classList.add("is-ready");
     if (first || fresh) void runSearch(false);
     if (first && pendingBook) void openBook(pendingBook, false);
@@ -246,7 +246,7 @@ const ask = (q: string, offset: number) => {
   });
 };
 
-const booksText = (n: number) => (n === 1 ? "ספר אחד" : `${n.toLocaleString()} ספרים`);
+const booksText = (n: number) => (n === 1 ? "כותר אחד" : `${n.toLocaleString()} כותרים`);
 
 async function runSearch(resetScroll = true) {
   const q = input.value.trim();
@@ -281,7 +281,7 @@ async function runSearch(resetScroll = true) {
   if (!q) {
     listHead.textContent = total ? booksText(total) : "";
     const { steps, label } = state.listed!;
-    results.innerHTML = crumbsHtml([...steps, label]) + (cards || `<p class="empty">אין כאן ספרים.</p>`);
+    results.innerHTML = crumbsHtml([...steps, label]) + (cards || `<p class="empty">אין כאן כותרים.</p>`);
   } else if (number) {
     listHead.textContent = total
       ? `${total === 1 ? "נמצא" : "נמצאו"} ${booksText(total)}${within ? " בכל הספרייה" : ""}`
@@ -296,7 +296,7 @@ async function runSearch(resetScroll = true) {
     const matches = total
       ? (byNumber ? "" : facetsHtml(parts, counts)) + cards
       : outside
-        ? `<p class="empty">לא נמצאו ספרים עבור “${escapeHtml(q)}” בתוך ${escapeHtml(within!.label)}.<br>
+        ? `<p class="empty">לא נמצאו כותרים עבור “${escapeHtml(q)}” בתוך ${escapeHtml(within!.label)}.<br>
             <button type="button" class="wide-search" data-everywhere>הצגת ${booksText(outside)} בשאר הספרייה</button></p>`
         : emptyHtml(q);
     results.innerHTML = alsoHtml(also, hints) + matches;
@@ -311,7 +311,7 @@ function watchEnd() {
 }
 
 const emptyHtml = (q: string) =>
-  `<p class="empty">לא נמצאו ספרים עבור “${escapeHtml(q)}”.<br><span class="muted">נסו מילה אחרת או חיפוש לפי מחבר.</span></p>`;
+  `<p class="empty">לא נמצאו כותרים עבור “${escapeHtml(q)}”.<br><span class="muted">נסו מילה אחרת או חיפוש לפי מחבר.</span></p>`;
 
 /** The same words, in the whole library. */
 function searchEverywhere() {

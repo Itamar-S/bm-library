@@ -11,6 +11,7 @@ import { currentPart, fill, initParts, setStatus, showFirst } from "./parts";
 import { initPeople, loadPeople } from "./people";
 import { initReferrals, loadReferrals } from "./referrals";
 import { initSections, loadSections } from "./sections";
+import { initShelves } from "./shelves";
 import { hebrewDateTime } from "../lib/hebrew-date";
 import { firstBooks } from "./store";
 import { rpc } from "../lib/rest";
@@ -55,6 +56,8 @@ interface Entry {
     vols?: number[];
     days?: number | null;
     max?: number | null;
+    removed?: number;
+    kept?: number;
   };
   undone_at: string | null;
 }
@@ -82,6 +85,8 @@ const UNDOABLE: Record<string, string> = {
   move_books: "את העברת המספרים",
   borrow: "את ההשאלה",
   return: "את ההחזרה",
+  return_all: "את ההחזרה הזאת",
+  shelf_config: "את השינוי במספר המדפים",
   edit_loan: "את התיקון",
   remove_loan: "את המחיקה",
   mark_english: "את הסימון הזה",
@@ -148,6 +153,10 @@ const PEOPLE_ACTIONS = new Set([
 
 const LOAN_ACTIONS = new Set(["borrow", "return", "edit_loan", "remove_loan"]);
 
+/** "החזרת כל הספרים של דן לוי: 3", or of everyone */
+const describeReturnAll = (d: Entry["detail"]) =>
+  `החזרת כל הספרים ${d.name ? `של ${e(d.name)}` : "המושאלים בספרייה"}: ${(d.count ?? 0).toLocaleString("he")}`;
+
 /** "השאלה: דן לוי, 120.05 משנה תורה, כרך 3" */
 function describeLoan(action: string, d: Entry["detail"]): string {
   const vols = d.vols?.length ? `, ${d.vols.length === 1 ? "כרך" : "כרכים"} ${e(compressNumbers(d.vols))}` : "";
@@ -213,7 +222,11 @@ function describe(a: Entry): string {
     case "save_shelves":
       return `מיפוי עמודה ${column(a.detail.column)}`;
     case "import_books":
-      return `ייבוא קטלוג. נוספו: ${(a.detail.added ?? 0).toLocaleString("he")}, עודכנו: ${(a.detail.changed ?? 0).toLocaleString("he")}`;
+      return `ייבוא קטלוג. נוספו: ${(a.detail.added ?? 0).toLocaleString("he")}, עודכנו: ${(a.detail.changed ?? 0).toLocaleString("he")}${a.detail.removed ? `, הוסרו: ${a.detail.removed.toLocaleString("he")}` : ""}${a.detail.kept ? `, נשארו כי הם מושאלים: ${a.detail.kept.toLocaleString("he")}` : ""}`;
+    case "return_all":
+      return describeReturnAll(a.detail);
+    case "shelf_config":
+      return "שינוי מספר המדפים בעמודות";
     case "save_sections":
       return `מדורים: ${e(a.detail.note)}`;
     case "add_book":
@@ -234,6 +247,8 @@ function describe(a: Entry): string {
       if (a.detail.action === "send_message") return `ביטול: ${describeMessage(a.detail)}`;
       if (a.detail.action === "remove_message") return `ביטול: מחיקת ${describeMessage(a.detail)}`;
       if (a.detail.action === "move_books") return `ביטול: ${describeMove(a.detail)}`;
+      if (a.detail.action === "return_all") return `ביטול: ${describeReturnAll(a.detail)}`;
+      if (a.detail.action === "shelf_config") return "ביטול שינוי מספר המדפים";
       if (LOAN_ACTIONS.has(a.detail.action ?? "")) return `ביטול: ${describeLoan(a.detail.action!, a.detail)}`;
       if (PEOPLE_ACTIONS.has(a.detail.action ?? "")) return `ביטול: ${describePeople(a.detail.action!, a.detail)}`;
       if (a.detail.action === "add_book") return `ביטול הוספת ספר: ${book}`;
@@ -322,7 +337,7 @@ async function refresh() {
   log = data.log;
   logMore = data.log.length === LOG_PAGE;
   showLog();
-  setStatus("books", data.books ? `${data.books.toLocaleString("he")} ספרים` : "עוד אין ספרים");
+  setStatus("books", data.books ? `${data.books.toLocaleString("he")} כותרים` : "עוד אין כותרים");
   showLock(data.open);
   showCatalogState(data.books);
   if (!data.library_code_set) toast("עוד אין קוד לספרייה. קובעים אותו בהגדרות.");
@@ -349,6 +364,7 @@ initPeople({ call, toast, refresh });
 initReferrals({ call, toast, refresh });
 initLoans({ call, toast, refresh });
 initMove({ call, toast, refresh }, reloadBooks);
+initShelves({ call, toast, refresh });
 initMessages({ call, toast, refresh }, loadLoans);
 // Others borrow and return meanwhile: the list and the log are asked for again when they are opened
 initParts((part, finished) => {
@@ -412,8 +428,9 @@ async function undoOrRemove(b: HTMLButtonElement) {
     void loadLoans();
     if (action === "send_message" || action === "remove_message") void loadMessages();
     if (action!.endsWith("_referral") || action === "make_referrals") void loadReferrals();
+    if (action === "shelf_config") dispatchEvent(new Event("shelves"));
     if (PEOPLE_ACTIONS.has(action!)) void loadPeople();
-    else if (action !== "save_shelves" && !LOAN_ACTIONS.has(action!)) {
+    else if (!["save_shelves", "shelf_config", "return_all"].includes(action!) && !LOAN_ACTIONS.has(action!)) {
       void reloadBooks();
       void loadSections();
     }

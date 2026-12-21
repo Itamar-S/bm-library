@@ -1658,3 +1658,75 @@ main:has(> .login:not([hidden])) {
     background: var(--gold);
   }
 }
+
+/* Returning everything, beside the count of what is out */
+.loan-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.loan-head p {
+  margin: 0;
+}
+
+.borrowers .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* History, folded at the end of a form */
+.history-body h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 14px 0 6px;
+  font-size: 15px;
+}
+
+.history-body h3 small {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.rows.history li {
+  grid-template-columns: 1fr auto;
+}
+
+.rows.history .is-undone span {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+
+.message-body {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* Shelves in each column */
+.shelf-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+  gap: 8px;
+}
+
+.shelf-grid label,
+label.short {
+  max-width: 120px;
+}
+
+#shelfForm h3 {
+  margin: 16px 0 8px;
+  font-size: 15px;
+}
+
+#shelfColumns li {
+  grid-template-columns: 1fr auto;
+}
+
+.absent .check {
+  margin-block: 6px;
+}

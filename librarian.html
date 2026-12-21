@@ -95,7 +95,10 @@
         </nav>
 
         <section class="card" id="loansCard" data-part="loans" aria-label="השאלות" hidden>
-          <p id="loanState" class="muted">טוען…</p>
+          <div class="loan-head">
+            <p id="loanState" class="muted">טוען…</p>
+            <button type="button" id="returnEverything" class="btn small danger" hidden>החזרת כל ההשאלות</button>
+          </div>
           <div id="loanViews" class="views" role="group" aria-label="מה להציג">
             <button type="button" data-view="list" aria-pressed="true">כל ההשאלות<i></i></button>
             <button type="button" data-view="late" aria-pressed="false">מאחרים<i></i></button>
@@ -316,6 +319,31 @@
                 </div>
               </form>
             </details>
+            <details class="fold" id="shelfFold">
+              <summary>מדפים בעמודות<small id="shelvesNow"></small></summary>
+              <form id="shelfForm" novalidate>
+                <p class="muted">
+                  כמה מדפים יש בכל עמודה. זה קובע את המפה התלת-ממדית ואת טופס המיפוי. אות ריקה מקבלת את ברירת המחדל,
+                  ועמודה חריגה גוברת על האות שלה.
+                </p>
+                <label class="short"
+                  >ברירת מחדל<input name="default" inputmode="numeric" dir="ltr" maxlength="2"
+                /></label>
+                <h3>לפי אות</h3>
+                <div id="shelfLetters" class="shelf-grid"></div>
+                <h3>עמודות חריגות</h3>
+                <ul id="shelfColumns" class="rows"></ul>
+                <div class="row">
+                  <label>עמודה<select name="column"></select></label>
+                  <label class="short">מדפים<input name="count" inputmode="numeric" dir="ltr" maxlength="2" /></label>
+                  <button type="button" id="addShelfColumn" class="btn">הוספה</button>
+                </div>
+                <div class="actions">
+                  <p id="shelfError" class="form-error" role="alert"></p>
+                  <button type="submit" class="btn primary">שמירה</button>
+                </div>
+              </form>
+            </details>
             <details class="fold">
               <summary>החלפת קודים</summary>
               <p class="muted">
@@ -395,6 +423,7 @@
         </fieldset>
 
         <div id="boundWorks"></div>
+        <div id="bookHistory"></div>
         <div class="actions foot">
           <p id="bookError" class="form-error" role="alert"></p>
           <button type="submit" id="saveBook" class="btn primary">שמירה</button>
@@ -420,6 +449,7 @@
           <label>שיעור<input name="shiur" maxlength="40" /></label>
         </div>
         <datalist id="groupNames"></datalist>
+        <div id="personHistory"></div>
         <div class="actions foot">
           <p id="personError" class="form-error" role="alert"></p>
           <button type="submit" class="btn primary">שמירה</button>

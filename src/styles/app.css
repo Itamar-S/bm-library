@@ -2486,6 +2486,37 @@ body:not(.can-mark) .english {
   margin: 0 0 8px;
 }
 
+/* Taking things off one's own lists: quiet, beside what matters */
+.names li .tidy,
+.tidy {
+  width: auto;
+  flex: none;
+  min-height: 36px;
+  padding: 2px 10px;
+  font-size: 13px;
+  color: var(--muted);
+  border-radius: 9px;
+}
+
+.tidy:hover {
+  color: var(--text);
+  background: var(--raise-hover);
+}
+
+.my-books .tidy-line,
+.tidy-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin: 6px 0 0;
+}
+
+.names .messages .tidy {
+  display: block;
+  margin-inline-start: auto;
+}
+
 /* My books and messages, on the main screen */
 
 .mine {

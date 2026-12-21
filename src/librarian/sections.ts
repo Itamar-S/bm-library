@@ -23,7 +23,7 @@ import type { Desk } from "./catalog";
 import { fill, setBadge, setStatus, showFirst } from "./parts";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const books = (n: number) => (n === 1 ? "ספר אחד" : `${n.toLocaleString("he")} ספרים`);
+const books = (n: number) => (n === 1 ? "כותר אחד" : `${n.toLocaleString("he")} כותרים`);
 const ltr = (s: string | number) => `<bdi dir="ltr">${e(s)}</bdi>`;
 const NEW = "new";
 

@@ -18,6 +18,7 @@ import {
 import { escapeHtml as e } from "../lib/text";
 import type { Desk } from "./catalog";
 import { readExcel, saveExcel } from "./excel";
+import { historyFold, personHistory, returnAll } from "./history";
 import { setStatus, showFirst } from "./parts";
 
 const LISTED = 100;
@@ -143,6 +144,8 @@ async function openPerson(id: number | null) {
   else if (snapshot() === before) fillForm(fresh);
 }
 
+let refillHistory = async () => {};
+
 function fillForm(person: Person | null) {
   editing = person;
   seen = stamp;
@@ -150,6 +153,9 @@ function fillForm(person: Person | null) {
   for (const field of FIELDS) input(field).value = editing?.[field] ?? "";
   $("personError").textContent = "";
   $("removePerson").hidden = !editing;
+  const id = editing?.id;
+  if (id === undefined) $("personHistory").innerHTML = "";
+  else refillHistory = historyFold($("personHistory"), () => personHistory(desk, id));
   before = snapshot();
 }
 
@@ -386,6 +392,17 @@ export function initPeople(host: Desk) {
     const who = editing!;
     const question = `להסיר את ${fullName(who)} מהרשימה?`;
     void run(question, "אפשר לבטל ביומן הפעולות.", "remove_person", { p_id: who.id }, "האדם הוסר");
+  });
+  $("personHistory").addEventListener("click", (ev) => {
+    const button = (ev.target as HTMLElement).closest<HTMLButtonElement>("[data-return-person]");
+    if (!button || !editing) return;
+    const who = { id: editing.id, name: fullName(editing) };
+    void working(button, async () => {
+      await returnAll(desk, Number(button.dataset.count), who);
+      await refillHistory();
+      dispatchEvent(new Event("loans"));
+      void desk.refresh();
+    });
   });
   dialog().addEventListener("cancel", async (ev) => {
     ev.preventDefault();
