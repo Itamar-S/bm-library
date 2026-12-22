@@ -1748,3 +1748,29 @@ label.short {
 .btn.quiet:hover {
   color: var(--danger);
 }
+
+/* A number of days of the librarian's own */
+.days-own {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+#loanDueField .days-own label {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+#loanDueField .days-own input {
+  flex: none;
+  width: 80px;
+  height: 40px;
+}
+
+.days-own span {
+  align-self: center;
+}

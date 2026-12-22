@@ -285,6 +285,7 @@ async function openLoan(id: number) {
   input("vol").value = String(r.vol ?? "");
   $("loanDueField").hidden = !!r.returned_at;
   $("loanError").textContent = "";
+  input("days").value = "";
   showDue();
   dialog().showModal();
   $("loanHeading").focus({ preventScroll: true });
@@ -439,12 +440,29 @@ export function initLoans(host: Desk) {
     ev.preventDefault();
     void working(ev.submitter, submit);
   });
+  // Enter in the days field sets the date, and does not save yet
+  input("days").addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter") return;
+    ev.preventDefault();
+    form.querySelector<HTMLButtonElement>('[data-days="own"]')!.click();
+  });
   form.addEventListener("click", async (ev) => {
     const button = (ev.target as HTMLElement).closest("button");
     if (button?.dataset.days) {
+      // As many days as the librarian chose, from 1 to 999
+      let days = Number(button.dataset.days);
+      if (button.dataset.days === "own") {
+        const typed = input("days").value.trim();
+        days = /^\d{1,3}$/.test(typed) ? Number(typed) : 0;
+        if (!days) {
+          $("loanError").textContent = "כמה ימים? מספר בין 1 ל-999.";
+          return input("days").focus();
+        }
+        $("loanError").textContent = "";
+      }
       // From today for a loan that is late, or else from its last day
       const from = Math.max(Date.now(), due ? Date.parse(due) : 0);
-      due = button.dataset.days === "none" ? null : new Date(from + Number(button.dataset.days) * DAY).toISOString();
+      due = button.dataset.days === "none" ? null : new Date(from + days * DAY).toISOString();
       showDue();
     } else if (button?.id === "closeLoan") dialog().close();
     else if (button?.id === "removeLoan") {
