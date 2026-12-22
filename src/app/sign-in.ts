@@ -5,7 +5,18 @@
 import { STORE } from "../config";
 import { codeForm, errorText, keepToken, MARK, token, type Role, type Who } from "../lib/access";
 import { ask, calm, EASE, foldAway, waitingRows, working } from "../lib/ask";
-import { hebrewDate, hebrewDateTime, hebrewMonth } from "../lib/hebrew-date";
+import {
+  dayName,
+  dayOf,
+  dayStarts,
+  gematria,
+  hebrewDate,
+  hebrewDateTime,
+  hebrewOf,
+  monthAround,
+  weekday,
+  yearStart,
+} from "../lib/hebrew-date";
 import { isLate } from "../lib/loans";
 import { byGroup, findPeople, fullName, groupLabel, listName, sentTo, type Person } from "../lib/people";
 import { rpc } from "../lib/rest";
@@ -477,38 +488,154 @@ const STATES: [LoanState, string][] = [
 ];
 const FOUND_MAX = 200;
 let pastLoans: PastLoan[] = [];
-const filter = { text: "", state: "all" as LoanState, from: "", to: "", order: "new", month: "" };
+const filter = { text: "", state: "all" as LoanState, order: "new" };
 
-/** A day as a date field writes it: 2026-12-22 */
-const isoDay = (t: number) => {
-  const d = new Date(t);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-/** The Hebrew date of a day in a date field (at noon, before sunset) */
-const hebrewDay = (iso: string) => (iso ? hebrewDate(new Date(`${iso}T12:00`)) : "");
+/**
+ * Dates are Hebrew days only, as numbers (see dayOf). One day, or a range; a loan fits when the book
+ * was out at any time in it. The day begins at sunset.
+ */
+const dates = { one: false, from: null as number | null, to: null as number | null };
+/** Which date the calendar is choosing now, and which month it shows */
+const calendar = { picking: null as "from" | "to" | null, month: 0 };
+const WEEKDAYS = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
 
-/** Every Hebrew month from the first loan until today, newest first, with its first and last day */
-function hebrewMonths(): { label: string; from: string; to: string }[] {
-  if (!pastLoans.length) return [];
-  const first = Math.min(...pastLoans.map((l) => Date.parse(l.borrowed_at)));
-  const months = new Map<string, { label: string; from: string; to: string }>();
-  for (let t = new Date(`${isoDay(first)}T12:00`).getTime(); t <= Date.now(); t += 86_400_000) {
-    const label = hebrewMonth(new Date(t));
-    const day = isoDay(t);
-    const month = months.get(label);
-    if (month) month.to = day;
-    else months.set(label, { label, from: day, to: day });
-  }
-  return [...months.values()].reverse();
+/** The dates as a short line: "ט״ו בשבט", or "א׳ בטבת – י״ב בטבת" */
+function datesLine(): string {
+  const { from, to } = dates;
+  const short = (d: number) => dayName(d, hebrewOf(d).year !== hebrewOf(dayOf(new Date())).year);
+  if (from === null && to === null) return "";
+  if (dates.one || from === to) return short((from ?? to)!);
+  return `${from === null ? "…" : short(from)} – ${to === null ? "…" : short(to)}`;
 }
 
-const monthOptions = () =>
-  `<option value="">כל התקופה</option>${hebrewMonths()
-    .map(
-      (m) =>
-        `<option value="${m.from}|${m.to}"${filter.month === `${m.from}|${m.to}` ? " selected" : ""}>${e(m.label)}</option>`,
-    )
-    .join("")}`;
+/** The month that is open in the calendar, with today and the chosen days marked */
+function calendarHtml(): string {
+  const today = dayOf(new Date());
+  const m = monthAround(calendar.month);
+  const { from, to } = dates;
+  const days: string[] = [];
+  for (let i = 0; i < weekday(m.first); i++) days.push("<span></span>");
+  for (let d = m.first; d <= m.last; d++) {
+    const chosen = d === from || d === to;
+    const between = from !== null && to !== null && d > from && d < to;
+    const cls = [chosen ? "is-chosen" : "", between ? "is-between" : "", d === today ? "is-today" : ""].filter(Boolean);
+    days.push(
+      `<button type="button" data-day="${d}"${cls.length ? ` class="${cls.join(" ")}"` : ""}${d > today ? " disabled" : ""}
+        aria-label="${dayName(d)}"${chosen ? ' aria-pressed="true"' : ""}>${gematria(hebrewOf(d).day)}</button>`,
+    );
+  }
+  const later = m.last < today;
+  return `<div class="hcal" role="group" aria-label="${calendar.picking === "to" ? "עד תאריך" : dates.one ? "תאריך" : "מתאריך"}">
+      <div class="hcal-head">
+        <button type="button" class="tidy" data-cal="-1" aria-label="החודש הקודם">›</button>
+        <b>${m.name}</b>
+        <button type="button" class="tidy" data-cal="1" aria-label="החודש הבא"${later ? "" : " disabled"}>‹</button>
+      </div>
+      <div class="hcal-grid">${WEEKDAYS.map((w) => `<small>${w}</small>`).join("")}${days.join("")}</div>
+    </div>`;
+}
+
+/** Dates, the ready ranges, the calendar and the order: everything under "תאריכים וסדר" */
+function moreHtml(): string {
+  const field = (which: "from" | "to", label: string) => {
+    const d = dates[which];
+    return `<button type="button" class="date-field${calendar.picking === which ? " is-open" : ""}" data-pick="${which}"
+        aria-expanded="${calendar.picking === which}"><small>${label}</small><b>${d === null ? "בחירה" : dayName(d)}</b></button>`;
+  };
+  return `<div class="modes" role="radiogroup" aria-label="אילו תאריכים">
+        <button type="button" role="radio" data-date-mode="range" aria-checked="${!dates.one}">טווח</button>
+        <button type="button" role="radio" data-date-mode="one" aria-checked="${dates.one}">יום אחד</button>
+      </div>
+      <div class="date-fields">${dates.one ? field("from", "תאריך") : field("from", "מתאריך") + field("to", "עד תאריך")}</div>
+      ${calendar.picking ? calendarHtml() : ""}
+      <div class="date-quick">
+        <button type="button" class="tidy" data-quick="month">החודש</button>
+        <button type="button" class="tidy" data-quick="last">החודש הקודם</button>
+        <button type="button" class="tidy" data-quick="year">השנה</button>
+        ${dates.from !== null || dates.to !== null ? `<button type="button" class="tidy" data-quick="clear">ניקוי התאריכים</button>` : ""}
+      </div>
+      <label>סדר<select name="order">
+        <option value="new"${filter.order === "new" ? " selected" : ""}>מהחדש לישן</option>
+        <option value="old"${filter.order === "old" ? " selected" : ""}>מהישן לחדש</option>
+        <option value="name"${filter.order === "name" ? " selected" : ""}>לפי שם</option>
+      </select></label>`;
+}
+
+function drawMore() {
+  const box = dialog.querySelector<HTMLElement>(".loan-search-more");
+  if (box) box.innerHTML = moreHtml();
+  const toggle = dialog.querySelector('[data-go="more"]');
+  if (toggle) toggle.textContent = moreLabel();
+  drawFound();
+}
+
+/** A tap in the dates: the kind, a ready range, a field to choose, a month or a day */
+function onDates(target: HTMLElement) {
+  const { dateMode, quick, pick, cal, day } = target.dataset;
+  const today = dayOf(new Date());
+  if (dateMode) {
+    dates.one = dateMode === "one";
+    if (dates.one) dates.to = dates.from;
+    calendar.picking = null;
+  } else if (quick) {
+    const month = monthAround(today);
+    const range: Record<string, [number | null, number | null]> = {
+      month: [month.first, today],
+      last: [monthAround(month.first - 1).first, month.first - 1],
+      year: [yearStart(today), today],
+      clear: [null, null],
+    };
+    [dates.from, dates.to] = range[quick]!;
+    dates.one = false;
+    calendar.picking = null;
+  } else if (pick) {
+    const which = pick as "from" | "to";
+    calendar.picking = calendar.picking === which ? null : which;
+    calendar.month = dates[which] ?? (which === "to" ? dates.from : null) ?? today;
+  } else if (cal) {
+    const m = monthAround(calendar.month);
+    calendar.month = cal === "-1" ? m.first - 1 : m.last + 1;
+  } else if (day) {
+    const d = Number(day);
+    if (dates.one) {
+      dates.from = dates.to = d;
+      calendar.picking = null;
+    } else if (calendar.picking === "from") {
+      dates.from = d;
+      if (dates.to !== null && dates.to < d) dates.to = null;
+      calendar.picking = dates.to === null ? "to" : null; // the end comes next
+    } else {
+      if (dates.from !== null && d < dates.from) [dates.from, dates.to] = [d, dates.from];
+      else dates.to = d;
+      calendar.picking = null;
+    }
+  }
+  drawMore();
+  if (pick && calendar.picking) dialog.querySelector(".hcal")?.scrollIntoView({ block: "nearest" });
+  // The keyboard stays where it was
+  const again = day
+    ? `[data-day="${day}"]`
+    : pick
+      ? `[data-pick="${pick}"]`
+      : cal
+        ? `[data-cal="${cal}"]`
+        : quick
+          ? `[data-quick="${quick}"]`
+          : `[data-date-mode="${dateMode}"]`;
+  (
+    dialog.querySelector<HTMLElement>(`.loan-search-more ${again}`) ??
+    dialog.querySelector<HTMLElement>(".date-fields button")
+  )?.focus({
+    preventScroll: true,
+  });
+}
+
+dialog.addEventListener("click", (ev) => {
+  const target = (ev.target as HTMLElement).closest<HTMLElement>(
+    ".loan-search-more :is([data-date-mode], [data-quick], [data-pick], [data-cal], [data-day])",
+  );
+  if (target) onDates(target);
+});
 
 const askPast = (who: Visitor) =>
   rpc<{ error?: string; rows: PastLoan[] }>("my_loan_history", { p_token: token(), p_person: who.id }).catch(
@@ -516,19 +643,16 @@ const askPast = (who: Visitor) =>
   );
 const searching = () => !!dialog.querySelector(".loan-search");
 
-/** A day typed in a date field, as the start of that day where the reader is */
-const day = (text: string) => (text ? new Date(`${text}T00:00`).getTime() : NaN);
-
 /** The loans that fit what was chosen. A loan fits the dates when it was out at any time between them. */
 function found(): PastLoan[] {
   const words = normalizeText(filter.text).split(" ").filter(Boolean);
-  const from = day(filter.from);
-  const to = day(filter.to) + 86_400_000;
+  const from = dates.from === null ? -Infinity : dayStarts(dates.from);
+  const to = dates.to === null ? Infinity : dayStarts(dates.to + 1);
   const rows = pastLoans.filter((l) => {
     const state = l.hidden ? "hidden" : l.returned_at ? "returned" : "open";
     if (filter.state === "all" ? state === "hidden" : state !== filter.state) return false;
-    if (to && Date.parse(l.borrowed_at) >= to) return false;
-    if (from && l.returned_at && Date.parse(l.returned_at) < from) return false;
+    if (Date.parse(l.borrowed_at) >= to) return false;
+    if (l.returned_at && Date.parse(l.returned_at) < from) return false;
     const text = normalizeText(`${l.title ?? ""} ${l.code ?? ""}`);
     return words.every((w) => text.includes(w));
   });
@@ -561,10 +685,7 @@ function drawFound() {
 /** Dates and order fold away, so the list keeps the room on a phone */
 let more = false;
 const moreLabel = () => {
-  const dates = filter.month ? dialog.querySelector<HTMLSelectElement>('[name="month"]')?.selectedOptions[0]?.text : "";
-  const set = [dates || (filter.from || filter.to ? "תאריכים" : ""), filter.order !== "new" ? "סדר" : ""].filter(
-    Boolean,
-  );
+  const set = [datesLine(), filter.order !== "new" ? "סדר" : ""].filter(Boolean);
   return set.length ? `סינון: ${set.join(", ")}` : "תאריכים וסדר";
 };
 
@@ -580,15 +701,7 @@ function drawSearch(redraw = false) {
       <div class="modes" role="radiogroup" aria-label="אילו ספרים">${states}</div>
       <div class="loan-search-bar"><p class="muted found" role="status"></p>
         <button type="button" class="tidy" data-go="more" aria-expanded="${more}">${moreLabel()}</button></div>
-      <div class="loan-search-more"${more ? "" : " hidden"}>
-        <label class="wide">חודש עברי<select name="month">${monthOptions()}</select></label>
-        <label>מתאריך<input type="date" name="from" value="${filter.from}" /><small data-heb="from">${hebrewDay(filter.from)}</small></label>
-        <label>עד תאריך<input type="date" name="to" value="${filter.to}" /><small data-heb="to">${hebrewDay(filter.to)}</small></label>
-        <label>סדר<select name="order">
-          <option value="new"${filter.order === "new" ? " selected" : ""}>מהחדש לישן</option>
-          <option value="old"${filter.order === "old" ? " selected" : ""}>מהישן לחדש</option>
-          <option value="name"${filter.order === "name" ? " selected" : ""}>לפי שם</option>
-        </select></label>
+      <div class="loan-search-more"${more ? "" : " hidden"}>${moreHtml()}
       </div>
     </div>
     <div class="names my-books loan-search-list"><ul></ul></div>`,
@@ -599,7 +712,9 @@ function drawSearch(redraw = false) {
 
 async function showSearch() {
   const who = visitor!;
-  Object.assign(filter, { text: "", state: "all", from: "", to: "", order: "new", month: "" });
+  Object.assign(filter, { text: "", state: "all", order: "new" });
+  Object.assign(dates, { one: false, from: null, to: null });
+  calendar.picking = null;
   more = false;
   page("חיפוש בספרים שלי", waiting(3), {
     list: true,
@@ -631,20 +746,6 @@ dialog.addEventListener("input", (ev) => {
   const field = ev.target as HTMLInputElement | HTMLSelectElement;
   if (!field.closest(".loan-search") || !(field.name in filter)) return;
   (filter as Record<string, string>)[field.name] = field.value;
-  if (field.name === "month") {
-    // A Hebrew month fills in its first and last day
-    const [from = "", to = ""] = field.value.split("|");
-    Object.assign(filter, { from, to });
-    for (const name of ["from", "to"] as const)
-      dialog.querySelector<HTMLInputElement>(`.loan-search [name="${name}"]`)!.value = filter[name];
-  } else if (field.name === "from" || field.name === "to") {
-    filter.month = "";
-    dialog.querySelector<HTMLSelectElement>('.loan-search [name="month"]')!.value = "";
-  }
-  for (const name of ["from", "to"] as const) {
-    const hint = dialog.querySelector(`[data-heb="${name}"]`);
-    if (hint) hint.textContent = hebrewDay(filter[name]);
-  }
   const toggle = dialog.querySelector('[data-go="more"]');
   if (toggle && field.name !== "text") toggle.textContent = moreLabel();
   drawFound();

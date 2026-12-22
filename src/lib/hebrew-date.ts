@@ -107,3 +107,66 @@ export function endOfHebrewDay(at: Date): Date {
 }
 
 export const hebrewDateTime = (at: Date) => `${hebrewDate(at)}, ${clock.format(at)}`;
+
+// ------------------------------------------------------------------ a calendar of Hebrew days
+// A day here is a whole number: days since 1 January 1970, standing for the Hebrew day whose daylight
+// falls on that Gregorian date. It begins at the sunset before and ends at that day's sunset.
+
+const DAY_MS = 86_400_000;
+const civilOf = (d: number) => {
+  const at = new Date(d * DAY_MS);
+  return [at.getUTCFullYear(), at.getUTCMonth() + 1, at.getUTCDate()] as const;
+};
+
+/** The Hebrew day a moment is in: after sunset it is already the next one. */
+export function dayOf(at: Date): number {
+  const [y, m, d] = civilDay(at);
+  return Date.UTC(y, m - 1, d) / DAY_MS + (at >= sunset(y, m, d) ? 1 : 0);
+}
+
+/** When a Hebrew day begins: the sunset before it */
+export const dayStarts = (d: number) => sunset(...civilOf(d - 1)).getTime();
+
+export interface HebrewDay {
+  day: number;
+  /** "טבת", "אדר ב׳" */
+  month: string;
+  year: number;
+}
+
+const memo = new Map<number, HebrewDay>();
+export function hebrewOf(d: number): HebrewDay {
+  let h = memo.get(d);
+  if (!h) {
+    const parts = hebrew.formatToParts(new Date(d * DAY_MS + DAY_MS / 2));
+    const month = part(parts, "month").replace(/^ב(?=תשרי|חשוון|כסלו|טבת|שבט|אדר|ניסן|אייר|סיוון|תמוז|אב|אלול)/, "");
+    h = { day: Number(part(parts, "day")), month, year: Number(part(parts, "year")) };
+    memo.set(d, h);
+  }
+  return h;
+}
+
+/** "ט״ו בשבט", or with the year: "ט״ו בשבט תשפ״ז" */
+export const dayName = (d: number, withYear = true) => {
+  const h = hebrewOf(d);
+  return `${gematria(h.day)} ב${h.month}${withYear ? ` ${gematria(h.year)}` : ""}`;
+};
+
+/** The Hebrew month a day is in: its first and last days, and "טבת תשפ״ז" */
+export function monthAround(d: number): { first: number; last: number; name: string } {
+  const h = hebrewOf(d);
+  const first = d - h.day + 1;
+  let last = first + 28;
+  while (hebrewOf(last + 1).day !== 1) last++;
+  return { first, last, name: `${h.month} ${gematria(h.year)}` };
+}
+
+/** The first day of the Hebrew year a day is in (1 Tishrei) */
+export function yearStart(d: number): number {
+  let first = monthAround(d).first;
+  while (hebrewOf(first).month !== "תשרי") first = monthAround(first - 1).first;
+  return first;
+}
+
+/** 0 for Sunday … 6 for Shabbat */
+export const weekday = (d: number) => new Date(d * DAY_MS).getUTCDay();

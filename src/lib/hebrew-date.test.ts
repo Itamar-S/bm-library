@@ -37,3 +37,23 @@ describe("Hebrew dates", () => {
     expect(hebrewDate(local("2026-09-12T00:30:00+03:00"))).toBe(after);
   });
 });
+
+describe("a calendar of Hebrew days", async () => {
+  const { dayName, dayOf, dayStarts, monthAround, weekday, yearStart } = await import("./hebrew-date");
+  const civil = (iso: string) => Date.parse(`${iso}T00:00Z`) / 86_400_000;
+
+  test("a day changes at sunset", () => {
+    expect(dayName(dayOf(new Date("2026-12-22T10:00:00+02:00")))).toBe("י״ב בטבת תשפ״ז");
+    expect(dayName(dayOf(new Date("2026-12-22T17:00:00+02:00")))).toBe("י״ג בטבת תשפ״ז");
+    expect(dayStarts(civil("2026-12-23"))).toBe(sunset(2026, 12, 22).getTime());
+  });
+
+  test("months and years", () => {
+    const tevet = monthAround(civil("2026-12-22"));
+    expect([tevet.name, tevet.first, tevet.last - tevet.first + 1]).toEqual(["טבת תשפ״ז", civil("2026-12-11"), 29]);
+    expect(monthAround(civil("2026-12-01")).name).toBe("כסלו תשפ״ז");
+    expect(monthAround(civil("2024-03-24")).name).toBe("אדר ב׳ תשפ״ד");
+    expect(dayName(yearStart(civil("2026-12-22")))).toBe("א׳ בתשרי תשפ״ז");
+    expect(weekday(civil("2026-12-22"))).toBe(2); // a Tuesday
+  });
+});
