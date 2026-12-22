@@ -135,8 +135,14 @@ async function call<T extends object>(name: string, args: Record<string, unknown
       show(false);
       toast("החיבור הסתיים. היכנסו שוב.");
     } else toast(errorText(res.error));
-  } catch {
-    toast("אין חיבור כרגע. בדקו את הרשת ונסו שוב.");
+  } catch (err) {
+    // An answer with an error code came from the server: the network is fine, the action failed
+    const answered = err instanceof Error && /^[a-z_]+: \d{3} /.test(err.message);
+    toast(
+      answered
+        ? "השרת לא הצליח לבצע את הפעולה. נסו שוב, ואם זה חוזר, ספרו למי שמתחזק את האתר."
+        : "אין חיבור כרגע. בדקו את הרשת ונסו שוב.",
+    );
   }
   return null;
 }
