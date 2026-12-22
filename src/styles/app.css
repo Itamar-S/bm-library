@@ -2676,3 +2676,99 @@ body:not(.can-mark) .english {
   font-weight: 700;
   color: var(--muted);
 }
+
+/* Searching one's own books */
+.my-books-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.my-books-head p {
+  margin: 0;
+}
+
+.names .find-mine {
+  color: var(--gold);
+}
+
+.loan-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+.loan-search input[type="search"] {
+  height: 44px;
+}
+
+.loan-search-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.loan-search .modes {
+  padding: 0;
+}
+
+.loan-search-bar p {
+  margin: 0;
+}
+
+.loan-search .modes button {
+  padding-inline: 10px;
+}
+
+.loan-search-bar .tidy {
+  flex: none;
+  padding-inline: 6px;
+}
+
+.loan-search-bar .tidy[aria-expanded="true"],
+.loan-search-bar .tidy:not([aria-expanded="false"]) {
+  color: var(--gold);
+}
+
+.loan-search-more {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+}
+
+.loan-search-more label {
+  min-width: 0;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.loan-search-more :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  height: 40px;
+  padding: 0 8px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color-scheme: dark;
+}
+
+@media (max-width: 420px) {
+  .loan-search-more {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .loan-search-more label:last-child {
+    grid-column: 1 / -1;
+  }
+}
+
+.my-books li.is-hidden .my-book {
+  opacity: 0.6;
+}

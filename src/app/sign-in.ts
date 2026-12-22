@@ -9,7 +9,7 @@ import { hebrewDate, hebrewDateTime } from "../lib/hebrew-date";
 import { isLate } from "../lib/loans";
 import { byGroup, findPeople, fullName, groupLabel, listName, sentTo, type Person } from "../lib/people";
 import { rpc } from "../lib/rest";
-import { escapeHtml as e } from "../lib/text";
+import { escapeHtml as e, normalizeText } from "../lib/text";
 
 export interface Visitor {
   id: number;
@@ -420,13 +420,17 @@ const loanDates = (l: MyLoan) => {
   return `<span>מאז ${date(l.borrowed_at)}</span>${l.due_at ? due : ""}`;
 };
 
-const loanRow = (l: MyLoan) => `<li><button type="button" class="my-book" data-loan-book="${l.book_id}">
+const loanRow = (
+  l: MyLoan & { hidden?: boolean },
+) => `<li${l.hidden ? ` class="is-hidden"` : ""}><button type="button" class="my-book" data-loan-book="${l.book_id}">
       <span>${e(l.title ?? "ללא שם")}${l.vol ? `, כרך ${l.vol}` : ""}</span>
       <small class="facts-line"><bdi dir="ltr">${e(l.code)}</bdi>${loanDates(l)}</small></button>
       ${
-        l.returned_at
-          ? `<button type="button" class="tidy" data-hide="loan:${l.id}" aria-label="הסתרה מהרשימה">הסתרה</button>`
-          : `<button type="button" class="loan-back" data-return="${l.id}">החזרה</button>`
+        l.hidden
+          ? `<button type="button" class="tidy" data-unhide="loan:${l.id}" aria-label="החזרה לרשימה">הצגה</button>`
+          : l.returned_at
+            ? `<button type="button" class="tidy" data-hide="loan:${l.id}" aria-label="הסתרה מהרשימה">הסתרה</button>`
+            : `<button type="button" class="loan-back" data-return="${l.id}">החזרה</button>`
       }</li>`;
 
 /** A line under a list: hide all of it, or bring back what was hidden. */
@@ -446,7 +450,8 @@ function drawLoans(res: MyLoans, redraw: boolean, message = "", failed = false) 
     "הספרים שלי",
     `<div class="names my-books">
       ${message ? `<p class="${failed ? "failed" : "done"}" role="${failed ? "alert" : "status"}">${message}</p>` : ""}
-      <p class="muted">${res.open.length ? `מושאלים עכשיו: ${res.open.length}.${over}` : "אין אצלך ספרים מושאלים."}</p>
+      <div class="my-books-head"><p class="muted">${res.open.length ? `מושאלים עכשיו: ${res.open.length}.${over}` : "אין אצלך ספרים מושאלים."}</p>
+      ${res.open.length + res.returned.length + (res.hidden ?? 0) ? `<button type="button" class="tidy find-mine" data-go="find">חיפוש וסינון</button>` : ""}</div>
       <ul>${res.open.map(loanRow).join("")}</ul>
       ${res.open.length > 1 ? `<p class="tidy-line"><button type="button" class="loan-back" data-return-all>החזרת כל ${res.open.length} הספרים</button></p>` : ""}
       ${res.returned.length ? `<details${res.returned.length > FEW ? "" : " open"}><summary>ספרים שהוחזרו<small>${res.returned.length}</small></summary><ul>${res.returned.map(loanRow).join("")}</ul>${tidyLine("loan", res.returned.length)}</details>` : ""}
@@ -457,6 +462,144 @@ function drawLoans(res: MyLoans, redraw: boolean, message = "", failed = false) 
 }
 
 const showLoans = () => showMine("הספרים שלי", myLoans, askLoans, drawLoans);
+
+// ------------------------------------------------------------------ searching one's own books
+
+interface PastLoan extends MyLoan {
+  hidden: boolean;
+}
+type LoanState = "all" | "open" | "returned" | "hidden";
+const STATES: [LoanState, string][] = [
+  ["all", "הכול"],
+  ["open", "מושאלים"],
+  ["returned", "הוחזרו"],
+  ["hidden", "מוסתרים"],
+];
+const FOUND_MAX = 200;
+let pastLoans: PastLoan[] = [];
+const filter = { text: "", state: "all" as LoanState, from: "", to: "", order: "new" };
+
+const askPast = (who: Visitor) =>
+  rpc<{ error?: string; rows: PastLoan[] }>("my_loan_history", { p_token: token(), p_person: who.id }).catch(
+    () => null,
+  );
+const searching = () => !!dialog.querySelector(".loan-search");
+
+/** A day typed in a date field, as the start of that day where the reader is */
+const day = (text: string) => (text ? new Date(`${text}T00:00`).getTime() : NaN);
+
+/** The loans that fit what was chosen. A loan fits the dates when it was out at any time between them. */
+function found(): PastLoan[] {
+  const words = normalizeText(filter.text).split(" ").filter(Boolean);
+  const from = day(filter.from);
+  const to = day(filter.to) + 86_400_000;
+  const rows = pastLoans.filter((l) => {
+    const state = l.hidden ? "hidden" : l.returned_at ? "returned" : "open";
+    if (filter.state === "all" ? state === "hidden" : state !== filter.state) return false;
+    if (to && Date.parse(l.borrowed_at) >= to) return false;
+    if (from && l.returned_at && Date.parse(l.returned_at) < from) return false;
+    const text = normalizeText(`${l.title ?? ""} ${l.code ?? ""}`);
+    return words.every((w) => text.includes(w));
+  });
+  const name = (l: PastLoan) => l.title ?? "";
+  if (filter.order === "old") rows.reverse();
+  else if (filter.order === "name") rows.sort((a, b) => name(a).localeCompare(name(b), "he"));
+  return rows;
+}
+
+function drawFound() {
+  const list = dialog.querySelector(".loan-search-list");
+  if (!list) return;
+  const rows = found();
+  const hidden = pastLoans.filter((l) => l.hidden).length;
+  const none = pastLoans.length
+    ? filter.state === "hidden" && !hidden
+      ? "לא הסתרת ספרים."
+      : "לא נמצאו ספרים."
+    : "עוד לא שאלת ספרים.";
+  dialog.querySelector(".found")!.textContent = rows.length
+    ? rows.length === 1
+      ? "נמצא ספר אחד."
+      : `נמצאו ${rows.length.toLocaleString("he")} ספרים.${rows.length > FOUND_MAX ? ` מוצגים ${FOUND_MAX} הראשונים.` : ""}`
+    : none;
+  list.querySelector("ul")!.innerHTML = rows.slice(0, FOUND_MAX).map(loanRow).join("");
+  for (const b of dialog.querySelectorAll<HTMLElement>("[data-state]"))
+    b.setAttribute("aria-checked", String(b.dataset.state === filter.state));
+}
+
+/** Dates and order fold away, so the list keeps the room on a phone */
+let more = false;
+const moreLabel = () => {
+  const set = [filter.from || filter.to ? "תאריכים" : "", filter.order !== "new" ? "סדר" : ""].filter(Boolean);
+  return set.length ? `סינון: ${set.join(", ")}` : "תאריכים וסדר";
+};
+
+function drawSearch(redraw = false) {
+  const states = STATES.map(
+    ([key, label]) =>
+      `<button type="button" role="radio" data-state="${key}" aria-checked="${key === filter.state}">${label}</button>`,
+  ).join("");
+  page(
+    "חיפוש בספרים שלי",
+    `<div class="loan-search">
+      <input type="search" name="text" aria-label="חיפוש לפי שם ספר או מספר קטלוגי" placeholder="שם ספר או מספר קטלוגי" autocomplete="off" enterkeyhint="search" value="${e(filter.text)}" />
+      <div class="modes" role="radiogroup" aria-label="אילו ספרים">${states}</div>
+      <div class="loan-search-bar"><p class="muted found" role="status"></p>
+        <button type="button" class="tidy" data-go="more" aria-expanded="${more}">${moreLabel()}</button></div>
+      <div class="loan-search-more"${more ? "" : " hidden"}>
+        <label>מתאריך<input type="date" name="from" value="${filter.from}" /></label>
+        <label>עד תאריך<input type="date" name="to" value="${filter.to}" /></label>
+        <label>סדר<select name="order">
+          <option value="new"${filter.order === "new" ? " selected" : ""}>מהחדש לישן</option>
+          <option value="old"${filter.order === "old" ? " selected" : ""}>מהישן לחדש</option>
+          <option value="name"${filter.order === "name" ? " selected" : ""}>לפי שם</option>
+        </select></label>
+      </div>
+    </div>
+    <div class="names my-books loan-search-list"><ul></ul></div>`,
+    { list: true, foot: `<button type="button" class="btn" data-go="loans">חזרה</button>${CLOSE}`, redraw },
+  );
+  drawFound();
+}
+
+async function showSearch() {
+  const who = visitor!;
+  Object.assign(filter, { text: "", state: "all", from: "", to: "", order: "new" });
+  more = false;
+  page("חיפוש בספרים שלי", waiting(3), {
+    list: true,
+    foot: `<button type="button" class="btn" data-go="loans">חזרה</button>${CLOSE}`,
+  });
+  const now = turn;
+  const res = await askPast(who);
+  if (!dialog.open || now !== turn || visitor?.id !== who.id) return;
+  if (!res || res.error)
+    return void page("חיפוש בספרים שלי", OFFLINE, {
+      list: true,
+      foot: `<button type="button" class="btn" data-go="loans">חזרה</button>${CLOSE}`,
+    });
+  pastLoans = res.rows;
+  drawSearch(true);
+}
+
+/** After a book came back, or was hidden, here: the same search over what is true now */
+async function refreshSearch() {
+  const who = visitor!;
+  const res = await askPast(who);
+  myLoans = null; // the loans page asks again when it is opened
+  if (!res || res.error || !searching() || visitor?.id !== who.id) return;
+  pastLoans = res.rows;
+  drawFound();
+}
+
+dialog.addEventListener("input", (ev) => {
+  const field = ev.target as HTMLInputElement | HTMLSelectElement;
+  if (!field.closest(".loan-search") || !(field.name in filter)) return;
+  (filter as Record<string, string>)[field.name] = field.value;
+  const toggle = dialog.querySelector('[data-go="more"]');
+  if (toggle && field.name !== "text") toggle.textContent = moreLabel();
+  drawFound();
+});
 
 interface MyMessage {
   id: number;
@@ -507,6 +650,10 @@ async function giveBack(id: number, button: HTMLButtonElement) {
   const res = await rpc<{ error?: string }>("return_loans", { p_token: token(), p_ids: `{${id}}` }).catch(() => null);
   announce();
   dispatchEvent(new Event("mine"));
+  if (searching()) {
+    if (!res || res.error) button.textContent = !res ? "אין חיבור" : errorText(res.error!);
+    return refreshSearch();
+  }
   const loan = myLoans?.open.find((l) => l.id === id);
   if (!loan || !myLoans) return;
   let next = myLoans;
@@ -537,6 +684,7 @@ async function tidy(spec: string, hide: boolean, button: HTMLButtonElement) {
     return;
   }
   if (hide && !all && now === turn) await foldAway(button.closest("li"));
+  if (searching()) return refreshSearch();
   if (kind === "message") dispatchEvent(new Event("mine")); // a hidden new message is no longer waiting
   const fresh = await (kind === "loan" ? askLoans(who) : askMessages(who));
   if (!fresh || fresh.error || !dialog.open || now !== turn || visitor?.id !== who.id) return;
@@ -656,10 +804,14 @@ dialog.addEventListener("click", (ev) => {
     return fold(group);
   }
   const target = (ev.target as HTMLElement).closest<HTMLElement>(
-    "[data-go], [data-name], [data-return], [data-return-all], [data-hide], [data-unhide], [data-loan-book]",
+    "[data-go], [data-name], [data-return], [data-return-all], [data-hide], [data-unhide], [data-loan-book], [data-state]",
   );
   if (!target) return;
-  const { return: back, loanBook, hide, unhide } = target.dataset;
+  const { return: back, loanBook, hide, unhide, state } = target.dataset;
+  if (state) {
+    filter.state = state as LoanState;
+    return drawFound();
+  }
   if (back) return void working(target, () => giveBack(Number(back), target as HTMLButtonElement));
   if (target.hasAttribute("data-return-all")) return void working(target, giveAllBack);
   if (hide || unhide) return void working(target, () => tidy((hide ?? unhide)!, !!hide, target as HTMLButtonElement));
@@ -677,7 +829,12 @@ dialog.addEventListener("click", (ev) => {
   const go = target.dataset.go;
   if (go === "names") void chooseName();
   else if (go === "loans") void showLoans();
-  else if (go === "messages") void showMessages();
+  else if (go === "find") void showSearch();
+  else if (go === "more") {
+    more = !more;
+    target.setAttribute("aria-expanded", String(more));
+    dialog.querySelector<HTMLElement>(".loan-search-more")!.hidden = !more;
+  } else if (go === "messages") void showMessages();
   else if (go === "me") showVisitor(true);
   else if (go === "back") open();
   else if (go === "librarian") toLibrarian();

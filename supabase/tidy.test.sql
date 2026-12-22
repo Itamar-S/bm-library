@@ -43,6 +43,9 @@ begin
   assert public.hide_mine(lib, dan, 'loan', null, false) ->> 'count' = '2' and json_array_length(public.my_loans(lib, dan) -> 'returned') = 2, 'shown again';
   perform public.hide_mine(lib, dan, 'loan', null, true);
   assert json_array_length(public.person_history(boss, dan) -> 'loans') = 3, 'the librarian sees all';
+  j := public.my_loan_history(lib, dan);
+  assert json_array_length(j -> 'rows') = 3 and (select count(*) from json_array_elements(j -> 'rows') x where (x ->> 'hidden')::boolean) = 2, 'history ' || j::text;
+  assert public.my_loan_history(null, dan) ->> 'error' = 'unauthorized' and public.my_loan_history(lib, 999) ->> 'error' = 'no_person', 'refused history';
   assert public.hide_mine(lib, dan, 'x', null, true) ->> 'error' = 'bad_request' and public.hide_mine(lib, 999, 'loan', null, true) ->> 'error' = 'no_person', 'refused';
   -- a hidden loan does not stand in the way of undoing its return
   perform public.borrow(lib, tal, 5); perform public.return_loans(lib, array[pg_temp.loan(tal, 5)]);
