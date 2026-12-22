@@ -145,6 +145,14 @@
         </section>
 
         <section class="card two" data-part="messages" aria-label="הודעות" hidden>
+          <div id="inquiries" class="inquiries">
+            <h2>פניות אל הספרן</h2>
+            <ul id="inquiryList" class="sent"></ul>
+            <details class="fold" id="doneInquiries" hidden>
+              <summary>פניות שטופלו<small id="doneCount"></small></summary>
+              <ul id="doneList" class="sent"></ul>
+            </details>
+          </div>
           <form id="messageForm" novalidate>
             <fieldset class="to">
               <legend>למי לשלוח</legend>
@@ -310,7 +318,7 @@
               <form id="loanRules">
                 <p class="muted">
                   כשהשדה ריק אין הגבלה. ימי ההשאלה חלים רק על השאלות חדשות. מי שעובר את הכמות רואה הודעה ויכול לשאול בכל
-                  זאת.
+                  זאת. הכללים לא חלים על מי שמסומן "ללא הגבלה" במסך האנשים.
                 </p>
                 <div class="row">
                   <label>ימי השאלה<input id="loanDays" inputmode="numeric" dir="ltr" maxlength="4" /></label>
@@ -345,6 +353,17 @@
               </form>
             </details>
             <details class="fold">
+              <summary>אודות הספרייה<small id="aboutNow"></small></summary>
+              <form id="aboutForm" novalidate>
+                <p class="muted">
+                  הטקסט שמופיע בקישור "אודות" בתחתית העמוד הראשי. כדאי לכתוב כאן שעות פתיחה ומי אחראי. כדי לחזור לטקסט
+                  המקורי, מוחקים הכול ושומרים.
+                </p>
+                <label>הטקסט<textarea id="aboutText" rows="10" maxlength="5000"></textarea></label>
+                <div class="actions"><button type="submit" class="btn primary">שמירה</button></div>
+              </form>
+            </details>
+            <details class="fold">
               <summary>החלפת קודים</summary>
               <p class="muted">
                 אחרי החלפת קוד הספרייה צריך להזין את הקוד החדש בכל טלפון. מחשבי הספרייה יישארו מחוברים. אחרי החלפת קוד
@@ -373,8 +392,15 @@
               </form>
             </details>
             <details class="fold">
-              <summary>המחשב הזה<small id="kioskNow"></small></summary>
+              <summary>מחשבי הספרייה<small id="kioskNow"></small></summary>
               <p id="kioskState" class="muted"></p>
+              <label class="check"
+                ><input type="checkbox" id="kioskFlat" /><span
+                  >מפה שטוחה במחשבי הספרייה<small
+                    >מבט על בלבד, בלי תלת-ממד. חל על כל המחשבים שהוגדרו כמחשבי ספרייה</small
+                  ></span
+                ></label
+              >
               <form id="kioskForm" class="row">
                 <label>שם המחשב<input id="kioskName" maxlength="40" value="מחשב הספרייה" required /></label>
                 <button type="submit" class="btn">הגדרה כמחשב ספרייה</button>
@@ -456,6 +482,9 @@
           </label>
           <label>שיעור<input name="shiur" maxlength="40" /></label>
         </div>
+        <label class="check"
+          ><input type="checkbox" name="unlimited" /><span>ללא הגבלה<small id="personFreeNote"></small></span
+        ></label>
         <datalist id="groupNames"></datalist>
         <div id="personHistory"></div>
         <div class="actions foot">

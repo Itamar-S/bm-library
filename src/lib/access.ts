@@ -51,6 +51,7 @@ const ERRORS: Record<string, string> = {
   already_yours: "הספר הזה כבר רשום אצלכם.",
   stale_person: "הרשימה השתנתה בינתיים ממקום אחר. נסו שוב.",
   removed: "השורה נמחקה מהיומן, ואי אפשר לבטל את הפעולה.",
+  too_many_inquiries: "נשלחו היום כבר 10 פניות על שמך. אפשר לכתוב שוב מחר.",
   stale_loans: "ההשאלות השתנו בינתיים ממקום אחר. הרשימה נטענה מחדש, נסו שוב.",
   bad_host: "אי אפשר לכרוך את הספר הזה בספר שנבחר.",
   bad_rows: "יש בקובץ נתונים לא תקינים, ולכן שום דבר לא יובא.",
@@ -65,6 +66,8 @@ export interface Who {
   /** the librarian opened the mapping: no code needed to map */
   open?: boolean;
   kiosk?: boolean;
+  /** a library computer that shows only the flat plan */
+  flat?: boolean;
   label?: string;
 }
 

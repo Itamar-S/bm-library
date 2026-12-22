@@ -44,6 +44,8 @@ export interface LoanRow {
   borrowed_at: string;
   due_at: string | null;
   returned_at: string | null;
+  /** the borrower, or their group, is without limits */
+  unlimited?: boolean;
 }
 
 export type LoanStatus = "open" | "late" | "returned" | "all";
@@ -128,10 +130,10 @@ export function lateBorrowers(rows: LoanRow[], now = new Date()): Borrower[] {
   return late.sort((a, b) => worst(b) - worst(a) || b.loans.length - a.loans.length);
 }
 
-/** People who have more books than the rules allow, with all of them. */
+/** People who have more books than the rules allow, with all of them. Not those who have no limits. */
 export const heavyBorrowers = (rows: LoanRow[], max: number | null): Borrower[] =>
   max === null
     ? []
-    : byPerson(rows.filter((r) => !r.returned_at))
+    : byPerson(rows.filter((r) => !r.returned_at && !r.unlimited))
         .filter((b) => b.loans.length > max)
         .sort((a, b) => b.loans.length - a.loans.length);

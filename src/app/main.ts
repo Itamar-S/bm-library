@@ -16,6 +16,7 @@ import type { BookDetail, SearchMode, Section } from "../lib/types";
 import { token } from "../lib/access";
 import { rpc } from "../lib/rest";
 import { compressNumbers, escapeHtml, padCode } from "../lib/text";
+import type { FlatMap } from "../scene/flat";
 import type { LibraryScene } from "../scene/library";
 import { nextView, startView, type NavMode } from "../scene/nav-math";
 import { CatalogClient } from "./catalog-client";
@@ -42,8 +43,9 @@ import {
 } from "./render";
 import { initMine } from "./mine";
 import { initSheet } from "./sheet";
+import { showsFlatMap } from "./kiosk";
 import { act, initLoans, showLoanSection } from "./loans";
-import { initSignIn } from "./sign-in";
+import { initSignIn, openAbout } from "./sign-in";
 import "../lib/test-banner";
 
 // On phones fill the sheet and its scroll buffer without building dozens of unseen cards per keystroke.
@@ -129,7 +131,7 @@ let shelfConfig: ShelfConfig = FALLBACK_SHELF_CONFIG;
 let latest = new Map<string, Submission>();
 let ranges: ShelfRange[] | null = null;
 let shelfLoadFailed = false;
-let scene: LibraryScene | null = null;
+let scene: LibraryScene | FlatMap | null = null;
 const shelvesFor = (col: string) => shelfCount(col, shelfConfig);
 
 /** The place in the address, until the sections that name it are loaded. */
@@ -257,6 +259,7 @@ async function runSearch(resetScroll = true) {
     return;
   }
   const seq = ++searchSeq;
+  $("about").hidden = !!q || !!state.listed || !!state.open.length; // at the end of the first list only
   state.total = state.shown = 0;
   const within = scope();
   if (!q && !state.listed) {
@@ -707,6 +710,7 @@ const mapHasKeys = () => {
 const VIEW_NAMES: Record<NavMode, string> = { overview: "תלת-ממד", explore: "סיור", plan: "מבט על" };
 
 function showView(mode: NavMode) {
+  if (document.body.classList.contains("flat-map")) return; // one view only
   chosenView = mode;
   stored(VIEW_KEY, mode, true);
   syncUrl();
@@ -903,10 +907,23 @@ $("mapWait")
 async function startScene() {
   const host = $("scene");
   const note = $("sceneNote");
-  const [mod, cfg] = await Promise.all([
-    import("../scene/library"),
-    loadShelfConfig().catch(() => FALLBACK_SHELF_CONFIG),
-  ]);
+  const config = loadShelfConfig().catch(() => FALLBACK_SHELF_CONFIG);
+  if (await showsFlatMap()) {
+    const { FlatMap } = await import("../scene/flat");
+    shelfConfig = await config;
+    const flat = new FlatMap(host, shelvesFor);
+    flat.onColumnClick = showColumnTip;
+    scene = flat;
+    document.body.classList.add("flat-map");
+    nav.dataset.mode = host.dataset.view = "plan";
+    nav.hidden = false;
+    showGuide();
+    sheet.reportInsets();
+    host.classList.add("is-live");
+    if (state.detail) renderLocation(true);
+    return;
+  }
+  const [mod, cfg] = await Promise.all([import("../scene/library"), config]);
   shelfConfig = cfg;
   if (!mod.webglAvailable()) {
     note.textContent = "הדפדפן אינו תומך בתצוגה תלת-ממדית. המיקום מופיע בפרטי הספר.";
@@ -914,11 +931,12 @@ async function startScene() {
     document.body.classList.add("no-map");
     return;
   }
-  scene = await mod.LibraryScene.create(host, shelvesFor);
-  scene.onColumnClick = showColumnTip;
-  scene.onMode = showMode;
-  scene.onWhere = showWhere;
-  scene.onLost = (lost) => {
+  const model = await mod.LibraryScene.create(host, shelvesFor);
+  scene = model;
+  model.onColumnClick = showColumnTip;
+  model.onMode = showMode;
+  model.onWhere = showWhere;
+  model.onLost = (lost) => {
     host.classList.toggle("is-lost", lost);
     $("mapWait").hidden = !lost;
   };
@@ -955,6 +973,7 @@ syncShelves((rows) => {
 // ------------------------------------------------------------------ boot
 
 initSignIn($<HTMLButtonElement>("signIn"), (id) => void openBook(id));
+$("about").addEventListener("click", openAbout);
 initMine($("mine"));
 initLoans(detailView, () => state.detail, toast);
 input.value = params.get("q") || "";

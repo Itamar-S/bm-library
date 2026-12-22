@@ -4,6 +4,7 @@
 
 import { STORE } from "../config";
 import { codeForm, errorText, keepToken, MARK, token, type Role, type Who } from "../lib/access";
+import { DEFAULT_ABOUT, TOPICS } from "../lib/about";
 import { ask, calm, EASE, foldAway, waitingRows, working } from "../lib/ask";
 import {
   dayName,
@@ -869,6 +870,8 @@ async function giveAllBack() {
 const ICONS = {
   loans: `<path d="M4 5h4v15H4zM9.5 5h4v15h-4zM15.6 5.9l3.8-1 3.5 14.3-3.8 1z" />`,
   messages: `<path d="M4 5h16a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 17h-8.5L7 20.5V17H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 5ZM7 9.3h10M7 12.8h6" />`,
+  inquiry: `<path d="M4 20l1-4.5L16.5 4a1.8 1.8 0 0 1 2.6 0l.9.9a1.8 1.8 0 0 1 0 2.6L8.5 19 4 20ZM14.5 6l3.5 3.5" />`,
+  about: `<circle cx="12" cy="12" r="8.5" /><path d="M12 11v5.5M12 7.6v.2" />`,
   names: `<circle cx="9" cy="8.5" r="3.5" /><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M17 8h5m0 0-2-2m2 2-2 2" />`,
   out: `<path d="M10 4H5.5A1.5 1.5 0 0 0 4 5.5v13A1.5 1.5 0 0 0 5.5 20H10M9 12h11m0 0-4-4m4 4-4 4" />`,
 };
@@ -881,6 +884,8 @@ function menuHtml(): string {
   return [
     row("loans", "הספרים שלי", books),
     row("messages", "הודעות", unread ? `<i class="badge new">${newMessages(unread)}</i>` : ""),
+    row("inquiry", "פנייה לספרן"),
+    row("about", "אודות"),
     row("names", "החלפת משתמש"),
     row("out", "יציאה"),
   ].join("");
@@ -894,6 +899,98 @@ function showVisitor(back = false) {
     { foot: LIBRARIAN + CLOSE, back },
   );
   prepareMine();
+}
+
+// ------------------------------------------------------------------ about, and writing to the librarian
+
+let aboutText: string | null = null;
+
+/** `inside`: from the visitor's menu, with a way back to it. */
+async function showAbout(inside = false) {
+  const write = `<button type="button" class="btn primary" data-go="inquiry">פנייה לספרן</button>`;
+  const draw = (text: string, redraw: boolean) =>
+    page("אודות", `<div class="names about">${e(text)}</div>`, {
+      list: true,
+      foot: write + (inside ? BACK : "") + CLOSE,
+      redraw,
+    });
+  draw(aboutText ?? DEFAULT_ABOUT, false);
+  const now = turn;
+  const res = await rpc<{ text: string | null }>("about", {}).catch(() => null);
+  if (!res) return;
+  const text = res.text ?? DEFAULT_ABOUT;
+  const same = text === (aboutText ?? DEFAULT_ABOUT);
+  aboutText = text;
+  if (!same && dialog.open && now === turn) draw(text, true);
+}
+
+/** What is being written, kept while the window is closed; it belongs to one person. */
+let draft = { person: 0, topic: "", body: "" };
+
+function showInquiry() {
+  const who = visitor!;
+  if (draft.person !== who.id) draft = { person: who.id, topic: "", body: "" };
+  const topics = Object.entries(TOPICS)
+    .map(
+      ([key, label]) =>
+        `<button type="button" role="radio" data-topic="${key}" aria-checked="${key === draft.topic}">${label}</button>`,
+    )
+    .join("");
+  page(
+    "פנייה לספרן",
+    `<form class="inquiry" novalidate>
+      <div class="topics" role="radiogroup" aria-label="נושא הפנייה">${topics}</div>
+      <label>הפנייה<textarea rows="5" maxlength="2000">${e(draft.body)}</textarea></label>
+      <p class="muted">הפנייה תישלח על שם ${e(who.name)}, והתשובה תגיע ל"הודעות". גם אחרים יכולים לראות אותן, אז אל תכתבו דברים פרטיים.</p>
+      <p class="access-error" role="alert"></p>
+      <button type="submit" class="btn primary">שליחה</button>
+    </form>`,
+    { foot: BACK + CLOSE },
+  );
+}
+
+/** Writing needs a name: whoever has none chooses one first, and comes back here. */
+async function writeInquiry() {
+  if (!currentVisitor() && !(await askWho())) return;
+  openWindow(showInquiry);
+}
+
+async function sendInquiry(form: HTMLFormElement) {
+  const error = form.querySelector<HTMLElement>("[role=alert]")!;
+  const body = draft.body.trim();
+  error.textContent = !draft.topic ? "בחרו נושא." : !body ? "כתבו את הפנייה." : "";
+  if (error.textContent) return;
+  const now = turn;
+  const args = { p_token: token(), p_person: draft.person, p_topic: draft.topic, p_body: body };
+  const res = await rpc<{ error?: string }>("send_inquiry", args).catch(() => ({ error: "offline" }));
+  if (res.error === "unauthorized" || res.error === "no_person") {
+    // The code was changed, or the name is gone: choose again, and what was written stays
+    const kept = draft;
+    if (!(await askWho())) return;
+    draft = { ...kept, person: visitor!.id };
+    return openWindow(showInquiry);
+  }
+  if (!res.error) draft = { person: 0, topic: "", body: "" };
+  if (!dialog.open || now !== turn) return;
+  if (res.error) return void (error.textContent = errorText(res.error));
+  page("הפנייה נשלחה", `<p>תודה! התשובה תגיע ל"הודעות" באתר.</p>`, { foot: BACK + CLOSE });
+}
+
+dialog.addEventListener("submit", (ev) => {
+  const form = (ev.target as HTMLElement).closest<HTMLFormElement>("form.inquiry");
+  if (!form) return;
+  ev.preventDefault();
+  void working(ev.submitter, () => sendInquiry(form));
+});
+dialog.addEventListener("input", (ev) => {
+  const field = ev.target as HTMLTextAreaElement;
+  if (!field.closest(".inquiry")) return;
+  draft.body = field.value;
+  field.closest("form")!.querySelector("[role=alert]")!.textContent = "";
+});
+
+export function openAbout() {
+  openWindow(() => void showAbout());
 }
 
 /** The two lists are one click away: have them ready. */
@@ -954,10 +1051,17 @@ dialog.addEventListener("click", (ev) => {
     return fold(group);
   }
   const target = (ev.target as HTMLElement).closest<HTMLElement>(
-    "[data-go], [data-name], [data-return], [data-return-all], [data-hide], [data-unhide], [data-loan-book], [data-state]",
+    "[data-go], [data-name], [data-return], [data-return-all], [data-hide], [data-unhide], [data-loan-book], [data-state], [data-topic]",
   );
   if (!target) return;
-  const { return: back, loanBook, hide, unhide, state } = target.dataset;
+  const { return: back, loanBook, hide, unhide, state, topic } = target.dataset;
+  if (topic) {
+    draft.topic = topic;
+    for (const b of dialog.querySelectorAll<HTMLElement>("[data-topic]"))
+      b.setAttribute("aria-checked", String(b === target));
+    dialog.querySelector(".inquiry [role=alert]")!.textContent = "";
+    return;
+  }
   if (state) {
     filter.state = state as LoanState;
     return drawFound();
@@ -980,6 +1084,8 @@ dialog.addEventListener("click", (ev) => {
   if (go === "names") void chooseName();
   else if (go === "loans") void showLoans();
   else if (go === "find") void showSearch();
+  else if (go === "about") void showAbout(true);
+  else if (go === "inquiry") void writeInquiry();
   else if (go === "more") {
     more = !more;
     target.setAttribute("aria-expanded", String(more));

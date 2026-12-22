@@ -95,3 +95,19 @@ test("whom to remind", () => {
   expect(heavyBorrowers(rows, 2).map((b) => [b.id, b.loans.length])).toEqual([[1, 3]]);
   expect([heavyBorrowers(rows, 3), heavyBorrowers(rows, null)]).toEqual([[], []]);
 });
+
+test("whoever has no limits is never over the amount", () => {
+  const loan = (id: number, person_id: number, unlimited: boolean) =>
+    ({
+      id,
+      person_id,
+      unlimited,
+      family: "",
+      first_name: "",
+      returned_at: null,
+      due_at: null,
+      borrowed_at: "",
+    }) as LoanRow;
+  const rows = [loan(1, 1, true), loan(2, 1, true), loan(3, 2, false), loan(4, 2, false)];
+  expect(heavyBorrowers(rows, 1).map((b) => b.id)).toEqual([2]);
+});

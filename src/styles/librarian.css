@@ -1774,3 +1774,25 @@ label.short {
 .days-own span {
   align-self: center;
 }
+
+/* Without limits */
+.tag.free {
+  color: var(--gold);
+  background: var(--gold-soft);
+}
+
+/* What people wrote to the librarian: above the two halves of the messages part */
+.two > .inquiries {
+  grid-column: 1 / -1;
+}
+
+.inquiries .answer {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.inquiries .answered {
+  margin-top: 8px;
+  color: var(--muted);
+}

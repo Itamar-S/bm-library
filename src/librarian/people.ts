@@ -28,7 +28,7 @@ const count = (x: number) => (x === 1 ? "איש אחד" : `${n(x)} אנשים`);
 
 let desk: Desk;
 let people: Person[] = [];
-let groups: { id: number; name: string }[] = [];
+let groups: { id: number; name: string; unlimited?: boolean }[] = [];
 let stamp: string | null = null;
 /** What the form was filled from: the database refuses to save over anything newer. */
 let seen: string | null = null;
@@ -58,8 +58,11 @@ export const peopleNow = () => people;
 
 // ---- Showing
 
+const FREE = `<i class="tag free">ללא הגבלה</i>`;
+const isFreeGroup = (name: string | null) => !!name && !!groups.find((g) => g.name === name)?.unlimited;
+
 const personHtml = (p: Person, withGroup = false) =>
-  `<li><button type="button" data-person="${p.id}"><span>${e(listName(p))}<small>${[
+  `<li><button type="button" data-person="${p.id}"><span>${e(listName(p))}${p.unlimited || (withGroup && isFreeGroup(p.group)) ? ` ${FREE}` : ""}<small>${[
     withGroup ? e(groupLabel(p.group)) : "",
     p.shiur ? `שיעור ${e(p.shiur)}` : "",
     p.phone ? `<bdi dir="ltr" class="phone">${e(p.phone)}</bdi>` : "",
@@ -84,11 +87,12 @@ function show() {
     .map(({ name, people: list }) => {
       const id = name === null ? "" : String(ids.get(name));
       return `<details data-group="${id}"${open.has(id) ? " open" : ""}>
-        <summary data-count="${n(list.length)}">${e(groupLabel(name))}</summary>
+        <summary data-count="${n(list.length)}">${e(groupLabel(name))}${isFreeGroup(name) ? ` ${FREE}` : ""}</summary>
         ${
           name === null
             ? ""
-            : `<details class="edit-group"><summary>שם הקבוצה והסרה</summary><form class="row group-form"><label>שם הקבוצה<input value="${e(name)}" maxlength="60" required /></label>
+            : `<details class="edit-group"><summary>עריכת הקבוצה</summary>
+          <label class="check"><input type="checkbox" data-group-free${isFreeGroup(name) ? " checked" : ""} /><span>ללא הגבלה<small>בלי תאריך החזרה ובלי כמות מרבית, לכל מי שבקבוצה</small></span></label><form class="row group-form"><label>שם הקבוצה<input value="${e(name)}" maxlength="60" required /></label>
           <button type="submit" class="btn">שמירה</button>
           <button type="button" class="btn danger" data-remove-group>הסרת הקבוצה</button></form></details>`
         }
@@ -120,7 +124,7 @@ const FIELDS = PEOPLE_COLUMNS.map(([, field]) => field);
 const dialog = () => $<HTMLDialogElement>("personDialog");
 const form = () => $<HTMLFormElement>("personForm");
 const input = (field: string) => form().elements.namedItem(field) as HTMLInputElement;
-const snapshot = () => JSON.stringify(FIELDS.map((f) => input(f).value));
+const snapshot = () => JSON.stringify([...FIELDS.map((f) => input(f).value), input("unlimited").checked]);
 const leave = async () => !busy && (snapshot() === before || askLeave());
 
 async function openPerson(id: number | null) {
@@ -151,6 +155,8 @@ function fillForm(person: Person | null) {
   seen = stamp;
   $("personHeading").textContent = editing ? "עריכת אדם" : "אדם חדש";
   for (const field of FIELDS) input(field).value = editing?.[field] ?? "";
+  input("unlimited").checked = !!editing?.unlimited;
+  showGroupNote();
   $("personError").textContent = "";
   $("removePerson").hidden = !editing;
   const id = editing?.id;
@@ -159,8 +165,17 @@ function fillForm(person: Person | null) {
   before = snapshot();
 }
 
+/** Someone in a group without limits has none either, whatever is marked here. */
+function showGroupNote() {
+  const free = isFreeGroup(input("group").value.trim());
+  $("personFreeNote").textContent = free
+    ? "הקבוצה כולה ללא הגבלה, אז גם האדם הזה."
+    : "בלי תאריך החזרה ובלי כמות מרבית. תאריכים של ספרים שכבר אצלו יימחקו.";
+}
+
 async function savePerson(sameOk = false) {
-  const value = Object.fromEntries(FIELDS.map((f) => [f, input(f).value.replace(/\s+/g, " ").trim()]));
+  const fields = Object.fromEntries(FIELDS.map((f) => [f, input(f).value.replace(/\s+/g, " ").trim()]));
+  const value: Record<string, string | boolean> = { ...fields, unlimited: input("unlimited").checked };
   if (!value.family && !value.first_name) {
     $("personError").textContent = "חסר שם.";
     return input("family").focus();
@@ -185,7 +200,24 @@ async function savePerson(sameOk = false) {
 }
 
 async function changed() {
+  dispatchEvent(new Event("loans")); // return dates may have been cleared
   await Promise.all([loadPeople(), desk.refresh()]);
+}
+
+async function setGroupFree(box: HTMLInputElement) {
+  const group = groups.find((g) => g.id === Number(box.closest<HTMLElement>("[data-group]")!.dataset.group))!;
+  const on = box.checked;
+  const body = on
+    ? "לכל מי שבקבוצה לא יהיו תאריך החזרה וכמות מרבית. תאריכים של ספרים שכבר אצלם יימחקו. אפשר לבטל ביומן."
+    : "השאלות חדשות יקבלו תאריך החזרה לפי הכללים. ספרים שכבר אצלם יישארו בלי תאריך.";
+  const question = on ? `לסמן את "${group.name}" ללא הגבלה?` : `להחזיר את ההגבלה לקבוצה "${group.name}"?`;
+  box.disabled = true;
+  const sure = await ask(question, { body, yes: on ? "ללא הגבלה" : "החזרת ההגבלה" });
+  const res = sure && (await desk.call("set_group_unlimited", { p_id: group.id, p_on: on }));
+  box.disabled = false;
+  if (!res) return void (box.checked = !on);
+  desk.toast("נשמר");
+  await changed();
 }
 
 /** For the buttons that only ask and do. */
@@ -381,6 +413,12 @@ export function initPeople(host: Desk) {
     const id = Number(f.closest<HTMLElement>("[data-group]")!.dataset.group);
     void working(ev.submitter, () => saveGroup(id, f.querySelector("input")!.value));
   });
+
+  $("peopleGroups").addEventListener("change", (ev) => {
+    const box = ev.target as HTMLInputElement;
+    if (box.matches("[data-group-free]")) void setGroupFree(box);
+  });
+  input("group").addEventListener("input", showGroupNote);
 
   form().addEventListener("submit", (ev) => {
     ev.preventDefault();

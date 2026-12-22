@@ -4,6 +4,7 @@ import { ask, waitingRows, working } from "../lib/ask";
 import { codeForm, errorText, keepToken, token, whoIs } from "../lib/access";
 import { fieldNames, initBooks, loadOnce, reloadBooks } from "./books";
 import { closePanels, initCatalog, showCatalogState } from "./catalog";
+import { initInquiries, loadInquiries } from "./inquiries";
 import { initLoans, loadLoans } from "./loans";
 import { initMessages, loadMessages } from "./messages";
 import { initMove } from "./move";
@@ -12,6 +13,7 @@ import { initPeople, loadPeople } from "./people";
 import { initReferrals, loadReferrals } from "./referrals";
 import { initSections, loadSections } from "./sections";
 import { initShelves } from "./shelves";
+import { DEFAULT_ABOUT } from "../lib/about";
 import { hebrewDateTime } from "../lib/hebrew-date";
 import { firstBooks } from "./store";
 import { rpc } from "../lib/rest";
@@ -64,6 +66,8 @@ interface Entry {
 interface Overview {
   library_code_set: boolean;
   mapping_code_set?: boolean;
+  kiosk_flat?: boolean;
+  about?: string | null;
   /** absent until the database is upgraded */
   open?: boolean;
   /** absent until the database is upgraded */
@@ -104,6 +108,8 @@ const UNDOABLE: Record<string, string> = {
   rename_group: "את שינוי השם",
   merge_groups: "את איחוד הקבוצות",
   remove_group: "את הסרת הקבוצה",
+  group_unlimited: "את השינוי בהגבלת הקבוצה",
+  set_about: "את השינוי בדף האודות",
 };
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const login = $<HTMLFormElement>("login");
@@ -156,6 +162,7 @@ const PEOPLE_ACTIONS = new Set([
   "rename_group",
   "merge_groups",
   "remove_group",
+  "group_unlimited",
 ]);
 
 const LOAN_ACTIONS = new Set(["borrow", "return", "edit_loan", "remove_loan"]);
@@ -185,7 +192,7 @@ function describePeople(action: string, d: Entry["detail"]): string {
     case "add_person":
       return `הוספת אדם: ${person}`;
     case "edit_person":
-      return `עריכת אדם: ${person}`;
+      return `עריכת אדם: ${person}${d.on === undefined ? "" : d.on ? ". סומן ללא הגבלה" : ". בוטל הסימון ללא הגבלה"}`;
     case "remove_person":
       return `הסרת אדם: ${person}`;
     case "add_group":
@@ -194,6 +201,8 @@ function describePeople(action: string, d: Entry["detail"]): string {
       return `שינוי שם קבוצה: "${e(d.from)}" ל-${group}`;
     case "merge_groups":
       return `איחוד הקבוצה "${e(d.from)}" עם ${group}`;
+    case "group_unlimited":
+      return d.on ? `הקבוצה ${group} סומנה ללא הגבלה` : `הקבוצה ${group} חזרה להגבלה`;
     default:
       return `הסרת הקבוצה ${group}${d.count ? `, אנשים: ${d.count}` : ""}`;
   }
@@ -234,6 +243,10 @@ function describe(a: Entry): string {
       return describeReturnAll(a.detail);
     case "shelf_config":
       return "שינוי מספר המדפים בעמודות";
+    case "set_about":
+      return "שינוי בדף האודות";
+    case "kiosk_flat":
+      return a.detail.on ? "מחשבי הספרייה: מפה שטוחה" : "מחשבי הספרייה: מפה תלת-ממדית";
     case "save_sections":
       return `מדורים: ${e(a.detail.note)}`;
     case "add_book":
@@ -255,6 +268,7 @@ function describe(a: Entry): string {
       if (a.detail.action === "remove_message") return `ביטול: מחיקת ${describeMessage(a.detail)}`;
       if (a.detail.action === "move_books") return `ביטול: ${describeMove(a.detail)}`;
       if (a.detail.action === "return_all") return `ביטול: ${describeReturnAll(a.detail)}`;
+      if (a.detail.action === "set_about") return "ביטול השינוי בדף האודות";
       if (a.detail.action === "shelf_config") return "ביטול שינוי מספר המדפים";
       if (LOAN_ACTIONS.has(a.detail.action ?? "")) return `ביטול: ${describeLoan(a.detail.action!, a.detail)}`;
       if (PEOPLE_ACTIONS.has(a.detail.action ?? "")) return `ביטול: ${describePeople(a.detail.action!, a.detail)}`;
@@ -343,6 +357,36 @@ async function showKiosk() {
   $("kioskNow").textContent = here.kiosk ? "מחשב ספרייה" : "";
 }
 
+let aboutShown = "";
+/** Fills the form, unless something is being written in it. */
+function showAbout(text: string | null) {
+  const field = $<HTMLTextAreaElement>("aboutText");
+  if (field.value !== aboutShown) return;
+  field.value = aboutShown = text ?? DEFAULT_ABOUT;
+  $("aboutNow").textContent = text === null ? "הטקסט המקורי" : "";
+}
+
+$("aboutForm").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  void working(ev.submitter, async () => {
+    const field = $<HTMLTextAreaElement>("aboutText");
+    const text = field.value.trim();
+    const res = await call<{ unchanged?: boolean }>("set_about", { p_text: text === DEFAULT_ABOUT ? "" : text });
+    if (!res) return;
+    aboutShown = field.value;
+    toast(res.unchanged ? "לא היה שינוי" : "נשמר");
+    await refresh();
+  });
+});
+
+$("kioskFlat").addEventListener("change", async (ev) => {
+  const box = ev.currentTarget as HTMLInputElement;
+  const on = box.checked;
+  if (!(await call("set_kiosk_flat", { p_on: on }))) return void (box.checked = !on);
+  toast(on ? "מחשבי הספרייה יציגו מפה שטוחה" : "מחשבי הספרייה יציגו מפה תלת-ממדית");
+  void refresh();
+});
+
 async function refresh() {
   const data = await call<Overview>("librarian_overview");
   if (!data) return;
@@ -356,6 +400,8 @@ async function refresh() {
   mappingCodeSet = data.mapping_code_set ?? true;
   showLock(data.open);
   showCatalogState(data.books);
+  $<HTMLInputElement>("kioskFlat").checked = data.kiosk_flat ?? true;
+  showAbout(data.about ?? null);
   if (!data.library_code_set) toast("עוד אין קוד לספרייה. קובעים אותו בהגדרות.");
 }
 
@@ -364,7 +410,15 @@ async function start() {
   show(true);
   const lists = ["loanList", "sentList", "subList", "log"].map($).filter((list) => !list.childElementCount);
   for (const list of lists) list.innerHTML = waitingRows(5);
-  await Promise.all([refresh(), showKiosk(), loadSections(), loadPeople(), loadLoans(), loadMessages()]);
+  await Promise.all([
+    refresh(),
+    showKiosk(),
+    loadSections(),
+    loadPeople(),
+    loadLoans(),
+    loadMessages(),
+    loadInquiries(),
+  ]);
   // What did not arrive says so, instead of looking as if it is still on its way
   for (const list of lists)
     if (list.querySelector(".waiting")) list.innerHTML = `<li class="muted">לא נטען. רעננו את הדף כדי לנסות שוב.</li>`;
@@ -382,6 +436,7 @@ initLoans({ call, toast, refresh });
 initMove({ call, toast, refresh }, reloadBooks);
 initShelves({ call, toast, refresh });
 initMessages({ call, toast, refresh }, loadLoans);
+initInquiries({ call, toast, refresh }, loadMessages);
 // Others borrow and return meanwhile: the list and the log are asked for again when they are opened
 initParts((part, finished) => {
   if (desk.hidden) return;
@@ -392,6 +447,7 @@ initParts((part, finished) => {
     });
   }
   if (part === "loans" || part === "messages") void loadLoans();
+  if (part === "messages" || part === "") void loadInquiries();
   if (part === "messages") void loadMessages();
   if (part === "log") void refresh();
 });
@@ -460,7 +516,10 @@ async function undoOrRemove(b: HTMLButtonElement) {
     if (action!.endsWith("_referral") || action === "make_referrals") void loadReferrals();
     if (action === "shelf_config") dispatchEvent(new Event("shelves"));
     if (PEOPLE_ACTIONS.has(action!)) void loadPeople();
-    else if (!["save_shelves", "shelf_config", "return_all"].includes(action!) && !LOAN_ACTIONS.has(action!)) {
+    else if (
+      !["save_shelves", "shelf_config", "return_all", "set_about"].includes(action!) &&
+      !LOAN_ACTIONS.has(action!)
+    ) {
       void reloadBooks();
       void loadSections();
     }

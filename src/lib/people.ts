@@ -14,8 +14,10 @@ export interface Person {
   shiur: string | null;
   /** only the librarian receives it */
   phone?: string | null;
+  /** no return dates and no notice about the amount; only the librarian receives it */
+  unlimited?: boolean;
 }
-export type PersonRow = Omit<Person, "id" | "phone"> & { phone: string | null };
+export type PersonRow = Omit<Person, "id" | "phone" | "unlimited"> & { phone: string | null };
 
 export const fullName = (p: Pick<Person, "family" | "first_name">) => `${p.first_name} ${p.family}`.trim();
 /** As in a list sorted by family name. */

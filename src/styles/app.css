@@ -2884,3 +2884,125 @@ body:not(.can-mark) .english {
 .my-books li.is-hidden .my-book {
   opacity: 0.6;
 }
+
+/* ---------------------------------------------------------------- the flat plan of a library computer */
+
+/* Beside the panel, or above it on a narrow screen, in what the panel leaves free */
+.scene.is-flat {
+  touch-action: auto;
+}
+
+.scene.is-flat svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: calc(100vw - var(--free-r, 0px));
+  height: calc(100dvh - var(--free-b, 0px));
+  padding: 20px;
+  stroke: none; /* unlike the icons, the plan says itself what has an outline */
+}
+
+.is-flat .bay-ids {
+  display: none;
+}
+
+.is-flat g[id] {
+  cursor: pointer;
+  transition: fill 0.2s;
+}
+
+@media (hover: hover) {
+  .is-flat g[id]:hover {
+    fill: #dfbc78;
+  }
+}
+
+.is-flat g.is-lit {
+  fill: #e09b1d;
+  stroke: #8a5a08;
+  stroke-width: 0.09;
+}
+
+.flat-label {
+  position: absolute;
+  padding: 8px 12px;
+  font: 700 14px/1 var(--font);
+  color: var(--gold-ink);
+  white-space: nowrap;
+  pointer-events: none;
+  background: var(--gold);
+  border: 1.5px solid var(--gold-ink);
+  border-radius: 999px;
+}
+
+.flat-map :is(.nav-tools, .nav-views, .nav-hint, .nav-where) {
+  display: none;
+}
+
+/* Only how to search: there is nothing here to turn or to switch */
+.flat-map .guide li:not(:first-child) {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- about, and writing to the librarian */
+
+.about-link {
+  display: block;
+  min-height: 44px;
+  margin: 6px auto 0;
+  padding-inline: 16px;
+  font-size: 13px;
+  color: var(--muted);
+  border-radius: 999px;
+}
+
+@media (hover: hover) {
+  .about-link:hover {
+    color: var(--text);
+  }
+}
+
+.about {
+  line-height: 1.65;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.inquiry {
+  display: grid;
+  gap: 12px;
+}
+
+.topics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.topics button {
+  min-height: 40px;
+  padding-inline: 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+}
+
+.topics button[aria-checked="true"] {
+  color: var(--gold);
+  background: var(--gold-soft);
+  border-color: var(--gold);
+}
+
+.inquiry textarea {
+  width: 100%;
+  padding: 10px 14px;
+  font: inherit;
+  font-size: 16px;
+  color: var(--text);
+  resize: vertical;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
