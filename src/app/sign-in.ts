@@ -5,7 +5,7 @@
 import { STORE } from "../config";
 import { codeForm, errorText, keepToken, MARK, token, type Role, type Who } from "../lib/access";
 import { ask, calm, EASE, foldAway, waitingRows, working } from "../lib/ask";
-import { hebrewDate, hebrewDateTime } from "../lib/hebrew-date";
+import { hebrewDate, hebrewDateTime, hebrewMonth } from "../lib/hebrew-date";
 import { isLate } from "../lib/loans";
 import { byGroup, findPeople, fullName, groupLabel, listName, sentTo, type Person } from "../lib/people";
 import { rpc } from "../lib/rest";
@@ -477,7 +477,38 @@ const STATES: [LoanState, string][] = [
 ];
 const FOUND_MAX = 200;
 let pastLoans: PastLoan[] = [];
-const filter = { text: "", state: "all" as LoanState, from: "", to: "", order: "new" };
+const filter = { text: "", state: "all" as LoanState, from: "", to: "", order: "new", month: "" };
+
+/** A day as a date field writes it: 2026-12-22 */
+const isoDay = (t: number) => {
+  const d = new Date(t);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+/** The Hebrew date of a day in a date field (at noon, before sunset) */
+const hebrewDay = (iso: string) => (iso ? hebrewDate(new Date(`${iso}T12:00`)) : "");
+
+/** Every Hebrew month from the first loan until today, newest first, with its first and last day */
+function hebrewMonths(): { label: string; from: string; to: string }[] {
+  if (!pastLoans.length) return [];
+  const first = Math.min(...pastLoans.map((l) => Date.parse(l.borrowed_at)));
+  const months = new Map<string, { label: string; from: string; to: string }>();
+  for (let t = new Date(`${isoDay(first)}T12:00`).getTime(); t <= Date.now(); t += 86_400_000) {
+    const label = hebrewMonth(new Date(t));
+    const day = isoDay(t);
+    const month = months.get(label);
+    if (month) month.to = day;
+    else months.set(label, { label, from: day, to: day });
+  }
+  return [...months.values()].reverse();
+}
+
+const monthOptions = () =>
+  `<option value="">כל התקופה</option>${hebrewMonths()
+    .map(
+      (m) =>
+        `<option value="${m.from}|${m.to}"${filter.month === `${m.from}|${m.to}` ? " selected" : ""}>${e(m.label)}</option>`,
+    )
+    .join("")}`;
 
 const askPast = (who: Visitor) =>
   rpc<{ error?: string; rows: PastLoan[] }>("my_loan_history", { p_token: token(), p_person: who.id }).catch(
@@ -530,7 +561,10 @@ function drawFound() {
 /** Dates and order fold away, so the list keeps the room on a phone */
 let more = false;
 const moreLabel = () => {
-  const set = [filter.from || filter.to ? "תאריכים" : "", filter.order !== "new" ? "סדר" : ""].filter(Boolean);
+  const dates = filter.month ? dialog.querySelector<HTMLSelectElement>('[name="month"]')?.selectedOptions[0]?.text : "";
+  const set = [dates || (filter.from || filter.to ? "תאריכים" : ""), filter.order !== "new" ? "סדר" : ""].filter(
+    Boolean,
+  );
   return set.length ? `סינון: ${set.join(", ")}` : "תאריכים וסדר";
 };
 
@@ -547,8 +581,9 @@ function drawSearch(redraw = false) {
       <div class="loan-search-bar"><p class="muted found" role="status"></p>
         <button type="button" class="tidy" data-go="more" aria-expanded="${more}">${moreLabel()}</button></div>
       <div class="loan-search-more"${more ? "" : " hidden"}>
-        <label>מתאריך<input type="date" name="from" value="${filter.from}" /></label>
-        <label>עד תאריך<input type="date" name="to" value="${filter.to}" /></label>
+        <label class="wide">חודש עברי<select name="month">${monthOptions()}</select></label>
+        <label>מתאריך<input type="date" name="from" value="${filter.from}" /><small data-heb="from">${hebrewDay(filter.from)}</small></label>
+        <label>עד תאריך<input type="date" name="to" value="${filter.to}" /><small data-heb="to">${hebrewDay(filter.to)}</small></label>
         <label>סדר<select name="order">
           <option value="new"${filter.order === "new" ? " selected" : ""}>מהחדש לישן</option>
           <option value="old"${filter.order === "old" ? " selected" : ""}>מהישן לחדש</option>
@@ -564,7 +599,7 @@ function drawSearch(redraw = false) {
 
 async function showSearch() {
   const who = visitor!;
-  Object.assign(filter, { text: "", state: "all", from: "", to: "", order: "new" });
+  Object.assign(filter, { text: "", state: "all", from: "", to: "", order: "new", month: "" });
   more = false;
   page("חיפוש בספרים שלי", waiting(3), {
     list: true,
@@ -596,6 +631,20 @@ dialog.addEventListener("input", (ev) => {
   const field = ev.target as HTMLInputElement | HTMLSelectElement;
   if (!field.closest(".loan-search") || !(field.name in filter)) return;
   (filter as Record<string, string>)[field.name] = field.value;
+  if (field.name === "month") {
+    // A Hebrew month fills in its first and last day
+    const [from = "", to = ""] = field.value.split("|");
+    Object.assign(filter, { from, to });
+    for (const name of ["from", "to"] as const)
+      dialog.querySelector<HTMLInputElement>(`.loan-search [name="${name}"]`)!.value = filter[name];
+  } else if (field.name === "from" || field.name === "to") {
+    filter.month = "";
+    dialog.querySelector<HTMLSelectElement>('.loan-search [name="month"]')!.value = "";
+  }
+  for (const name of ["from", "to"] as const) {
+    const hint = dialog.querySelector(`[data-heb="${name}"]`);
+    if (hint) hint.textContent = hebrewDay(filter[name]);
+  }
   const toggle = dialog.querySelector('[data-go="more"]');
   if (toggle && field.name !== "text") toggle.textContent = moreLabel();
   drawFound();
