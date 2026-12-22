@@ -309,8 +309,8 @@ function entryHtml(a: Entry): string {
 }
 
 const deviceHtml = (d: Device) =>
-  `<li><span><b>${e(d.label || "מכשיר")}</b><small>${d.kiosk ? "מחשב ספרייה · " : ""}פעילות אחרונה: ${when(d.last_seen)}</small></span>
-    <button type="button" class="btn small" data-remove="${e(d.id)}" data-name="${e(d.label)}">ניתוק</button></li>`;
+  `<li><span><b>${e(d.label || "מכשיר")}</b><small>פעילות אחרונה: ${when(d.last_seen)}</small></span>
+    <button type="button" class="btn small" data-remove="${e(d.id)}" data-name="${e(d.label)}"${d.kiosk ? " data-kiosk" : ""}>${d.kiosk ? "ביטול ההגדרה" : "ניתוק"}</button></li>`;
 
 let libraryOpen = false;
 let mappingCodeSet = true;
@@ -354,7 +354,7 @@ async function showKiosk() {
     ? `מוגדר כמחשב ספרייה בשם "${here.label}". לא צריך בו קוד.`
     : "במחשב ספרייה לא צריך קוד. הגדירו רק מחשב שעומד בספרייה.";
   $("kioskForm").hidden = !!here.kiosk;
-  $("kioskNow").textContent = here.kiosk ? "מחשב ספרייה" : "";
+  $("kioskOff").hidden = !here.kiosk;
 }
 
 let aboutShown = "";
@@ -390,9 +390,13 @@ $("kioskFlat").addEventListener("change", async (ev) => {
 async function refresh() {
   const data = await call<Overview>("librarian_overview");
   if (!data) return;
-  $("devices").innerHTML = data.devices.map(deviceHtml).join("") || `<li class="muted">אין מכשירים מחוברים</li>`;
+  const kiosks = data.devices.filter((d) => d.kiosk);
+  const others = data.devices.filter((d) => !d.kiosk);
+  $("kiosks").innerHTML = kiosks.map(deviceHtml).join("") || `<li class="muted">עוד לא הוגדרו מחשבי ספרייה</li>`;
+  $("kioskNow").textContent = kiosks.length ? String(kiosks.length) : "";
+  $("devices").innerHTML = others.map(deviceHtml).join("") || `<li class="muted">אין מכשירים מחוברים</li>`;
   showFirst($("devices"), 5);
-  $("deviceCount").textContent = String(data.devices.length);
+  $("deviceCount").textContent = String(others.length);
   log = data.log;
   logMore = data.log.length === LOG_PAGE;
   showLog();
@@ -459,6 +463,8 @@ $("signOut").addEventListener("click", async () => {
   await rpc("sign_out", { p_token: t }).catch(() => {});
 });
 
+const KIOSK_OFF = "הוא יחזור למפה התלת-ממדית, וכדי לבחור בו שם יהיה צריך להזין את קוד הספרייה.";
+
 async function registerComputer() {
   const res = await call<{ token: string }>("register_computer", { p_label: $<HTMLInputElement>("kioskName").value });
   if (!res) return;
@@ -469,6 +475,21 @@ async function registerComputer() {
   void refresh();
   await showKiosk();
 }
+/** This computer stops being a library computer. The others are in the list under it. */
+$("kioskOff").addEventListener("click", (ev) =>
+  working(ev.currentTarget as Element, async () => {
+    if (!(await ask("לבטל את ההגדרה במחשב הזה?", { body: KIOSK_OFF, yes: "ביטול ההגדרה" }))) return;
+    const t = token("library");
+    const done = await rpc("sign_out", { p_token: t }).then(
+      () => true,
+      () => false,
+    );
+    if (!done) return toast(errorText("offline"));
+    keepToken("library", null);
+    toast("המחשב כבר לא מחשב ספרייה");
+    await Promise.all([refresh(), showKiosk()]);
+  }),
+);
 $("kioskForm").addEventListener("submit", (ev) => {
   ev.preventDefault();
   void working(ev.submitter, registerComputer);
@@ -524,6 +545,10 @@ async function undoOrRemove(b: HTMLButtonElement) {
       void loadSections();
     }
     await refresh();
+  } else if (b.dataset.kiosk !== undefined) {
+    if (!(await ask(`לבטל את ההגדרה של "${name}" כמחשב ספרייה?`, { body: KIOSK_OFF, yes: "ביטול ההגדרה" }))) return;
+    if (await call("remove_device", { p_id: remove })) toast("ההגדרה בוטלה");
+    await Promise.all([refresh(), showKiosk()]); // it may be this computer
   } else {
     const body = "כדי לחזור יהיה צריך להזין את הקוד.";
     if (!(await ask(`לנתק את "${name}"?`, { body, yes: "ניתוק", danger: true }))) return;

@@ -1718,7 +1718,8 @@ label.short {
   max-width: 120px;
 }
 
-#shelfForm h3 {
+#shelfForm h3,
+#kioskOff ~ h3 {
   margin: 16px 0 8px;
   font-size: 15px;
 }

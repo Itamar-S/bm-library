@@ -403,8 +403,12 @@
               >
               <form id="kioskForm" class="row">
                 <label>שם המחשב<input id="kioskName" maxlength="40" value="מחשב הספרייה" required /></label>
-                <button type="submit" class="btn">הגדרה כמחשב ספרייה</button>
+                <button type="submit" class="btn">הגדרת המחשב הזה כמחשב ספרייה</button>
               </form>
+              <button type="button" id="kioskOff" class="btn" hidden>ביטול ההגדרה במחשב הזה</button>
+              <h3>כל מחשבי הספרייה</h3>
+              <ul id="kiosks" class="list"></ul>
+              <p class="muted">כדי להוסיף עוד מחשב, נכנסים בו למסך הספרן ומגדירים אותו כאן.</p>
             </details>
             <details class="fold">
               <summary>מכשירים מחוברים<small id="deviceCount"></small></summary>
