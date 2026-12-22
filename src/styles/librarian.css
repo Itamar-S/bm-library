@@ -1730,3 +1730,21 @@ label.short {
 .absent .check {
   margin-block: 6px;
 }
+
+/* A line in the log: undo, and deleting it */
+.log-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn.quiet {
+  color: var(--muted);
+  background: none;
+  border-color: transparent;
+}
+
+.btn.quiet:hover {
+  color: var(--danger);
+}

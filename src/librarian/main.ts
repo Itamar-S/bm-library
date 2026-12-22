@@ -279,7 +279,8 @@ function entryHtml(a: Entry): string {
     : UNDOABLE[a.action]
       ? `<button type="button" class="btn small" data-undo="${a.id}" data-action="${e(a.action)}">ביטול</button>`
       : "";
-  return `<li${a.undone_at ? ` class="is-undone"` : ""}><span><b>${describe(a)}</b><small>${who} · ${when(a.at)}</small></span>${undo}</li>`;
+  const forget = `<button type="button" class="btn small quiet" data-forget="${a.id}" aria-label="מחיקה מהיומן">מחיקה</button>`;
+  return `<li${a.undone_at ? ` class="is-undone"` : ""}><span><b>${describe(a)}</b><small>${who} · ${when(a.at)}</small></span><span class="log-actions">${undo}${forget}</span></li>`;
 }
 
 const deviceHtml = (d: Device) =>
@@ -417,7 +418,21 @@ for (const form of document.querySelectorAll<HTMLFormElement>("[data-code]"))
 desk.addEventListener("click", (ev) => {
   const b = (ev.target as HTMLElement).closest<HTMLButtonElement>("[data-undo], [data-remove]");
   if (b) void working(b, () => undoOrRemove(b));
+  const f = (ev.target as HTMLElement).closest<HTMLButtonElement>("[data-forget]");
+  if (f) void working(f, () => forgetEntry(Number(f.dataset.forget)));
 });
+
+/** A line leaves the log for good. What it did stays done, and it can no longer be undone. */
+async function forgetEntry(id: number) {
+  const entry = log.find((a) => a.id === id);
+  if (!entry) return;
+  const body = `"${entry.action === "undo" ? "ביטול" : describe(entry).replace(/<[^>]+>/g, "")}". מה שהפעולה עשתה יישאר. אי אפשר לשחזר את השורה, ואי אפשר יותר לבטל את הפעולה.`;
+  if (!(await ask("למחוק את השורה מהיומן לצמיתות?", { body, yes: "מחיקה לצמיתות", danger: true }))) return;
+  if (!(await call("remove_log_entries", { p_ids: `{${id}}` }))) return;
+  toast("השורה נמחקה מהיומן");
+  log = log.filter((a) => a.id !== id);
+  showLog();
+}
 
 async function undoOrRemove(b: HTMLButtonElement) {
   const { undo, remove, name, action } = b.dataset;

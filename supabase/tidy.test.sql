@@ -109,6 +109,22 @@ begin
   r := public.import_part(boss, '00000000-0000-0000-0000-000000000002', 0, '[{"id":2,"code":"100.02","title":"בב"}]');
   r := public.import_books(boss, '00000000-0000-0000-0000-000000000002', 1, 'f');
   assert r ->> 'removed' = '0' and pg_temp.alive() = '1,2,3,4,5', 'kept by default';
+  -- deleting lines from the log: gone from view, cannot be undone, and still guard older undos
+  perform public.set_shelf_config(boss, '{"default":8}'::jsonb);
+  imp := pg_temp.newest(boss);
+  perform public.set_shelf_config(boss, '{"default":9}'::jsonb);
+  assert public.remove_log_entries(lib, array[imp]) ->> 'error' = 'unauthorized', 'librarian only';
+  assert public.remove_log_entries(boss, '{}') ->> 'error' = 'bad_request', 'nothing chosen';
+  assert public.remove_log_entries(boss, array[imp + 1, 999999]) ->> 'count' = '1', 'one removed';
+  assert public.remove_log_entries(boss, array[imp + 1]) ->> 'count' = '0', 'only once';
+  assert not exists (select 1 from jsonb_array_elements(public.librarian_overview(boss) -> 'log') x
+                     where (x ->> 'id')::bigint = imp + 1), 'not shown';
+  assert public.undo_action(boss, imp + 1) ->> 'error' = 'removed', 'cannot be undone';
+  assert public.undo_action(boss, imp) ->> 'error' = 'newer_change', 'the newer change still counts';
+  assert public.shelf_config() ->> 'default' = '9', 'what it did stays';
+  r := public.book_history(boss, 2)::jsonb;
+  perform public.remove_log_entries(boss, array[(r #>> '{changes,0,id}')::bigint]);
+  assert (public.book_history(boss, 2)::jsonb #>> '{changes,0,id}') is distinct from (r #>> '{changes,0,id}'), 'gone from the book too';
   raise notice 'ALL PASSED';
 end $$;
 rollback;
