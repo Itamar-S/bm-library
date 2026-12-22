@@ -125,7 +125,7 @@ begin
   -- Whoever entered with the old code has to enter the new one. Library computers stay signed in,
   -- but a new mapping code is needed everywhere.
   delete from app.sessions where role = p_kind and not kiosk and id <> s.id;
-  if p_kind = 'mapping' then delete from app.mapping_sessions; end if;
+  if p_kind = 'mapping' then delete from app.mapping_sessions where id is not null; end if;
   perform app.log(s, 'change_code', jsonb_build_object('kind', p_kind));
   return '{"ok":true}';
 end $$;

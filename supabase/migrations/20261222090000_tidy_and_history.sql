@@ -176,7 +176,7 @@ begin
   end if;
   select shelves into v_old from app.settings;
   if v_old is not distinct from p_config then return '{"ok":true}'; end if;
-  update app.settings set shelves = p_config;
+  update app.settings set shelves = p_config where id;
   perform app.log(s, 'shelf_config', jsonb_build_object('old', v_old, 'new', p_config));
   return '{"ok":true}';
 end $$;
@@ -272,7 +272,7 @@ begin
   if exists (select 1 from app.audit b where b.id > a.id and b.action = 'shelf_config' and b.undone_at is null) then
     return '{"error":"newer_change"}';
   end if;
-  update app.settings set shelves = case when jsonb_typeof(a.detail -> 'old') = 'object' then a.detail -> 'old' end;
+  update app.settings set shelves = case when jsonb_typeof(a.detail -> 'old') = 'object' then a.detail -> 'old' end where id;
   perform app.log(s, 'undo', jsonb_build_object('of', a.id, 'action', a.action));
   update app.audit set undone_at = now() where id = a.id;
   return '{"ok":true}';
