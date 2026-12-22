@@ -15,6 +15,7 @@ import { initSections, loadSections } from "./sections";
 import { initShelves } from "./shelves";
 import { DEFAULT_ABOUT } from "../lib/about";
 import { hebrewDateTime } from "../lib/hebrew-date";
+import { markup } from "../lib/markup";
 import { firstBooks } from "./store";
 import { rpc } from "../lib/rest";
 import "../lib/test-banner";
@@ -246,7 +247,7 @@ function describe(a: Entry): string {
     case "set_about":
       return "שינוי בדף האודות";
     case "kiosk_flat":
-      return a.detail.on ? "מחשבי הספרייה: מפה שטוחה" : "מחשבי הספרייה: מפה תלת-ממדית";
+      return a.detail.on ? "מחשבי הספרייה: מבט על בלבד" : "מחשבי הספרייה: כל התצוגות";
     case "save_sections":
       return `מדורים: ${e(a.detail.note)}`;
     case "add_book":
@@ -358,11 +359,15 @@ async function showKiosk() {
 }
 
 let aboutShown = "";
+const previewAbout = () =>
+  ($("aboutPreview").innerHTML = markup($<HTMLTextAreaElement>("aboutText").value.trim() || DEFAULT_ABOUT));
+$("aboutText").addEventListener("input", previewAbout);
 /** Fills the form, unless something is being written in it. */
 function showAbout(text: string | null) {
   const field = $<HTMLTextAreaElement>("aboutText");
   if (field.value !== aboutShown) return;
   field.value = aboutShown = text ?? DEFAULT_ABOUT;
+  previewAbout();
   $("aboutNow").textContent = text === null ? "הטקסט המקורי" : "";
 }
 
@@ -383,7 +388,7 @@ $("kioskFlat").addEventListener("change", async (ev) => {
   const box = ev.currentTarget as HTMLInputElement;
   const on = box.checked;
   if (!(await call("set_kiosk_flat", { p_on: on }))) return void (box.checked = !on);
-  toast(on ? "מחשבי הספרייה יציגו מפה שטוחה" : "מחשבי הספרייה יציגו מפה תלת-ממדית");
+  toast(on ? "במחשבי הספרייה יהיה מבט על בלבד" : "במחשבי הספרייה יהיו כל התצוגות");
   void refresh();
 });
 
@@ -463,7 +468,7 @@ $("signOut").addEventListener("click", async () => {
   await rpc("sign_out", { p_token: t }).catch(() => {});
 });
 
-const KIOSK_OFF = "הוא יחזור למפה התלת-ממדית, וכדי לבחור בו שם יהיה צריך להזין את קוד הספרייה.";
+const KIOSK_OFF = "יהיו בו שוב כל התצוגות של המפה, וכדי לבחור בו שם יהיה צריך להזין את קוד הספרייה.";
 
 async function registerComputer() {
   const res = await call<{ token: string }>("register_computer", { p_label: $<HTMLInputElement>("kioskName").value });

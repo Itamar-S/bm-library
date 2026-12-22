@@ -799,3 +799,54 @@ bdi[dir="ltr"] {
   border-radius: 0 0 9px 9px;
   pointer-events: none;
 }
+
+/* The text of "About", on the site and in the librarian's preview */
+.about {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.about > :first-child {
+  margin-top: 0;
+}
+
+.about > :last-child {
+  margin-bottom: 0;
+}
+
+.about h3 {
+  margin: 18px 0 4px;
+  font-size: 17px;
+  color: var(--gold);
+}
+
+.about p,
+.about :is(ul, ol) {
+  margin: 0 0 10px;
+}
+
+.about :is(ul, ol) {
+  padding-inline-start: 22px;
+  list-style: revert;
+}
+
+.about li {
+  display: list-item;
+}
+
+.about hr {
+  margin: 16px 0;
+  border: 0;
+  border-top: 1px solid var(--line-strong);
+}
+
+.about .link {
+  display: inline;
+  width: auto; /* also in a list, whose buttons take the whole row */
+  min-height: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--gold);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

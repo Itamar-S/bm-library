@@ -2885,7 +2885,13 @@ body:not(.can-mark) .english {
   opacity: 0.6;
 }
 
-/* ---------------------------------------------------------------- the flat plan of a library computer */
+/* ---------------------------------------------------------------- a library computer: the map from above only */
+
+.plan-only .nav-views,
+.plan-only .guide li:nth-child(3),
+.plan-only .guide li:nth-child(2) .with-mouse:last-child {
+  display: none;
+}
 
 /* Beside the panel, or above it on a narrow screen, in what the panel leaves free */
 .scene.is-flat {
@@ -2960,12 +2966,6 @@ body:not(.can-mark) .english {
   .about-link:hover {
     color: var(--text);
   }
-}
-
-.about {
-  line-height: 1.65;
-  white-space: pre-line;
-  overflow-wrap: anywhere;
 }
 
 .inquiry {

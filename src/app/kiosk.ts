@@ -1,5 +1,5 @@
-// Whether this computer shows the flat plan instead of the 3D map: a library computer, unless the
-// librarian allowed the 3D map there. The last answer is kept, so the map does not wait for the network.
+// Whether this computer shows the map from above only: a library computer, unless the librarian
+// allowed the other views there. The last answer is kept, so the map does not wait for the network.
 
 import { STORE } from "../config";
 import { token, whoIs } from "../lib/access";
@@ -28,7 +28,7 @@ async function ask(): Promise<boolean | null> {
   return flat;
 }
 
-export async function showsFlatMap(): Promise<boolean> {
+export async function seesPlanOnly(): Promise<boolean> {
   if (!token("library")) return false; // only a computer that was set up as one has something to ask about
   const kept = last();
   if (kept === null) return (await ask()) ?? false;

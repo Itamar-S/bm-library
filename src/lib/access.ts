@@ -66,7 +66,7 @@ export interface Who {
   /** the librarian opened the mapping: no code needed to map */
   open?: boolean;
   kiosk?: boolean;
-  /** a library computer that shows only the flat plan */
+  /** a library computer that shows the map from above only */
   flat?: boolean;
   label?: string;
 }

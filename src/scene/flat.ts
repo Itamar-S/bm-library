@@ -1,4 +1,4 @@
-// The map on a library computer: the flat plan of the mapping page, with the shelves of the open book lit.
+// The map on a library computer that cannot draw the 3D model: the flat plan of the mapping page, with the shelves of the open book lit.
 // Nothing moves in it. It answers the same calls as the 3D scene, so the page does not have to know which one it has.
 
 import { floorPlan } from "./plan";

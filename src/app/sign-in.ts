@@ -20,6 +20,7 @@ import {
 } from "../lib/hebrew-date";
 import { isLate } from "../lib/loans";
 import { byGroup, findPeople, fullName, groupLabel, listName, sentTo, type Person } from "../lib/people";
+import { markup, type PlaceName } from "../lib/markup";
 import { rpc } from "../lib/rest";
 import { escapeHtml as e, normalizeText } from "../lib/text";
 
@@ -909,7 +910,7 @@ let aboutText: string | null = null;
 async function showAbout(inside = false) {
   const write = `<button type="button" class="btn primary" data-go="inquiry">פנייה לספרן</button>`;
   const draw = (text: string, redraw: boolean) =>
-    page("אודות", `<div class="names about">${e(text)}</div>`, {
+    page("אודות", `<div class="names about">${markup(text)}</div>`, {
       list: true,
       foot: write + (inside ? BACK : "") + CLOSE,
       redraw,
@@ -989,6 +990,14 @@ dialog.addEventListener("input", (ev) => {
   field.closest("form")!.querySelector("[role=alert]")!.textContent = "";
 });
 
+/** A link in the text that opens a part of the site. All but signing in need a name first. */
+async function toPlace(place: PlaceName) {
+  if (place === "signin") return open();
+  if (place === "inquiry") return writeInquiry();
+  if (!currentVisitor() && !(await askWho())) return;
+  openWindow(place === "loans" ? showLoans : showMessages);
+}
+
 export function openAbout() {
   openWindow(() => void showAbout());
 }
@@ -1051,10 +1060,11 @@ dialog.addEventListener("click", (ev) => {
     return fold(group);
   }
   const target = (ev.target as HTMLElement).closest<HTMLElement>(
-    "[data-go], [data-name], [data-return], [data-return-all], [data-hide], [data-unhide], [data-loan-book], [data-state], [data-topic]",
+    "[data-go], [data-name], [data-return], [data-return-all], [data-hide], [data-unhide], [data-loan-book], [data-state], [data-topic], [data-place]",
   );
   if (!target) return;
-  const { return: back, loanBook, hide, unhide, state, topic } = target.dataset;
+  const { return: back, loanBook, hide, unhide, state, topic, place } = target.dataset;
+  if (place) return void toPlace(place as PlaceName);
   if (topic) {
     draft.topic = topic;
     for (const b of dialog.querySelectorAll<HTMLElement>("[data-topic]"))

@@ -43,7 +43,7 @@ import {
 } from "./render";
 import { initMine } from "./mine";
 import { initSheet } from "./sheet";
-import { showsFlatMap } from "./kiosk";
+import { seesPlanOnly } from "./kiosk";
 import { act, initLoans, showLoanSection } from "./loans";
 import { initSignIn, openAbout } from "./sign-in";
 import "../lib/test-banner";
@@ -113,6 +113,9 @@ try {
  * It lasts while the tab is open, through reloads; a new visit starts on the 3D model.
  */
 let chosenView = startView(params.get("view"), stored(VIEW_KEY, undefined, true));
+
+/** A library computer: the view from above, and no other */
+let planOnly = false;
 
 const state = {
   mode: readMode(params),
@@ -581,7 +584,7 @@ detailView.addEventListener("click", (ev) => {
 async function share() {
   if (!state.detail) return;
   const link = new URL(location.href);
-  link.searchParams.set("view", chosenView);
+  if (!planOnly) link.searchParams.set("view", chosenView);
   const url = link.href;
   try {
     if (navigator.share) await navigator.share({ title: state.detail.title, url });
@@ -605,8 +608,8 @@ function urlFor(book?: string) {
   const range = pendingScope ?? scope()?.range;
   if (range) p.set("in", range);
   if (book) p.set("book", book);
-  // The overview goes without saying, unless this device would open in another view
-  if (chosenView !== "overview" || startView(null, stored(VIEW_KEY, undefined, true)) !== "overview")
+  // The overview goes without saying, unless this device would open in another view; a library computer has only one
+  if (!planOnly && (chosenView !== "overview" || startView(null, stored(VIEW_KEY, undefined, true)) !== "overview"))
     p.set("view", chosenView);
   const s = p.toString();
   return s ? `?${s}` : location.pathname;
@@ -710,7 +713,7 @@ const mapHasKeys = () => {
 const VIEW_NAMES: Record<NavMode, string> = { overview: "תלת-ממד", explore: "סיור", plan: "מבט על" };
 
 function showView(mode: NavMode) {
-  if (document.body.classList.contains("flat-map")) return; // one view only
+  if (planOnly) return;
   chosenView = mode;
   stored(VIEW_KEY, mode, true);
   syncUrl();
@@ -904,28 +907,35 @@ $("mapWait")
   .querySelector("button")!
   .addEventListener("click", () => location.reload());
 
+/** A library computer that cannot draw the model still shows the plan, as a drawing. */
+async function startFlat(host: HTMLElement) {
+  const { FlatMap } = await import("../scene/flat");
+  const flat = new FlatMap(host, shelvesFor);
+  flat.onColumnClick = showColumnTip;
+  scene = flat;
+  document.body.classList.add("flat-map");
+  nav.dataset.mode = host.dataset.view = "plan";
+  nav.hidden = false;
+  showGuide();
+  sheet.reportInsets();
+  host.classList.add("is-live");
+  if (state.detail) renderLocation(true);
+}
+
 async function startScene() {
   const host = $("scene");
   const note = $("sceneNote");
   const config = loadShelfConfig().catch(() => FALLBACK_SHELF_CONFIG);
-  if (await showsFlatMap()) {
-    const { FlatMap } = await import("../scene/flat");
-    shelfConfig = await config;
-    const flat = new FlatMap(host, shelvesFor);
-    flat.onColumnClick = showColumnTip;
-    scene = flat;
-    document.body.classList.add("flat-map");
-    nav.dataset.mode = host.dataset.view = "plan";
-    nav.hidden = false;
-    showGuide();
-    sheet.reportInsets();
-    host.classList.add("is-live");
-    if (state.detail) renderLocation(true);
-    return;
-  }
-  const [mod, cfg] = await Promise.all([import("../scene/library"), config]);
+  const [mod, cfg, locked] = await Promise.all([import("../scene/library"), config, seesPlanOnly()]);
   shelfConfig = cfg;
+  if (locked) {
+    chosenView = "plan";
+    planOnly = true;
+    document.body.classList.add("plan-only");
+    syncUrl();
+  }
   if (!mod.webglAvailable()) {
+    if (locked) return startFlat(host);
     note.textContent = "הדפדפן אינו תומך בתצוגה תלת-ממדית. המיקום מופיע בפרטי הספר.";
     note.hidden = false;
     document.body.classList.add("no-map");

@@ -359,7 +359,28 @@
                   הטקסט שמופיע בקישור "אודות" בתחתית העמוד הראשי. כדאי לכתוב כאן שעות פתיחה ומי אחראי. כדי לחזור לטקסט
                   המקורי, מוחקים הכול ושומרים.
                 </p>
-                <label>הטקסט<textarea id="aboutText" rows="10" maxlength="5000"></textarea></label>
+                <label>הטקסט<textarea id="aboutText" rows="12" maxlength="5000"></textarea></label>
+                <details class="fold">
+                  <summary>איך מעצבים</summary>
+                  <dl class="signs">
+                    <dt>## כותרת</dt>
+                    <dd>כותרת</dd>
+                    <dt>**מילה**</dt>
+                    <dd>מודגש</dd>
+                    <dt>- פריט</dt>
+                    <dd>רשימה</dd>
+                    <dt>1. פריט</dt>
+                    <dd>רשימה ממוספרת</dd>
+                    <dt>---</dt>
+                    <dd>קו מפריד</dd>
+                    <dt>[טקסט](https://…)</dt>
+                    <dd>קישור לאתר אחר</dd>
+                    <dt>[טקסט](הספרים שלי)</dt>
+                    <dd>קישור בתוך האתר. אפשר גם: התחברות, הודעות, פנייה, מיפוי</dd>
+                  </dl>
+                </details>
+                <h3>כך זה ייראה</h3>
+                <div id="aboutPreview" class="about" inert></div>
                 <div class="actions"><button type="submit" class="btn primary">שמירה</button></div>
               </form>
             </details>
@@ -396,9 +417,7 @@
               <p id="kioskState" class="muted"></p>
               <label class="check"
                 ><input type="checkbox" id="kioskFlat" /><span
-                  >מפה שטוחה במחשבי הספרייה<small
-                    >מבט על בלבד, בלי תלת-ממד. חל על כל המחשבים שהוגדרו כמחשבי ספרייה</small
-                  ></span
+                  >מבט על בלבד במחשבי הספרייה<small>הדגם מוצג מלמעלה, בלי סיור ובלי תלת-ממד</small></span
                 ></label
               >
               <form id="kioskForm" class="row">
