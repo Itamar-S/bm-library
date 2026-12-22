@@ -5,7 +5,7 @@
 import { floorPlan } from "../scene/plan";
 import { createClient } from "@supabase/supabase-js";
 import { SUPABASE_KEY, SUPABASE_URL } from "../config";
-import { askForCode, errorText, forgetAccess, hasAccess, token } from "../lib/access";
+import { askForCode, errorText, forgetAccess, hasAccess, mappingToken } from "../lib/access";
 import { shelfIndex } from "../lib/catalog";
 import { loadShelfConfig, syncBooks } from "../lib/data";
 import { fetchAll, rpc } from "../lib/rest";
@@ -413,7 +413,7 @@ async function save(btn: HTMLButtonElement) {
     await reload();
     if (columnRevision(id) !== revision) return toast("העמודה השתנתה מאז הפתיחה. סגרו ופתחו אותה מחדש לפני השמירה.");
     const res = await rpc<{ error?: string; rows?: Submission[] }>("save_shelves", {
-      p_token: token(),
+      p_token: mappingToken(),
       p_column: id,
       p_rows: rows,
     });

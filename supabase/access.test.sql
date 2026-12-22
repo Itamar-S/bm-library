@@ -3,10 +3,11 @@
 begin;
 select app.set_code('library', 'lib-code-1');
 select app.set_code('librarian', 'librarian-pass-1');
+select app.set_code('mapping', 'map-code-1');
 select set_config('request.headers', '{"cf-connecting-ip":"192.0.2.1"}', true);
 do $$
 declare
-  lib text; boss text; kiosk text; r jsonb; n int; first bigint; second bigint;
+  lib text; boss text; kiosk text; map text; r jsonb; n int; first bigint; second bigint;
   good jsonb := '[{"shelf_num":1,"status":"indexed","start_code":"100.01","end_code":"101.50"},{"shelf_num":2,"status":"empty"}]';
 begin
   set local role anon;
@@ -23,17 +24,24 @@ begin
   assert public.sign_in(null, null) ->> 'error' = 'bad_request', 'null kind';
   lib := public.sign_in('library', ' lib-code-1 ', 'phone') ->> 'token';
   boss := public.sign_in('librarian', 'librarian-pass-1') ->> 'token';
-  assert public.whoami(lib) ->> 'role' = 'library' and public.whoami(boss) ->> 'role' = 'librarian', 'roles';
+  map := public.sign_in('mapping', 'map-code-1', 'phone') ->> 'token';
+  assert public.sign_in('mapping', 'lib-code-1') ->> 'error' = 'wrong_code', 'the library code does not map';
+  assert public.whoami(lib) ->> 'role' = 'library' and public.whoami(boss) ->> 'role' = 'librarian'
+    and public.whoami(map) ->> 'role' = 'mapping', 'roles';
+  -- the mapping code opens mapping and nothing else
+  assert public.people(map) ->> 'error' = 'unauthorized' and public.my_loans(map, 1) ->> 'error' = 'unauthorized'
+    and public.librarian_overview(map) ->> 'error' = 'unauthorized', 'mapping only';
   assert public.whoami('x') ->> 'role' is null and public.whoami(null) ->> 'role' is null, 'no role';
   -- saving
   assert public.save_shelves(null, 'a1', good) ->> 'error' = 'unauthorized', 'save without token';
-  assert public.save_shelves(lib, 'a1', good) -> 'rows' -> 1 ->> 'status' = 'empty', 'save';
-  assert public.save_shelves(lib, 'A1;', good) ->> 'error' = 'bad_request', 'bad column';
-  assert public.save_shelves(lib, 'a1', '{}') ->> 'error' = 'bad_request', 'bad rows';
-  assert public.save_shelves(lib, 'a1', null) ->> 'error' = 'bad_request', 'null rows';
-  assert public.save_shelves(lib, 'a1', '[{"shelf_num":1,"status":"indexed","start_code":"200","end_code":"100"}]') ->> 'error' = 'bad_request', 'reversed';
-  assert public.save_shelves(lib, 'a1', '[{"shelf_num":1,"status":"indexed","start_code":"200"}]') ->> 'error' = 'bad_request', 'no end';
-  assert public.save_shelves(lib, 'a1', '[{"shelf_num":1,"status":"indexed","start_code":"200","start_vol":3,"end_code":"200","end_vol":2}]') ->> 'error' = 'bad_request', 'volumes';
+  assert public.save_shelves(lib, 'a1', good) ->> 'error' = 'unauthorized', 'the library code no longer maps';
+  assert public.save_shelves(map, 'a1', good) -> 'rows' -> 1 ->> 'status' = 'empty', 'save';
+  assert public.save_shelves(map, 'A1;', good) ->> 'error' = 'bad_request', 'bad column';
+  assert public.save_shelves(map, 'a1', '{}') ->> 'error' = 'bad_request', 'bad rows';
+  assert public.save_shelves(map, 'a1', null) ->> 'error' = 'bad_request', 'null rows';
+  assert public.save_shelves(map, 'a1', '[{"shelf_num":1,"status":"indexed","start_code":"200","end_code":"100"}]') ->> 'error' = 'bad_request', 'reversed';
+  assert public.save_shelves(map, 'a1', '[{"shelf_num":1,"status":"indexed","start_code":"200"}]') ->> 'error' = 'bad_request', 'no end';
+  assert public.save_shelves(map, 'a1', '[{"shelf_num":1,"status":"indexed","start_code":"200","start_vol":3,"end_code":"200","end_vol":2}]') ->> 'error' = 'bad_request', 'volumes';
   perform public.save_shelves(boss, 'a1', good);
   select count(*) into n from public.shelf_submissions; assert n = 4, 'rows';
   -- opening the library: only the librarian can, and then nobody needs a code to map
@@ -49,7 +57,7 @@ begin
   r := public.librarian_overview(boss); assert (r ->> 'open')::boolean and r #>> '{log,0,device}' = 'ללא קוד', 'logged';
   assert (public.undo_action(boss, (r #>> '{log,0,id}')::bigint) ->> 'ok')::boolean, 'and undone';
   perform public.set_open(boss, false);
-  assert public.save_shelves(null, 'b2', good) ->> 'error' = 'unauthorized' and public.save_shelves(lib, 'b2', good) -> 'rows' is not null, 'locked again';
+  assert public.save_shelves(null, 'b2', good) ->> 'error' = 'unauthorized' and public.save_shelves(map, 'b2', good) -> 'rows' is not null, 'locked again';
   r := public.librarian_overview(boss); perform public.undo_action(boss, (r #>> '{log,0,id}')::bigint);
   -- librarian only
   assert public.librarian_overview(lib) ->> 'error' = 'unauthorized', 'overview';
@@ -72,6 +80,14 @@ begin
   assert (public.change_code(boss, 'library', '4821') ->> 'ok')::boolean and public.sign_in('library', '4821') ->> 'token' is not null, 'four digits';
   assert (public.change_code(boss, 'library', 'lib-code-2') ->> 'ok')::boolean, 'change';
   assert public.whoami(lib) ->> 'role' is null and (public.whoami(kiosk) ->> 'kiosk')::boolean, 'who stays';
+  assert public.save_shelves(kiosk, 'c3', good) ->> 'error' = 'unauthorized', 'a library computer needs the mapping code';
+  assert public.change_code(boss, 'mapping', 'map') ->> 'error' = 'bad_code', 'short mapping code';
+  assert (public.librarian_overview(boss) ->> 'mapping_code_set')::boolean, 'mapping code set';
+  assert (public.change_code(boss, 'mapping', 'map-code-2') ->> 'ok')::boolean and public.whoami(map) ->> 'role' is null
+    and public.save_shelves(map, 'c3', good) ->> 'error' = 'unauthorized', 'a new mapping code signs mapping out';
+  map := public.sign_in('mapping', 'map-code-2') ->> 'token';
+  assert public.save_shelves(map, 'c3', good) -> 'rows' is not null, 'and the new one maps';
+  perform public.sign_out(map); assert public.whoami(map) ->> 'role' is null, 'mapping sign out';
   perform public.sign_out(boss); assert public.whoami(boss) ->> 'role' is null, 'sign out';
   -- guessing: two wrong so far, then blocked after ten, even with the right code
   for i in 1..8 loop perform public.sign_in('library', 'guess'); end loop;

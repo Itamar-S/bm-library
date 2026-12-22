@@ -63,6 +63,7 @@ interface Entry {
 }
 interface Overview {
   library_code_set: boolean;
+  mapping_code_set?: boolean;
   /** absent until the database is upgraded */
   open?: boolean;
   /** absent until the database is upgraded */
@@ -258,11 +259,15 @@ function describe(a: Entry): string {
       if (a.detail.action === "import_books") return "ביטול ייבוא קטלוג";
       return `ביטול מיפוי בעמודה ${column(a.detail.column)}`;
     case "change_code":
-      return a.detail.kind === "librarian" ? "החלפת סיסמת הספרן" : "החלפת קוד הספרייה";
+      return a.detail.kind === "librarian"
+        ? "החלפת סיסמת הספרן"
+        : a.detail.kind === "mapping"
+          ? "החלפת קוד המיפוי"
+          : "החלפת קוד הספרייה";
     case "open_library":
-      return "פתיחת הספרייה: כניסה בלי קוד";
+      return "פתיחת המיפוי: מיפוי בלי קוד";
     case "lock_library":
-      return "נעילת הספרייה: כניסה עם קוד";
+      return "נעילת המיפוי: מיפוי עם קוד המיפוי";
     case "register_computer":
       return `הגדרת מחשב ספרייה: ${label}`;
     case "remove_device":
@@ -288,24 +293,27 @@ const deviceHtml = (d: Device) =>
     <button type="button" class="btn small" data-remove="${e(d.id)}" data-name="${e(d.label)}">ניתוק</button></li>`;
 
 let libraryOpen = false;
+let mappingCodeSet = true;
 function showLock(open: boolean | undefined) {
-  setStatus("settings", open === undefined ? "קודים ומכשירים" : open ? "הספרייה פתוחה" : "הספרייה נעולה");
+  setStatus("settings", open === undefined ? "קודים ומכשירים" : open ? "המיפוי פתוח" : "המיפוי נעול");
   $("lockCard").hidden = open === undefined;
   libraryOpen = !!open;
   $("lockState").innerHTML = open
-    ? "<b>הספרייה פתוחה.</b> כל אחד יכול למפות מדפים בלי קוד. כדי לבחור שם עדיין צריך קוד."
-    : "<b>הספרייה נעולה.</b> כדי למפות מדפים או לבחור שם מזינים קוד, פעם אחת בכל מכשיר. במחשבי הספרייה לא צריך קוד.";
-  $("lockToggle").textContent = open ? "נעילת הספרייה" : "פתיחת הספרייה";
+    ? "<b>המיפוי פתוח.</b> כל אחד יכול למפות מדפים בלי קוד. כדי לבחור שם עדיין צריך את קוד הספרייה."
+    : `<b>המיפוי נעול.</b> כדי למפות מזינים את קוד המיפוי, פעם אחת בכל מכשיר, גם במחשבי הספרייה. קוד הספרייה משמש רק לבחירת שם.${
+        mappingCodeSet ? "" : " <b>עוד לא נקבע קוד מיפוי:</b> קובעים אותו תחת החלפת קודים."
+      }`;
+  $("lockToggle").textContent = open ? "נעילת המיפוי" : "פתיחת המיפוי";
 }
 
 $("lockToggle").addEventListener("click", (ev) =>
   working(ev.currentTarget as Element, async () => {
     const open = !libraryOpen;
     const body = "כל מי שמכיר את כתובת האתר יוכל למפות מדפים בלי קוד.";
-    if (open && !(await ask("לפתוח את הספרייה?", { body, yes: "פתיחת הספרייה" }))) return;
+    if (open && !(await ask("לפתוח את המיפוי?", { body, yes: "פתיחת המיפוי" }))) return;
     if (!(await call("set_open", { p_open: open }))) return;
     showLock(open);
-    toast(open ? "הספרייה פתוחה" : "הספרייה נעולה");
+    toast(open ? "המיפוי פתוח" : "המיפוי נעול");
     void refresh();
   }),
 );
@@ -339,6 +347,7 @@ async function refresh() {
   logMore = data.log.length === LOG_PAGE;
   showLog();
   setStatus("books", data.books ? `${data.books.toLocaleString("he")} כותרים` : "עוד אין כותרים");
+  mappingCodeSet = data.mapping_code_set ?? true;
   showLock(data.open);
   showCatalogState(data.books);
   if (!data.library_code_set) toast("עוד אין קוד לספרייה. קובעים אותו בהגדרות.");

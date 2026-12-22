@@ -1,20 +1,22 @@
-// Who is using this device. The library code is entered once per device and kept; the librarian
-// password lasts for the open tab only, so a shared computer does not stay a librarian's.
+// Who is using this device. The library code and the mapping code are entered once per device and kept;
+// the librarian password lasts for the open tab only, so a shared computer does not stay a librarian's.
 // The server checks the token on every action: nothing here is a lock by itself.
 
 import { STORE } from "../config";
 import { calm, working } from "./ask";
 import { rpc } from "./rest";
 
-export type Role = "library" | "librarian";
+export type Role = "library" | "librarian" | "mapping";
 
 const KEY = `${STORE}.access`;
 const memory = new Map<Role, string>(); // when storage is blocked
 const area = (role: Role) => (role === "librarian" ? sessionStorage : localStorage);
+/** The library's key stays as it was, so devices that entered the code before stay in */
+const keyOf = (role: Role) => (role === "mapping" ? `${KEY}.mapping` : KEY);
 
 function read(role: Role): string | null {
   try {
-    return area(role).getItem(KEY) ?? memory.get(role) ?? null;
+    return area(role).getItem(keyOf(role)) ?? memory.get(role) ?? null;
   } catch {
     return memory.get(role) ?? null;
   }
@@ -24,8 +26,8 @@ export function keepToken(role: Role, value: string | null) {
   if (value) memory.set(role, value);
   else memory.delete(role);
   try {
-    if (value) area(role).setItem(KEY, value);
-    else area(role).removeItem(KEY);
+    if (value) area(role).setItem(keyOf(role), value);
+    else area(role).removeItem(keyOf(role));
   } catch {
     // stays in memory until the page closes
   }
@@ -38,7 +40,7 @@ const ERRORS: Record<string, string> = {
   wrong_code: "הקוד שגוי. נסו שוב.",
   too_many: "יותר מדי ניסיונות. נסו שוב בעוד רבע שעה.",
   not_set: "הקוד עדיין לא הוגדר. פנו לספרן.",
-  bad_code: "הקוד קצר מדי: לפחות 4 תווים לקוד הספרייה ו-6 לסיסמת הספרן.",
+  bad_code: "הקוד קצר מדי: לפחות 4 תווים לקוד הספרייה ולקוד המיפוי, ו-6 לסיסמת הספרן.",
   bad_request: "הפרטים אינם תקינים. בדקו אותם ונסו שוב.",
   incomplete: "הקובץ לא נשלח במלואו. נסו שוב.",
   stale: "המדורים השתנו בינתיים ממקום אחר. הרשימה נטענה מחדש, בצעו את השינוי שוב.",
@@ -60,7 +62,7 @@ export const errorText = (code?: string) => ERRORS[code ?? ""] ?? "הפעולה 
 
 export interface Who {
   role: Role | null;
-  /** the librarian opened the library: no code needed */
+  /** the librarian opened the mapping: no code needed to map */
   open?: boolean;
   kiosk?: boolean;
   label?: string;
@@ -75,16 +77,19 @@ export async function whoIs(role: Role): Promise<Who> {
   return who;
 }
 
-/** Whether this device may act without being asked for the library code. */
+/** Whether this device may map without being asked for the mapping code. */
 export async function hasAccess(): Promise<boolean> {
-  const who = await Promise.all([whoIs("librarian"), whoIs("library")]);
+  const who = await Promise.all([whoIs("librarian"), whoIs("mapping")]);
   if (who.some((w) => w.role)) return true;
   return !!(await rpc<Who>("whoami", { p_token: null })).open;
 }
 
+/** The token to map with: the librarian's, or the mapping code's */
+export const mappingToken = () => read("librarian") ?? read("mapping");
+
 export function forgetAccess() {
   keepToken("librarian", null);
-  keepToken("library", null);
+  keepToken("mapping", null);
 }
 
 const deviceLabel = () => (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent) ? "טלפון" : "מחשב");
@@ -163,7 +168,7 @@ export const MARK = `<span class="code-mark" aria-hidden="true"><svg class="bran
     <path d="M4 27.5h24" />
   </svg></span>`;
 
-/** Covers the page until the library code is entered. */
+/** Covers the page until the mapping code is entered. */
 export function askForCode(): Promise<void> {
   return new Promise((resolve) => {
     const dialog = document.createElement("dialog");
@@ -171,16 +176,16 @@ export function askForCode(): Promise<void> {
     dialog.setAttribute("aria-labelledby", "accessTitle");
     dialog.innerHTML = `<form class="code-form">
         ${MARK}
-        <h2 id="accessTitle">כניסה לספרייה</h2>
-        <p class="muted">מזינים את הקוד פעם אחת בכל מכשיר.</p>
-        <label><span class="sr-only">קוד הספרייה</span><input type="password" autocomplete="current-password" dir="ltr" placeholder="קוד הספרייה" required /></label>
+        <h2 id="accessTitle">כניסה למיפוי</h2>
+        <p class="muted">המיפוי נעול. מזינים את קוד המיפוי פעם אחת בכל מכשיר.</p>
+        <label><span class="sr-only">קוד המיפוי</span><input type="password" autocomplete="current-password" dir="ltr" placeholder="קוד המיפוי" required /></label>
         <p class="access-error" role="alert"></p>
         <button type="submit" class="btn primary">כניסה</button>
         <a class="link" href="./">חזרה לקטלוג</a>
       </form>`;
     dialog.addEventListener("cancel", (ev) => ev.preventDefault());
     document.body.append(dialog);
-    codeForm(dialog.querySelector("form")!, "library", () => {
+    codeForm(dialog.querySelector("form")!, "mapping", () => {
       dialog.remove();
       resolve();
     });
