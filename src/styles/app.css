@@ -2942,3 +2942,9 @@ body:not(.can-mark) .english {
   border: 1px solid var(--gold);
   border-radius: 13px;
 }
+
+/* Hiding and deleting, one above the other beside a book that came back */
+.tidy-pair {
+  display: grid;
+  flex: none;
+}

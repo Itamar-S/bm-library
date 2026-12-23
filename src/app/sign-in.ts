@@ -448,11 +448,13 @@ const loanRow = (
       <span>${e(l.title ?? "ללא שם")}${l.vol ? `, כרך ${l.vol}` : ""}</span>
       <small class="facts-line"><bdi dir="ltr">${e(l.code)}</bdi>${loanDates(l)}</small></button>
       ${
-        l.hidden
-          ? `<button type="button" class="tidy" data-unhide="loan:${l.id}" aria-label="החזרה לרשימה">הצגה</button>`
-          : l.returned_at
-            ? `<button type="button" class="tidy" data-hide="loan:${l.id}" aria-label="הסתרה מהרשימה">הסתרה</button>`
-            : `<button type="button" class="loan-back" data-return="${l.id}">החזרה</button>`
+        l.returned_at
+          ? `<span class="tidy-pair">${
+              l.hidden
+                ? `<button type="button" class="tidy" data-unhide="loan:${l.id}" aria-label="החזרה לרשימה">הצגה</button>`
+                : `<button type="button" class="tidy" data-hide="loan:${l.id}" aria-label="הסתרה מהרשימה">הסתרה</button>`
+            }<button type="button" class="tidy" data-drop-loan="${l.id}" aria-label="מחיקה מהרשימה">מחיקה</button></span>`
+          : `<button type="button" class="loan-back" data-return="${l.id}">החזרה</button>`
       }</li>`;
 
 /** A line under a list: hide all of it, or bring back what was hidden. */
@@ -461,7 +463,9 @@ const tidyLine = (kind: "loan" | "message", shown: number, hidden = 0) => {
   const back = hidden
     ? `<button type="button" class="tidy" data-unhide="${kind}">החזרת ${hidden === 1 ? "אחד שהוסתר" : `${hidden} שהוסתרו`}</button>`
     : "";
-  return all || back ? `<p class="tidy-line">${all}${back}</p>` : "";
+  const drop =
+    kind === "loan" && shown > 1 ? `<button type="button" class="tidy" data-drop-loan="all">מחיקת כולם</button>` : "";
+  return all || back ? `<p class="tidy-line">${all}${drop}${back}</p>` : "";
 };
 
 /** What is out under this name, and what came back. */
@@ -757,6 +761,27 @@ async function tidy(spec: string, hide: boolean, button: HTMLButtonElement) {
   if (!fresh || fresh.error || !dialog.open || now !== turn || visitor?.id !== who.id) return;
   if (kind === "loan") drawLoans(fresh as MyLoans, true);
   else drawMessages(fresh as MyMessages, true);
+}
+
+/** Off this person's own list for good: one book that came back, or all of them. The librarian still sees the loans. */
+async function dropLoan(which: string, button: HTMLButtonElement) {
+  const all = which === "all";
+  const sure = await ask(all ? "למחוק את כל הספרים שהוחזרו?" : "למחוק את הספר מהרשימה שלך?", {
+    body: `${all ? "הם יימחקו מהרשימה שלך, גם מה שהסתרת" : "הוא יימחק רק מהרשימה שלך"}, ואי אפשר לשחזר. הספרן ימשיך לראות את ההשאלות.`,
+    yes: all ? "מחיקת כולם" : "מחיקה",
+    danger: true,
+  });
+  const who = visitor;
+  if (!sure || !who) return;
+  const now = turn;
+  const args = { p_token: token(), p_person: who.id, p_ids: all ? null : `{${which}}` };
+  const res = await rpc<{ error?: string }>("delete_my_loans", args).catch(() => null);
+  if (!dialog.open || now !== turn) return;
+  if (!res || res.error) return void (button.textContent = !res ? "אין חיבור" : errorText(res.error));
+  if (!all) await foldAway(button.closest("li"));
+  if (searching()) return refreshSearch();
+  const fresh = await askLoans(who);
+  if (fresh && !fresh.error && dialog.open && now === turn && visitor?.id === who.id) drawLoans(fresh, true);
 }
 
 /** Everything under this name goes back at once, after asking. */
@@ -1107,7 +1132,7 @@ dialog.addEventListener("click", (ev) => {
     return fold(group);
   }
   const target = (ev.target as HTMLElement).closest<HTMLElement>(
-    "[data-go], [data-name], [data-return], [data-return-all], [data-hide], [data-unhide], [data-loan-book], [data-state], [data-desk], [data-topic], [data-place], [data-drop-message], [data-drop-inquiry]",
+    "[data-go], [data-name], [data-return], [data-return-all], [data-hide], [data-unhide], [data-loan-book], [data-state], [data-desk], [data-topic], [data-place], [data-drop-loan], [data-drop-message], [data-drop-inquiry]",
   );
   if (!target) return;
   const {
@@ -1119,11 +1144,13 @@ dialog.addEventListener("click", (ev) => {
     desk,
     topic,
     place,
+    dropLoan: loan,
     dropMessage: message,
     dropInquiry: inquiry,
   } = target.dataset;
   if (place) return void toPlace(place as PlaceName);
   if (desk || topic) return chooseInForm(target);
+  if (loan) return void working(target, () => dropLoan(loan, target as HTMLButtonElement));
   if (message) return void working(target, () => dropMessage(Number(message), target as HTMLButtonElement));
   if (inquiry) return void working(target, () => dropInquiry(Number(inquiry), target.hasAttribute("data-waits")));
   if (state) {

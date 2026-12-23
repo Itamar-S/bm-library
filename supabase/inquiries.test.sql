@@ -1,4 +1,4 @@
--- Checks for deleting one's own messages, inquiries with their answers, what changed in a book, and searching the log.
+-- Checks for deleting one's own messages and books that came back, inquiries with their answers, what changed in a book, and searching the log.
 -- Run on a throwaway database only: everything is rolled back.
 --   psql -v ON_ERROR_STOP=1 -f supabase/inquiries.test.sql
 begin;
@@ -7,14 +7,15 @@ delete from app.loans; delete from app.referrals; delete from app.book_history; 
 delete from app.people; delete from app.groups; delete from app.audit;
 select app.set_code('library', 'lib-code-1');
 select app.set_code('librarian', 'librarian-pass-1');
-insert into public.books (id, code, title, vols, copies) values (1, '100.01', 'אבג', 1, 1), (2, '100.02', 'דהו', 1, 1);
+insert into public.books (id, code, title, vols, copies) values (1, '100.01', 'אבג', 1, 1), (2, '100.02', 'דהו', 1, 5), (3, '100.03', 'זחט', 1, 1);
 insert into app.people (family, first_name) values ('לוי', 'דן'), ('קריצ''בסקי', 'עידו');
 create function pg_temp.who(p text) returns int language sql security definer as $$ select id from app.people where first_name = p $$;
+create function pg_temp.loan(p_person int, p_book int) returns int language sql security definer as $$ select id from app.loans where person_id = p_person and book_id = p_book order by id desc limit 1 $$;
 create function pg_temp.newest() returns bigint language sql security definer as $$ select max(id) from app.audit where action <> 'undo' $$;
 create function pg_temp.back(p interval, p_action text) returns void language sql security definer as $$ update app.audit set at = at - p where action = p_action $$;
 create function pg_temp.gone(p int) returns void language sql security definer as $$ update app.people set deleted_at = now() where id = p $$;
 do $$
-declare lib text; boss text; dan int; ido int; r jsonb; m int; i int; j int; a int; bad text; x bigint; st timestamptz;
+declare lib text; boss text; dan int; ido int; eli int; jj json; r jsonb; m int; i int; j int; a int; bad text; x bigint; st timestamptz;
 begin
   set local role anon;
   lib := public.sign_in('library', 'lib-code-1') ->> 'token'; boss := public.sign_in('librarian', 'librarian-pass-1') ->> 'token';
@@ -116,6 +117,23 @@ begin
 
   perform public.send_inquiry(lib, ido, 'other', 'x', false); i := (public.my_inquiries(lib, ido)::jsonb #>> '{rows,0,id}')::int;
   perform pg_temp.gone(ido); assert public.answer_inquiry(boss, i, 'x') ->> 'error' = 'person_gone' and public.set_inquiry_done(boss, i, true) ->> 'ok' = 'true', 'nobody to answer';
+
+  -- deleting from one's own list: only what came back, never shown again, and the librarian still sees it
+  eli := (public.save_person(boss, null, null, '{"family":"רז","first_name":"אלי"}') ->> 'id')::int;
+  perform public.borrow(lib, dan, 1); perform public.borrow(lib, dan, 2); perform public.borrow(lib, dan, 3);
+  perform public.return_loans(lib, array[pg_temp.loan(dan, 1), pg_temp.loan(dan, 2)]);
+  assert public.delete_my_loans(null, dan, null) ->> 'error' = 'unauthorized' and public.delete_my_loans(lib, 0, null) ->> 'error' = 'no_person', 'who';
+  assert public.delete_my_loans(lib, dan, array[pg_temp.loan(dan, 3)]) ->> 'count' = '0' and public.delete_my_loans(lib, eli, array[pg_temp.loan(dan, 1)]) ->> 'count' = '0', 'still out, or not ones own';
+  perform public.hide_mine(lib, dan, 'loan', array[pg_temp.loan(dan, 1)], true);
+  assert public.delete_my_loans(lib, dan, array[pg_temp.loan(dan, 1)]) ->> 'count' = '1', 'also a hidden one';
+  perform public.hide_mine(lib, dan, 'loan', null, false);
+  jj := public.my_loans(lib, dan); assert json_array_length(jj -> 'open') = 1 and json_array_length(jj -> 'returned') = 1 and jj ->> 'hidden' = '0', 'gone for good ' || jj::text;
+  assert json_array_length(public.my_loan_history(lib, dan) -> 'rows') = 2 and json_array_length(public.person_history(boss, dan) -> 'loans') = 3, 'not for the librarian';
+  assert public.delete_my_loans(lib, dan, null) ->> 'count' = '1' and json_array_length(public.my_loan_history(lib, dan) -> 'rows') = 1, 'all of them';
+  -- the librarian takes the return back: it is out again, and has to be seen
+  assert public.undo_action(boss, pg_temp.newest()) ->> 'ok' = 'true' and json_array_length(public.my_loans(lib, dan) -> 'open') > 1
+    and json_array_length(public.my_loan_history(lib, dan) -> 'rows') = json_array_length(public.my_loans(lib, dan) -> 'open'), 'out again ' || (public.my_loans(lib, dan) -> 'open')::text;
+  perform public.return_loans(lib, array[pg_temp.loan(dan, 1), pg_temp.loan(dan, 2), pg_temp.loan(dan, 3)]);
   raise notice 'inquiries: ok';
 end $$;
 rollback;
