@@ -745,14 +745,6 @@ button.link {
   opacity: 0;
 }
 
-.modes {
-  display: flex;
-  gap: 2px;
-  padding: 8px 16px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
 /* Slim pills: a finger reaches 5px past what it sees */
 :is(.modes, .facets, .scope) button,
 #signIn {
@@ -765,30 +757,6 @@ button.link {
   content: "";
   position: absolute;
   inset: -5px 0;
-}
-
-.modes button {
-  flex: none;
-  min-width: 44px;
-  padding-inline: 13px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--muted);
-  border-radius: 999px;
-  transition:
-    background 0.2s,
-    color 0.2s;
-}
-
-@media (hover: hover) {
-  .modes button:hover {
-    color: var(--text);
-  }
-}
-
-.modes button[aria-checked="true"] {
-  background: var(--gold-soft);
-  color: var(--gold);
 }
 
 /* ---------------------------------------------------------------- views */
@@ -2487,20 +2455,10 @@ body:not(.can-mark) .english {
 }
 
 /* Taking things off one's own lists: quiet, beside what matters */
-.names li .tidy,
-.tidy {
+.names li .tidy {
   width: auto;
-  flex: none;
   min-height: 36px;
   padding: 2px 10px;
-  font-size: 13px;
-  color: var(--muted);
-  border-radius: 9px;
-}
-
-.tidy:hover {
-  color: var(--text);
-  background: var(--raise-hover);
 }
 
 .my-books .tidy-line,
@@ -2512,9 +2470,15 @@ body:not(.can-mark) .english {
   margin: 6px 0 0;
 }
 
-.names .messages .tidy {
+.names .messages > li > .tidy {
   display: block;
   margin-inline-start: auto;
+}
+
+.message-do {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
 /* My books and messages, on the main screen */
@@ -2762,112 +2726,6 @@ body:not(.can-mark) .english {
   color-scheme: dark;
 }
 
-/* The chosen dates: one or two fields that open the calendar */
-.date-fields {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  gap: 8px;
-}
-
-.date-field {
-  display: grid;
-  gap: 2px;
-  min-height: 52px;
-  padding: 6px 12px;
-  text-align: start;
-  background: rgba(0, 0, 0, 0.3);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-}
-
-.date-field small {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.date-field b {
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.date-field.is-open {
-  border-color: var(--gold);
-}
-
-.date-quick {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-/* A Hebrew month: the days in letters, Sunday on the right */
-.hcal {
-  padding: 8px;
-  background: rgba(0, 0, 0, 0.25);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-}
-
-.hcal-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
-}
-
-.hcal-head .tidy {
-  min-width: 40px;
-  font-size: 20px;
-  line-height: 1;
-}
-
-.hcal-head .tidy:disabled {
-  visibility: hidden;
-}
-
-.hcal-grid {
-  display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
-  text-align: center;
-}
-
-.hcal-grid small {
-  padding-bottom: 2px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.hcal-grid button {
-  min-height: 36px;
-  font-size: 14px;
-  border-radius: 8px;
-}
-
-.hcal-grid button:hover:not(:disabled) {
-  background: var(--raise-hover);
-}
-
-.hcal-grid button:disabled {
-  opacity: 0.3;
-  cursor: default;
-}
-
-.hcal-grid .is-today {
-  box-shadow: inset 0 0 0 1px var(--line-strong);
-}
-
-.hcal-grid .is-between {
-  background: var(--gold-soft);
-}
-
-.hcal-grid .is-chosen {
-  background: var(--gold);
-  color: #1a1408;
-  font-weight: 700;
-}
-
 .loan-search-list {
   flex: 1 0 120px;
 }
@@ -2875,10 +2733,6 @@ body:not(.can-mark) .english {
 /* While a date is chosen the window takes the whole height it has */
 .sign-in.is-list:has(.sign-in-page:not(.is-old) .loan-search .hcal) {
   height: calc(100dvh - 24px - var(--covered, 0px));
-}
-
-.hcal-grid button {
-  min-height: 32px;
 }
 
 .my-books li.is-hidden .my-book {
@@ -3005,4 +2859,86 @@ body:not(.can-mark) .english {
   background: rgba(0, 0, 0, 0.3);
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
+}
+
+.inquiry p {
+  margin: 0;
+}
+
+.inquiry-rest {
+  display: grid;
+  gap: 12px;
+}
+
+.inquiry-rest:empty {
+  display: none;
+}
+
+.device {
+  overflow-wrap: anywhere;
+}
+
+/* My inquiries: what became of each, and the answers under it */
+.my-inquiries .state {
+  display: inline-block;
+  padding: 1px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+}
+
+.my-inquiries [data-state-of="answered"] {
+  color: var(--ok);
+  border-color: currentcolor;
+}
+
+.my-inquiries [data-state-of="waiting"] {
+  color: var(--gold);
+  border-color: currentcolor;
+}
+
+.my-inquiries small {
+  display: block;
+}
+
+.my-inquiries > .is-new > p,
+.my-inquiries .replies li:not(.is-new) p {
+  font-weight: 400;
+}
+
+.my-inquiries .reason {
+  font-size: 14px;
+}
+
+.names .my-inquiries .replies {
+  display: grid;
+  gap: 10px;
+  margin: 10px 0 4px;
+  padding: 0;
+  padding-inline-start: 12px;
+  list-style: none;
+  border-inline-start: 2px solid var(--gold);
+}
+
+.names .my-inquiries .replies li {
+  padding: 0;
+  border: 0;
+}
+
+.names .to-inquiries {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  margin-bottom: 8px;
+  padding: 6px 14px;
+  font-weight: 600;
+  text-align: start;
+  background: var(--gold-soft);
+  border: 1px solid var(--gold);
+  border-radius: 13px;
 }

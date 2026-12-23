@@ -10,6 +10,11 @@ const HTML_ESCAPES: Record<string, string> = {
 
 export const escapeHtml = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => HTML_ESCAPES[c]!);
 
+const MARKS = new Map(Object.entries(HTML_ESCAPES).map(([mark, escaped]) => [escaped, mark]));
+/** The words of a short piece of our own HTML, for where only text can be shown: without tags, and unescaped. */
+export const plainText = (html: string) =>
+  html.replace(/<[^>]+>/g, "").replace(/&(?:amp|lt|gt|quot|#39);/g, (x) => MARKS.get(x)!);
+
 export const stripFormatting = (s: string) => s.replace(/\p{Cf}/gu, "");
 
 /**

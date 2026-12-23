@@ -11,8 +11,7 @@ interface Question {
   danger?: boolean;
 }
 
-/** True when it was accepted; closing the window or Escape is a no. */
-export function ask(question: string, { body = "", yes, danger = false }: Question): Promise<boolean> {
+function open(question: string, { body = "", yes, danger = false }: Question, field = ""): Promise<HTMLDialogElement> {
   const dialog = document.createElement("dialog");
   dialog.className = "access ask";
   dialog.setAttribute("role", "alertdialog");
@@ -21,19 +20,30 @@ export function ask(question: string, { body = "", yes, danger = false }: Questi
   dialog.innerHTML = `<form method="dialog">
       <h2 id="askTitle">${e(question)}</h2>
       ${body ? `<p id="askBody" class="muted">${e(body)}</p>` : ""}
+      ${field}
       <div class="ask-do">
         <button value="yes" class="btn ${danger ? "danger" : "primary"}">${e(yes)}</button>
-        <button value="" class="btn"${danger ? " autofocus" : ""}>חזרה</button>
+        <button value="" class="btn"${danger && !field ? " autofocus" : ""}>חזרה</button>
       </div>
     </form>`;
   document.body.append(dialog);
   dialog.showModal();
   return new Promise((resolve) =>
     dialog.addEventListener("close", () => {
-      resolve(dialog.returnValue === "yes");
+      resolve(dialog);
       setTimeout(() => dialog.remove(), 300); // after it faded out
     }),
   );
+}
+
+/** True when it was accepted; closing the window or Escape is a no. */
+export const ask = async (question: string, q: Question) => (await open(question, q)).returnValue === "yes";
+
+/** A question with a line to write in, which may stay empty. Null when it was not accepted. */
+export async function askText(question: string, q: Question & { label: string; max: number }): Promise<string | null> {
+  const field = `<label>${e(q.label)}<textarea rows="2" maxlength="${q.max}"></textarea></label>`;
+  const dialog = await open(question, q, field);
+  return dialog.returnValue === "yes" ? dialog.querySelector("textarea")!.value.trim() : null;
 }
 
 export const askLeave = () => ask("לצאת בלי לשמור את השינויים?", { yes: "יציאה בלי לשמור", danger: true });

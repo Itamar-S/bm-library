@@ -214,14 +214,20 @@ async function send() {
 async function showReaders(box: HTMLDetailsElement) {
   const id = Number(box.dataset.message);
   const m = sent.find((x) => x.id === id)!;
-  const res = await desk.call<{ rows: { name: string; read_at: string | null }[] }>("message_readers", { p_id: id });
+  type Reader = { name: string; read_at: string | null; deleted_at?: string | null };
+  const res = await desk.call<{ rows: Reader[] }>("message_readers", { p_id: id });
   if (!res) return void (box.querySelector("p")!.textContent = "לא נטען. סגרו ופתחו שוב כדי לנסות.");
-  const read = res.rows.filter((r) => r.read_at).map((r) => e(r.name));
-  const not = res.rows.filter((r) => !r.read_at).map((r) => e(r.name));
+  const names = (rows: Reader[]) => rows.map((r) => e(r.name)).join(", ");
+  const read = res.rows.filter((r) => r.read_at);
+  const missed = res.rows.filter((r) => !r.read_at && r.deleted_at);
+  const not = res.rows.filter((r) => !r.read_at && !r.deleted_at);
+  const gone = read.filter((r) => r.deleted_at);
   box.querySelector("p")!.innerHTML = [
-    read.length ? `<b>קראו:</b> ${read.join(", ")}` : "אף אחד עוד לא קרא.",
-    not.length ? `<b>עוד לא קראו:</b> ${not.join(", ")}` : "",
-    m.everyone && read.length < m.total ? "בהודעה לכולם מוצגים רק מי שקראו." : "",
+    read.length ? `<b>קראו:</b> ${names(read)}` : "אף אחד עוד לא קרא.",
+    not.length ? `<b>עוד לא קראו:</b> ${names(not)}` : "",
+    missed.length ? `<b>נמחקה בלי שנקראה אצל:</b> ${names(missed)}` : "",
+    gone.length ? `<b>נמחקה אצל הנמען אחרי שנקראה:</b> ${names(gone)}` : "",
+    m.everyone && read.length < m.total ? "בהודעה לכולם מוצגים רק מי שקראו או מחקו." : "",
   ]
     .filter(Boolean)
     .join("<br>");

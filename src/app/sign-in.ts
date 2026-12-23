@@ -4,20 +4,20 @@
 
 import { STORE } from "../config";
 import { codeForm, errorText, keepToken, MARK, token, type Role, type Who } from "../lib/access";
-import { DEFAULT_ABOUT, TOPICS } from "../lib/about";
+import { DEFAULT_ABOUT } from "../lib/about";
 import { ask, calm, EASE, foldAway, waitingRows, working } from "../lib/ask";
+import { DateRange } from "../lib/date-range";
+import { hebrewDate, hebrewDateTime } from "../lib/hebrew-date";
 import {
-  dayName,
-  dayOf,
-  dayStarts,
-  gematria,
-  hebrewDate,
-  hebrewDateTime,
-  hebrewOf,
-  monthAround,
-  weekday,
-  yearStart,
-} from "../lib/hebrew-date";
+  DESKS,
+  describeDevice,
+  inquiryRow,
+  TOPICS,
+  whoIn,
+  type DeskName,
+  type MyInquiry,
+  type Topic,
+} from "../lib/inquiries";
 import { isLate } from "../lib/loans";
 import { byGroup, findPeople, fullName, groupLabel, listName, sentTo, type Person } from "../lib/people";
 import { markup, type PlaceName } from "../lib/markup";
@@ -38,8 +38,11 @@ export interface Counts {
   out: number;
   late: number;
   unread: number;
+  /** answers to inquiries, not seen yet */
+  replies: number;
 }
-let counts: Counts = { out: 0, late: 0, unread: 0 };
+export const NOTHING: Counts = { out: 0, late: 0, unread: 0, replies: 0 };
+let counts = NOTHING;
 
 const IDLE = 3 * 60_000;
 const SHOWN = 40;
@@ -53,13 +56,14 @@ let openBook: (id: string) => void = () => {};
 /** The last answers for this visitor: shown at once while the database is asked again. */
 let myLoans: MyLoans | null = null;
 let myMessages: MyMessages | null = null;
+let myInquiries: MyInquiries | null = null;
 
 const expired = (v: Visitor) => v.kiosk && Date.now() - v.seen > IDLE;
 
 function keep(next: Visitor | null) {
   const other = next?.id !== visitor?.id;
   visitor = next;
-  if (other) myLoans = myMessages = null;
+  if (other) myLoans = myMessages = myInquiries = null;
   try {
     if (next) localStorage.setItem(KEY, JSON.stringify(next));
     else localStorage.removeItem(KEY);
@@ -84,20 +88,25 @@ function recall() {
   }
   showButton();
   if (visitor?.id === before) return;
-  myLoans = myMessages = null;
+  myLoans = myMessages = myInquiries = null;
   dispatchEvent(new Event("person"));
 }
 
 const newMessages = (n: number) => (n === 1 ? "הודעה חדשה" : `${n} הודעות חדשות`);
+const newReplies = (n: number) => (n === 1 ? "עדכון בפנייה שלך" : `${n} עדכונים בפניות שלך`);
 const lateBooks = (n: number) => (n === 1 ? "ספר אחד באיחור" : `${n} ספרים באיחור`);
 
 function showButton() {
-  const { late, unread } = visitor ? counts : { late: 0, unread: 0 };
+  const { late, unread, replies } = visitor ? counts : NOTHING;
   const name = visitor?.name ?? "התחברות";
-  const waiting = [unread ? newMessages(unread) : "", late ? lateBooks(late) : ""].filter(Boolean);
+  const waiting = [
+    unread ? newMessages(unread) : "",
+    replies ? newReplies(replies) : "",
+    late ? lateBooks(late) : "",
+  ].filter(Boolean);
   const label = visitor ? [name, ...waiting, "החלפת משתמש או יציאה"].join(", ") : name;
   if (button.getAttribute("aria-label") === label) return;
-  button.innerHTML = `<span>${e(name)}</span>${waiting.length ? `<i class="badge ${late ? "late" : "new"}">${late + unread}</i>` : ""}`;
+  button.innerHTML = `<span>${e(name)}</span>${waiting.length ? `<i class="badge ${late ? "late" : "new"}">${late + unread + replies}</i>` : ""}`;
   button.setAttribute("aria-label", label);
 }
 
@@ -492,70 +501,12 @@ const FOUND_MAX = 200;
 let pastLoans: PastLoan[] = [];
 const filter = { text: "", state: "all" as LoanState, order: "new" };
 
-/**
- * Dates are Hebrew days only, as numbers (see dayOf). One day, or a range; a loan fits when the book
- * was out at any time in it. The day begins at sunset.
- */
-const dates = { one: false, from: null as number | null, to: null as number | null };
-/** Which date the calendar is choosing now, and which month it shows */
-const calendar = { picking: null as "from" | "to" | null, month: 0 };
-const WEEKDAYS = ["א׳", "ב׳", "ג׳", "ד׳", "ה׳", "ו׳", "ש׳"];
-
-/** The dates as a short line: "ט״ו בשבט", or "א׳ בטבת – י״ב בטבת" */
-function datesLine(): string {
-  const { from, to } = dates;
-  const short = (d: number) => dayName(d, hebrewOf(d).year !== hebrewOf(dayOf(new Date())).year);
-  if (from === null && to === null) return "";
-  if (dates.one || from === to) return short((from ?? to)!);
-  return `${from === null ? "…" : short(from)} – ${to === null ? "…" : short(to)}`;
-}
-
-/** The month that is open in the calendar, with today and the chosen days marked */
-function calendarHtml(): string {
-  const today = dayOf(new Date());
-  const m = monthAround(calendar.month);
-  const { from, to } = dates;
-  const days: string[] = [];
-  for (let i = 0; i < weekday(m.first); i++) days.push("<span></span>");
-  for (let d = m.first; d <= m.last; d++) {
-    const chosen = d === from || d === to;
-    const between = from !== null && to !== null && d > from && d < to;
-    const cls = [chosen ? "is-chosen" : "", between ? "is-between" : "", d === today ? "is-today" : ""].filter(Boolean);
-    days.push(
-      `<button type="button" data-day="${d}"${cls.length ? ` class="${cls.join(" ")}"` : ""}${d > today ? " disabled" : ""}
-        aria-label="${dayName(d)}"${chosen ? ' aria-pressed="true"' : ""}>${gematria(hebrewOf(d).day)}</button>`,
-    );
-  }
-  const later = m.last < today;
-  return `<div class="hcal" role="group" aria-label="${calendar.picking === "to" ? "עד תאריך" : dates.one ? "תאריך" : "מתאריך"}">
-      <div class="hcal-head">
-        <button type="button" class="tidy" data-cal="-1" aria-label="החודש הקודם">›</button>
-        <b>${m.name}</b>
-        <button type="button" class="tidy" data-cal="1" aria-label="החודש הבא"${later ? "" : " disabled"}>‹</button>
-      </div>
-      <div class="hcal-grid">${WEEKDAYS.map((w) => `<small>${w}</small>`).join("")}${days.join("")}</div>
-    </div>`;
-}
+/** One day, or a range; a loan fits when the book was out at any time in it. */
+const dates = new DateRange();
 
 /** Dates, the ready ranges, the calendar and the order: everything under "תאריכים וסדר" */
 function moreHtml(): string {
-  const field = (which: "from" | "to", label: string) => {
-    const d = dates[which];
-    return `<button type="button" class="date-field${calendar.picking === which ? " is-open" : ""}" data-pick="${which}"
-        aria-expanded="${calendar.picking === which}"><small>${label}</small><b>${d === null ? "בחירה" : dayName(d)}</b></button>`;
-  };
-  return `<div class="modes" role="radiogroup" aria-label="אילו תאריכים">
-        <button type="button" role="radio" data-date-mode="range" aria-checked="${!dates.one}">טווח</button>
-        <button type="button" role="radio" data-date-mode="one" aria-checked="${dates.one}">יום אחד</button>
-      </div>
-      <div class="date-fields">${dates.one ? field("from", "תאריך") : field("from", "מתאריך") + field("to", "עד תאריך")}</div>
-      ${calendar.picking ? calendarHtml() : ""}
-      <div class="date-quick">
-        <button type="button" class="tidy" data-quick="month">החודש</button>
-        <button type="button" class="tidy" data-quick="last">החודש הקודם</button>
-        <button type="button" class="tidy" data-quick="year">השנה</button>
-        ${dates.from !== null || dates.to !== null ? `<button type="button" class="tidy" data-quick="clear">ניקוי התאריכים</button>` : ""}
-      </div>
+  return `${dates.html()}
       <label>סדר<select name="order">
         <option value="new"${filter.order === "new" ? " selected" : ""}>מהחדש לישן</option>
         <option value="old"${filter.order === "old" ? " selected" : ""}>מהישן לחדש</option>
@@ -571,72 +522,9 @@ function drawMore() {
   drawFound();
 }
 
-/** A tap in the dates: the kind, a ready range, a field to choose, a month or a day */
-function onDates(target: HTMLElement) {
-  const { dateMode, quick, pick, cal, day } = target.dataset;
-  const today = dayOf(new Date());
-  if (dateMode) {
-    dates.one = dateMode === "one";
-    if (dates.one) dates.to = dates.from;
-    calendar.picking = null;
-  } else if (quick) {
-    const month = monthAround(today);
-    const range: Record<string, [number | null, number | null]> = {
-      month: [month.first, today],
-      last: [monthAround(month.first - 1).first, month.first - 1],
-      year: [yearStart(today), today],
-      clear: [null, null],
-    };
-    [dates.from, dates.to] = range[quick]!;
-    dates.one = false;
-    calendar.picking = null;
-  } else if (pick) {
-    const which = pick as "from" | "to";
-    calendar.picking = calendar.picking === which ? null : which;
-    calendar.month = dates[which] ?? (which === "to" ? dates.from : null) ?? today;
-  } else if (cal) {
-    const m = monthAround(calendar.month);
-    calendar.month = cal === "-1" ? m.first - 1 : m.last + 1;
-  } else if (day) {
-    const d = Number(day);
-    if (dates.one) {
-      dates.from = dates.to = d;
-      calendar.picking = null;
-    } else if (calendar.picking === "from") {
-      dates.from = d;
-      if (dates.to !== null && dates.to < d) dates.to = null;
-      calendar.picking = dates.to === null ? "to" : null; // the end comes next
-    } else {
-      if (dates.from !== null && d < dates.from) [dates.from, dates.to] = [d, dates.from];
-      else dates.to = d;
-      calendar.picking = null;
-    }
-  }
-  drawMore();
-  if (pick && calendar.picking) dialog.querySelector(".hcal")?.scrollIntoView({ block: "nearest" });
-  // The keyboard stays where it was
-  const again = day
-    ? `[data-day="${day}"]`
-    : pick
-      ? `[data-pick="${pick}"]`
-      : cal
-        ? `[data-cal="${cal}"]`
-        : quick
-          ? `[data-quick="${quick}"]`
-          : `[data-date-mode="${dateMode}"]`;
-  (
-    dialog.querySelector<HTMLElement>(`.loan-search-more ${again}`) ??
-    dialog.querySelector<HTMLElement>(".date-fields button")
-  )?.focus({
-    preventScroll: true,
-  });
-}
-
 dialog.addEventListener("click", (ev) => {
-  const target = (ev.target as HTMLElement).closest<HTMLElement>(
-    ".loan-search-more :is([data-date-mode], [data-quick], [data-pick], [data-cal], [data-day])",
-  );
-  if (target) onDates(target);
+  const box = dialog.querySelector<HTMLElement>(".loan-search-more");
+  if (box) dates.tap(ev, box, drawMore);
 });
 
 const askPast = (who: Visitor) =>
@@ -648,8 +536,8 @@ const searching = () => !!dialog.querySelector(".loan-search");
 /** The loans that fit what was chosen. A loan fits the dates when it was out at any time between them. */
 function found(): PastLoan[] {
   const words = normalizeText(filter.text).split(" ").filter(Boolean);
-  const from = dates.from === null ? -Infinity : dayStarts(dates.from);
-  const to = dates.to === null ? Infinity : dayStarts(dates.to + 1);
+  const from = dates.start ?? -Infinity;
+  const to = dates.end ?? Infinity;
   const rows = pastLoans.filter((l) => {
     const state = l.hidden ? "hidden" : l.returned_at ? "returned" : "open";
     if (filter.state === "all" ? state === "hidden" : state !== filter.state) return false;
@@ -687,7 +575,7 @@ function drawFound() {
 /** Dates and order fold away, so the list keeps the room on a phone */
 let more = false;
 const moreLabel = () => {
-  const set = [datesLine(), filter.order !== "new" ? "סדר" : ""].filter(Boolean);
+  const set = [dates.line(), filter.order !== "new" ? "סדר" : ""].filter(Boolean);
   return set.length ? `סינון: ${set.join(", ")}` : "תאריכים וסדר";
 };
 
@@ -715,8 +603,7 @@ function drawSearch(redraw = false) {
 async function showSearch() {
   const who = visitor!;
   Object.assign(filter, { text: "", state: "all", order: "new" });
-  Object.assign(dates, { one: false, from: null, to: null });
-  calendar.picking = null;
+  dates.clear();
   more = false;
   page("חיפוש בספרים שלי", waiting(3), {
     list: true,
@@ -773,13 +660,14 @@ const messageRow = (
   m: MyMessage,
 ) => `<li${m.read_at ? "" : ` class="is-new"`}>${m.read_at ? "" : `<i class="badge new">חדשה</i>`}
                 <p>${e(m.body)}</p><small><b>${e(sentTo(m.everyone, m.via))}</b> · ${e(hebrewDateTime(new Date(m.sent_at)))}</small>
-                <button type="button" class="tidy" data-hide="message:${m.id}" aria-label="הסתרת ההודעה">הסתרה</button></li>`;
+                <span class="message-do"><button type="button" class="tidy" data-hide="message:${m.id}" aria-label="הסתרת ההודעה">הסתרה</button>
+                <button type="button" class="tidy" data-drop-message="${m.id}" aria-label="מחיקת ההודעה">מחיקה</button></span></li>`;
 
 function drawMessages(res: MyMessages, redraw: boolean) {
   myMessages = res;
   page(
     "הודעות",
-    `<div class="names">${res.rows.length ? `<ul class="messages">${res.rows.map(messageRow).join("")}</ul>` : `<p class="muted">אין לך הודעות.</p>`}
+    `<div class="names">${toInquiries()}${res.rows.length ? `<ul class="messages">${res.rows.map(messageRow).join("")}</ul>` : `<p class="muted">אין לך הודעות.</p>`}
       ${tidyLine("message", res.rows.length, res.hidden)}</div>`,
     { list: true, foot: BACK + CLOSE, redraw },
   );
@@ -795,6 +683,33 @@ async function showMessages() {
   if (!(await rpc("read_messages", args).catch(() => null))) return;
   if (visitor?.id === who.id) myMessages = null; // they are no longer new
   dispatchEvent(new Event("mine"));
+}
+
+/** From the messages to the inquiries, when something new waits there: answers used to come as messages. */
+const toInquiries = () =>
+  counts.replies
+    ? `<button type="button" class="to-inquiries" data-go="inquiries">${newReplies(counts.replies)}<i class="badge new">${counts.replies}</i></button>`
+    : "";
+
+/** Off this person's list for good. The librarian sees that it was deleted. */
+async function dropMessage(id: number, button: HTMLButtonElement) {
+  const sure = await ask("למחוק את ההודעה?", {
+    body: 'היא תימחק רק אצלך, ואי אפשר לשחזר אותה. כדי לשמור אותה בצד אפשר לבחור "הסתרה".',
+    yes: "מחיקה",
+    danger: true,
+  });
+  if (!sure) return;
+  const who = visitor;
+  if (!who) return;
+  const now = turn;
+  const args = { p_token: token(), p_person: who.id, p_id: id };
+  const res = await rpc<{ error?: string }>("delete_my_message", args).catch(() => null);
+  if (!dialog.open || now !== turn) return;
+  if (!res || res.error) return void (button.textContent = !res ? "אין חיבור" : errorText(res.error));
+  await foldAway(button.closest("li"));
+  dispatchEvent(new Event("mine"));
+  const fresh = await askMessages(who);
+  if (fresh && !fresh.error && dialog.open && now === turn && visitor?.id === who.id) drawMessages(fresh, true);
 }
 
 async function giveBack(id: number, button: HTMLButtonElement) {
@@ -871,21 +786,25 @@ async function giveAllBack() {
 const ICONS = {
   loans: `<path d="M4 5h4v15H4zM9.5 5h4v15h-4zM15.6 5.9l3.8-1 3.5 14.3-3.8 1z" />`,
   messages: `<path d="M4 5h16a1.5 1.5 0 0 1 1.5 1.5v9A1.5 1.5 0 0 1 20 17h-8.5L7 20.5V17H4a1.5 1.5 0 0 1-1.5-1.5v-9A1.5 1.5 0 0 1 4 5ZM7 9.3h10M7 12.8h6" />`,
-  inquiry: `<path d="M4 20l1-4.5L16.5 4a1.8 1.8 0 0 1 2.6 0l.9.9a1.8 1.8 0 0 1 0 2.6L8.5 19 4 20ZM14.5 6l3.5 3.5" />`,
+  inquiries: `<path d="M4 20l1-4.5L16.5 4a1.8 1.8 0 0 1 2.6 0l.9.9a1.8 1.8 0 0 1 0 2.6L8.5 19 4 20ZM14.5 6l3.5 3.5" />`,
   about: `<circle cx="12" cy="12" r="8.5" /><path d="M12 11v5.5M12 7.6v.2" />`,
   names: `<circle cx="9" cy="8.5" r="3.5" /><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6M17 8h5m0 0-2-2m2 2-2 2" />`,
   out: `<path d="M10 4H5.5A1.5 1.5 0 0 0 4 5.5v13A1.5 1.5 0 0 0 5.5 20H10M9 12h11m0 0-4-4m4 4-4 4" />`,
 };
 
 function menuHtml(): string {
-  const { out, late, unread } = counts;
+  const { out, late, unread, replies } = counts;
   const row = (go: keyof typeof ICONS, label: string, badge = "") =>
     `<button type="button" data-go="${go}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[go]}</svg><span>${label}</span>${badge}</button>`;
   const books = late ? `<i class="badge late">${lateBooks(late)}</i>` : out ? `<i class="badge">${out}</i>` : "";
   return [
     row("loans", "הספרים שלי", books),
     row("messages", "הודעות", unread ? `<i class="badge new">${newMessages(unread)}</i>` : ""),
-    row("inquiry", "פנייה לספרן"),
+    row(
+      "inquiries",
+      "הפניות שלי",
+      replies ? `<i class="badge new">${replies === 1 ? "עדכון חדש" : `${replies} עדכונים`}</i>` : "",
+    ),
     row("about", "אודות"),
     row("names", "החלפת משתמש"),
     row("out", "יציאה"),
@@ -925,29 +844,143 @@ async function showAbout(inside = false) {
   if (!same && dialog.open && now === turn) draw(text, true);
 }
 
+interface MyInquiries {
+  error?: string;
+  rows: MyInquiry[];
+}
+const askInquiries = (who: Visitor) =>
+  rpc<MyInquiries>("my_inquiries", { p_token: token(), p_person: who.id }).catch(() => null);
+
+const WRITE = `<button type="button" class="btn primary" data-go="inquiry">פנייה חדשה</button>`;
+
+function drawInquiries(res: MyInquiries, redraw: boolean, problem = "") {
+  myInquiries = res;
+  page(
+    "הפניות שלי",
+    `<div class="names">${problem ? `<p class="failed" role="alert">${problem}</p>` : ""}${
+      res.rows.length
+        ? `<ul class="messages my-inquiries">${res.rows.map(inquiryRow).join("")}</ul>`
+        : `<p class="muted">אין לך פניות. אפשר לכתוב לספרן על ספרים ועל הספרייה, או למפעיל האתר על תקלות והצעות.</p>`
+    }</div>`,
+    { list: true, foot: WRITE + BACK + CLOSE, redraw },
+  );
+}
+
+/** What this person asked, with the answers. Seeing them here is reading them. */
+async function showInquiries() {
+  const who = visitor!;
+  const res = await showMine("הפניות שלי", myInquiries, askInquiries, drawInquiries);
+  const answers = res?.rows.flatMap((q) => q.answers.filter((a) => !a.read_at).map((a) => a.id)) ?? [];
+  const gone = res?.rows.filter((q) => q.news).map((q) => q.id) ?? [];
+  if (!answers.length && !gone.length) return;
+  const args = {
+    p_token: token(),
+    p_person: who.id,
+    p_answers: `{${answers.join(",")}}`,
+    p_ids: `{${gone.join(",")}}`,
+  };
+  if (!(await rpc("read_inquiries", args).catch(() => null))) return;
+  if (visitor?.id === who.id) myInquiries = null; // nothing in them is new any more
+  dispatchEvent(new Event("mine"));
+}
+
+/** Takes back an inquiry that still waits, or deletes one that was dealt with from this person's list. */
+async function dropInquiry(id: number, waits: boolean) {
+  const sure = waits
+    ? await ask("לבטל את הפנייה?", {
+        body: "היא תימחק, ולא יטפלו בה. אי אפשר לשחזר אותה.",
+        yes: "ביטול הפנייה",
+        danger: true,
+      })
+    : await ask("למחוק את הפנייה?", {
+        body: "היא תימחק מהרשימה שלך עם התשובות שלה, ואי אפשר לשחזר אותה.",
+        yes: "מחיקה",
+        danger: true,
+      });
+  const who = visitor;
+  if (!sure || !who) return;
+  const now = turn;
+  const args = { p_token: token(), p_person: who.id, p_id: id, p_cancel: waits };
+  const res = await rpc<{ error?: string }>("delete_my_inquiry", args).catch(() => ({ error: "offline" }));
+  if (!dialog.open || now !== turn) return;
+  if (!res.error) await foldAway(dialog.querySelector(`[data-drop-inquiry="${id}"]`)?.closest("li"));
+  dispatchEvent(new Event("mine"));
+  const fresh = res.error === "offline" ? null : await askInquiries(who);
+  if (!dialog.open || now !== turn || visitor?.id !== who.id) return;
+  const problem = res.error ? errorText(res.error) : "";
+  const list = fresh && !fresh.error ? fresh : myInquiries;
+  if (list) drawInquiries(list, true, problem);
+}
+
 /** What is being written, kept while the window is closed; it belongs to one person. */
-let draft = { person: 0, topic: "", body: "" };
+interface Draft {
+  person: number;
+  desk: DeskName | "";
+  topic: Topic | "";
+  body: string;
+}
+const newDraft = (person = 0): Draft => ({ person, desk: "", topic: "", body: "" });
+let draft = newDraft();
+
+/** Sent with an inquiry about the site, and shown in the form */
+const device = () => describeDevice(navigator.userAgent, innerWidth, innerHeight, location.search, !!visitor?.kiosk);
+
+const radios = (kind: "desk" | "topic", label: string, items: [string, string][], chosen: string) =>
+  `<div class="topics" role="radiogroup" aria-label="${label}">${items
+    .map(
+      ([key, text]) =>
+        `<button type="button" role="radio" data-${kind}="${key}" aria-checked="${key === chosen}">${text}</button>`,
+    )
+    .join("")}</div>`;
+
+/** The part of the form that follows from whom it goes to */
+function deskHtml(): string {
+  if (!draft.desk) return "";
+  const { topics, who } = DESKS[draft.desk];
+  return `${radios(
+    "topic",
+    "נושא הפנייה",
+    topics.map((t) => [t, TOPICS[t]]),
+    draft.topic,
+  )}
+    <label>הפנייה<textarea rows="5" maxlength="2000">${e(draft.body)}</textarea></label>
+    ${draft.desk === "site" ? `<p class="muted device">יצורפו לפנייה: ${e(device())}</p>` : ""}
+    <p class="muted">הפנייה תישלח אל ${who} על שם ${e(visitor!.name)}, והתשובה תופיע ב"הפניות שלי". גם אחרים יכולים לראות אותן, אז אל תכתבו דברים פרטיים.</p>`;
+}
 
 function showInquiry() {
   const who = visitor!;
-  if (draft.person !== who.id) draft = { person: who.id, topic: "", body: "" };
-  const topics = Object.entries(TOPICS)
-    .map(
-      ([key, label]) =>
-        `<button type="button" role="radio" data-topic="${key}" aria-checked="${key === draft.topic}">${label}</button>`,
-    )
-    .join("");
+  if (draft.person !== who.id) draft = newDraft(who.id);
   page(
-    "פנייה לספרן",
+    "פנייה חדשה",
     `<form class="inquiry" novalidate>
-      <div class="topics" role="radiogroup" aria-label="נושא הפנייה">${topics}</div>
-      <label>הפנייה<textarea rows="5" maxlength="2000">${e(draft.body)}</textarea></label>
-      <p class="muted">הפנייה תישלח על שם ${e(who.name)}, והתשובה תגיע ל"הודעות". גם אחרים יכולים לראות אותן, אז אל תכתבו דברים פרטיים.</p>
+      <p>במה מדובר?</p>
+      ${radios(
+        "desk",
+        "במה מדובר",
+        Object.entries(DESKS).map(([key, d]) => [key, d.about]),
+        draft.desk,
+      )}
+      <div class="inquiry-rest">${deskHtml()}</div>
       <p class="access-error" role="alert"></p>
       <button type="submit" class="btn primary">שליחה</button>
     </form>`,
-    { foot: BACK + CLOSE },
+    { foot: `<button type="button" class="btn" data-go="inquiries">הפניות שלי</button>${CLOSE}` },
   );
+}
+
+/** A tap on whom it goes to, or on what it is about */
+function chooseInForm(target: HTMLElement) {
+  const { desk, topic } = target.dataset;
+  if (desk && desk !== draft.desk) {
+    draft.desk = desk as DeskName;
+    if (draft.topic !== "other") draft.topic = "";
+    dialog.querySelector(".inquiry-rest")!.innerHTML = deskHtml();
+  }
+  if (topic) draft.topic = topic as Topic;
+  for (const b of target.parentElement!.querySelectorAll("[role=radio]"))
+    b.setAttribute("aria-checked", String(b === target));
+  dialog.querySelector(".inquiry [role=alert]")!.textContent = "";
 }
 
 /** Writing needs a name: whoever has none chooses one first, and comes back here. */
@@ -959,10 +992,18 @@ async function writeInquiry() {
 async function sendInquiry(form: HTMLFormElement) {
   const error = form.querySelector<HTMLElement>("[role=alert]")!;
   const body = draft.body.trim();
-  error.textContent = !draft.topic ? "בחרו נושא." : !body ? "כתבו את הפנייה." : "";
+  error.textContent = !draft.desk ? "בחרו במה מדובר." : !draft.topic ? "בחרו נושא." : !body ? "כתבו את הפנייה." : "";
   if (error.textContent) return;
   const now = turn;
-  const args = { p_token: token(), p_person: draft.person, p_topic: draft.topic, p_body: body };
+  const site = draft.desk === "site";
+  const args = {
+    p_token: token(),
+    p_person: draft.person,
+    p_topic: draft.topic,
+    p_body: body,
+    p_site: site,
+    p_info: site ? device() : "",
+  };
   const res = await rpc<{ error?: string }>("send_inquiry", args).catch(() => ({ error: "offline" }));
   if (res.error === "unauthorized" || res.error === "no_person") {
     // The code was changed, or the name is gone: choose again, and what was written stays
@@ -971,10 +1012,15 @@ async function sendInquiry(form: HTMLFormElement) {
     draft = { ...kept, person: visitor!.id };
     return openWindow(showInquiry);
   }
-  if (!res.error) draft = { person: 0, topic: "", body: "" };
+  if (!res.error) {
+    draft = newDraft();
+    myInquiries = null;
+  }
   if (!dialog.open || now !== turn) return;
   if (res.error) return void (error.textContent = errorText(res.error));
-  page("הפנייה נשלחה", `<p>תודה! התשובה תגיע ל"הודעות" באתר.</p>`, { foot: BACK + CLOSE });
+  page("הפנייה נשלחה", `<p>תודה! ${whoIn(site)} יקבל אותה, והתשובה תופיע ב"הפניות שלי".</p>`, {
+    foot: `<button type="button" class="btn" data-go="inquiries">הפניות שלי</button>${CLOSE}`,
+  });
 }
 
 dialog.addEventListener("submit", (ev) => {
@@ -995,14 +1041,14 @@ async function toPlace(place: PlaceName) {
   if (place === "signin") return open();
   if (place === "inquiry") return writeInquiry();
   if (!currentVisitor() && !(await askWho())) return;
-  openWindow(place === "loans" ? showLoans : showMessages);
+  openWindow({ loans: showLoans, messages: showMessages, inquiries: showInquiries }[place]);
 }
 
 export function openAbout() {
   openWindow(() => void showAbout());
 }
 
-/** The two lists are one click away: have them ready. */
+/** The lists are one click away: have them ready. */
 export function prepareMine() {
   const who = visitor;
   if (!who) return;
@@ -1010,6 +1056,7 @@ export function prepareMine() {
     res && !res.error && visitor?.id === who.id ? res : null;
   void askLoans(who).then((res) => (myLoans = ready(res) ?? myLoans));
   void askMessages(who).then((res) => (myMessages = ready(res) ?? myMessages));
+  void askInquiries(who).then((res) => (myInquiries = ready(res) ?? myInquiries));
 }
 
 function open() {
@@ -1060,18 +1107,25 @@ dialog.addEventListener("click", (ev) => {
     return fold(group);
   }
   const target = (ev.target as HTMLElement).closest<HTMLElement>(
-    "[data-go], [data-name], [data-return], [data-return-all], [data-hide], [data-unhide], [data-loan-book], [data-state], [data-topic], [data-place]",
+    "[data-go], [data-name], [data-return], [data-return-all], [data-hide], [data-unhide], [data-loan-book], [data-state], [data-desk], [data-topic], [data-place], [data-drop-message], [data-drop-inquiry]",
   );
   if (!target) return;
-  const { return: back, loanBook, hide, unhide, state, topic, place } = target.dataset;
+  const {
+    return: back,
+    loanBook,
+    hide,
+    unhide,
+    state,
+    desk,
+    topic,
+    place,
+    dropMessage: message,
+    dropInquiry: inquiry,
+  } = target.dataset;
   if (place) return void toPlace(place as PlaceName);
-  if (topic) {
-    draft.topic = topic;
-    for (const b of dialog.querySelectorAll<HTMLElement>("[data-topic]"))
-      b.setAttribute("aria-checked", String(b === target));
-    dialog.querySelector(".inquiry [role=alert]")!.textContent = "";
-    return;
-  }
+  if (desk || topic) return chooseInForm(target);
+  if (message) return void working(target, () => dropMessage(Number(message), target as HTMLButtonElement));
+  if (inquiry) return void working(target, () => dropInquiry(Number(inquiry), target.hasAttribute("data-waits")));
   if (state) {
     filter.state = state as LoanState;
     return drawFound();
@@ -1096,6 +1150,7 @@ dialog.addEventListener("click", (ev) => {
   else if (go === "find") void showSearch();
   else if (go === "about") void showAbout(true);
   else if (go === "inquiry") void writeInquiry();
+  else if (go === "inquiries") void showInquiries();
   else if (go === "more") {
     more = !more;
     target.setAttribute("aria-expanded", String(more));

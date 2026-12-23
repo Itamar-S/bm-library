@@ -2,7 +2,7 @@
 -- Run on a throwaway database only: everything is rolled back.
 --   psql -v ON_ERROR_STOP=1 -f supabase/unlimited.test.sql
 begin;
-delete from app.inquiries; delete from app.hidden; delete from app.message_people; delete from app.messages; delete from app.loans; delete from app.referrals;
+delete from app.inquiry_answers; delete from app.inquiries; delete from app.hidden; delete from app.message_people; delete from app.messages; delete from app.loans; delete from app.referrals;
 delete from app.book_history; delete from public.books; delete from app.people_history; delete from app.people; delete from app.groups; delete from app.audit;
 update app.settings set loan_days = 14, loan_max = 1, kiosk_flat = true, about = null;
 select app.set_code('library', 'lib-code-1');
@@ -84,8 +84,7 @@ begin
   i := (public.librarian_inquiries(boss)::jsonb #>> '{rows,0,id}')::int;
   assert public.answer_inquiry(boss, i, ' ') ->> 'error' = 'bad_request' and public.answer_inquiry(boss, 0, 'x') ->> 'error' = 'not_found', 'no answer';
   assert public.answer_inquiry(boss, i, 'במדף') ->> 'ok' = 'true', 'answered';
-  j := public.my_messages(lib, dan); assert j #>> '{rows,0,body}' = E'בתשובה לפנייה שלך: "איפה הספר?"\n\nבמדף', 'the message ' || j::text;
-  assert json_array_length(public.my_messages(lib, tal) -> 'rows') = 0, 'only to whoever asked';
+  assert public.my_inquiries(lib, dan)::jsonb #>> '{rows,0,answers,0,body}' = 'במדף' and json_array_length(public.my_messages(lib, dan) -> 'rows') = 0, 'with the inquiry, not a message';
   assert public.librarian_inquiries(boss)::jsonb #>> '{rows,0,done_at}' is not null, 'done';
   assert public.set_inquiry_done(boss, i, false) ->> 'ok' = 'true' and public.librarian_inquiries(boss)::jsonb #>> '{rows,0,done_at}' is null, 'open again';
   for k in 1..9 loop assert public.send_inquiry(lib, dan, 'idea', 'x') ->> 'ok' = 'true', 'ten a day'; end loop;

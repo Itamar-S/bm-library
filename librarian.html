@@ -84,6 +84,13 @@
             </svg>
             <span><b>יומן</b><small></small></span>
           </a>
+          <a href="#site">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="3" y="4.5" width="18" height="12" rx="1.5" />
+              <path d="M9 20h6M12 16.5V20M9.8 8.5 7.6 10.6l2.2 2.1M14.2 8.5l2.2 2.1-2.2 2.1" />
+            </svg>
+            <span><b>מפעיל האתר</b><small></small></span>
+          </a>
           <a href="#settings">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
@@ -145,14 +152,7 @@
         </section>
 
         <section class="card two" data-part="messages" aria-label="הודעות" hidden>
-          <div id="inquiries" class="inquiries">
-            <h2>פניות אל הספרן</h2>
-            <ul id="inquiryList" class="sent"></ul>
-            <details class="fold" id="doneInquiries" hidden>
-              <summary>פניות שטופלו<small id="doneCount"></small></summary>
-              <ul id="doneList" class="sent"></ul>
-            </details>
-          </div>
+          <div class="inquiries" data-desk="library"></div>
           <form id="messageForm" novalidate>
             <fieldset class="to">
               <legend>למי לשלוח</legend>
@@ -301,31 +301,47 @@
         </section>
 
         <section class="card" data-part="log" aria-label="יומן" hidden>
+          <form id="logFilter" class="log-filter" role="search">
+            <div class="search-row">
+              <label
+                >חיפוש לפי שם, ספר או מילה<input type="search" id="logWords" maxlength="200" autocomplete="off"
+              /></label>
+              <label>סוג פעולה<select id="logKind"></select></label>
+            </div>
+            <details class="fold">
+              <summary>תאריכים<small id="logDatesNow"></small></summary>
+              <div id="logDates" class="log-dates"></div>
+            </details>
+            <div class="log-found">
+              <p id="logCount" class="muted" role="status"></p>
+              <button type="button" id="logClear" class="btn small" hidden>ניקוי הסינון</button>
+            </div>
+          </form>
           <p class="muted">אפשר לבטל פעולה כל עוד הפריט לא השתנה אחריה.</p>
           <ul id="log" class="list"></ul>
           <button type="button" id="moreLog" class="show-more" hidden>הצג עוד</button>
         </section>
 
-        <section class="card" data-part="settings" aria-label="הגדרות" hidden>
-          <div id="lockCard" hidden>
-            <h2>מיפוי מדפים</h2>
-            <p id="lockState"></p>
-            <button type="button" id="lockToggle" class="btn"></button>
-          </div>
+        <section class="card" data-part="site" aria-label="מפעיל האתר" hidden>
+          <div class="inquiries" data-desk="site"></div>
+          <h2>הגדרות טכניות</h2>
           <div class="folds">
             <details class="fold">
-              <summary>כללי השאלה<small id="rulesNow"></small></summary>
-              <form id="loanRules">
-                <p class="muted">
-                  כשהשדה ריק אין הגבלה. ימי ההשאלה חלים רק על השאלות חדשות. מי שעובר את הכמות רואה הודעה ויכול לשאול בכל
-                  זאת. הכללים לא חלים על מי שמסומן "ללא הגבלה" במסך האנשים.
-                </p>
-                <div class="row">
-                  <label>ימי השאלה<input id="loanDays" inputmode="numeric" dir="ltr" maxlength="4" /></label>
-                  <label>כמות מרבית לאדם<input id="loanMax" inputmode="numeric" dir="ltr" maxlength="4" /></label>
-                  <button type="submit" class="btn">שמירה</button>
-                </div>
+              <summary>מחשבי הספרייה<small id="kioskNow"></small></summary>
+              <p id="kioskState" class="muted"></p>
+              <label class="check"
+                ><input type="checkbox" id="kioskFlat" /><span
+                  >מבט על בלבד במחשבי הספרייה<small>הדגם מוצג מלמעלה, בלי סיור ובלי תלת-ממד</small></span
+                ></label
+              >
+              <form id="kioskForm" class="row">
+                <label>שם המחשב<input id="kioskName" maxlength="40" value="מחשב הספרייה" required /></label>
+                <button type="submit" class="btn">הגדרת המחשב הזה כמחשב ספרייה</button>
               </form>
+              <button type="button" id="kioskOff" class="btn" hidden>ביטול ההגדרה במחשב הזה</button>
+              <h3>כל מחשבי הספרייה</h3>
+              <ul id="kiosks" class="list"></ul>
+              <p class="muted">כדי להוסיף עוד מחשב, נכנסים בו למסך הספרן ומגדירים אותו כאן.</p>
             </details>
             <details class="fold" id="shelfFold">
               <summary>מדפים בעמודות<small id="shelvesNow"></small></summary>
@@ -349,6 +365,30 @@
                 <div class="actions">
                   <p id="shelfError" class="form-error" role="alert"></p>
                   <button type="submit" class="btn primary">שמירה</button>
+                </div>
+              </form>
+            </details>
+          </div>
+        </section>
+
+        <section class="card" data-part="settings" aria-label="הגדרות" hidden>
+          <div id="lockCard" hidden>
+            <h2>מיפוי מדפים</h2>
+            <p id="lockState"></p>
+            <button type="button" id="lockToggle" class="btn"></button>
+          </div>
+          <div class="folds">
+            <details class="fold">
+              <summary>כללי השאלה<small id="rulesNow"></small></summary>
+              <form id="loanRules">
+                <p class="muted">
+                  כשהשדה ריק אין הגבלה. ימי ההשאלה חלים רק על השאלות חדשות. מי שעובר את הכמות רואה הודעה ויכול לשאול בכל
+                  זאת. הכללים לא חלים על מי שמסומן "ללא הגבלה" במסך האנשים.
+                </p>
+                <div class="row">
+                  <label>ימי השאלה<input id="loanDays" inputmode="numeric" dir="ltr" maxlength="4" /></label>
+                  <label>כמות מרבית לאדם<input id="loanMax" inputmode="numeric" dir="ltr" maxlength="4" /></label>
+                  <button type="submit" class="btn">שמירה</button>
                 </div>
               </form>
             </details>
@@ -376,7 +416,7 @@
                     <dt>[טקסט](https://…)</dt>
                     <dd>קישור לאתר אחר</dd>
                     <dt>[טקסט](הספרים שלי)</dt>
-                    <dd>קישור בתוך האתר. אפשר גם: התחברות, הודעות, פנייה, מיפוי</dd>
+                    <dd>קישור בתוך האתר. אפשר גם: התחברות, הודעות, פנייה, הפניות שלי, מיפוי</dd>
                   </dl>
                 </details>
                 <h3>כך זה ייראה</h3>
@@ -411,23 +451,6 @@
                 </label>
                 <button type="submit" class="btn">החלפה</button>
               </form>
-            </details>
-            <details class="fold">
-              <summary>מחשבי הספרייה<small id="kioskNow"></small></summary>
-              <p id="kioskState" class="muted"></p>
-              <label class="check"
-                ><input type="checkbox" id="kioskFlat" /><span
-                  >מבט על בלבד במחשבי הספרייה<small>הדגם מוצג מלמעלה, בלי סיור ובלי תלת-ממד</small></span
-                ></label
-              >
-              <form id="kioskForm" class="row">
-                <label>שם המחשב<input id="kioskName" maxlength="40" value="מחשב הספרייה" required /></label>
-                <button type="submit" class="btn">הגדרת המחשב הזה כמחשב ספרייה</button>
-              </form>
-              <button type="button" id="kioskOff" class="btn" hidden>ביטול ההגדרה במחשב הזה</button>
-              <h3>כל מחשבי הספרייה</h3>
-              <ul id="kiosks" class="list"></ul>
-              <p class="muted">כדי להוסיף עוד מחשב, נכנסים בו למסך הספרן ומגדירים אותו כאן.</p>
             </details>
             <details class="fold">
               <summary>מכשירים מחוברים<small id="deviceCount"></small></summary>

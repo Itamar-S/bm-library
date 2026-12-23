@@ -2,13 +2,14 @@
 
 import { ask, waitingRows, working } from "../lib/ask";
 import { codeForm, errorText, keepToken, token, whoIs } from "../lib/access";
-import { fieldNames, initBooks, loadOnce, reloadBooks } from "./books";
+import { initBooks, loadOnce, reloadBooks } from "./books";
 import { closePanels, initCatalog, showCatalogState } from "./catalog";
+import { initLog, INQUIRY_ACTIONS, LOAN_ACTIONS, PEOPLE_ACTIONS, setLog, UNDOABLE, type Entry } from "./log";
 import { initInquiries, loadInquiries } from "./inquiries";
 import { initLoans, loadLoans } from "./loans";
 import { initMessages, loadMessages } from "./messages";
 import { initMove } from "./move";
-import { currentPart, fill, initParts, setStatus, showFirst } from "./parts";
+import { currentPart, initParts, setStatus, showFirst } from "./parts";
 import { initPeople, loadPeople } from "./people";
 import { initReferrals, loadReferrals } from "./referrals";
 import { initSections, loadSections } from "./sections";
@@ -19,50 +20,13 @@ import { markup } from "../lib/markup";
 import { firstBooks } from "./store";
 import { rpc } from "../lib/rest";
 import "../lib/test-banner";
-import { groupLabel } from "../lib/people";
-import { compressNumbers, escapeHtml as e } from "../lib/text";
+import { escapeHtml as e } from "../lib/text";
 
 interface Device {
   id: string;
   label: string;
   kiosk: boolean;
   last_seen: string;
-}
-interface Entry {
-  id: number;
-  at: string;
-  role: string;
-  device: string;
-  action: string;
-  detail: {
-    column?: string;
-    kind?: string;
-    label?: string;
-    action?: string;
-    file?: string;
-    added?: number;
-    changed?: number;
-    note?: string;
-    code?: string | null;
-    title?: string;
-    fields?: string[];
-    bound?: number;
-    name?: string;
-    group?: string | null;
-    from?: string;
-    to?: string;
-    target?: string;
-    text?: string;
-    count?: number;
-    word?: string;
-    on?: boolean;
-    vols?: number[];
-    days?: number | null;
-    max?: number | null;
-    removed?: number;
-    kept?: number;
-  };
-  undone_at: string | null;
 }
 interface Overview {
   library_code_set: boolean;
@@ -77,46 +41,10 @@ interface Overview {
   log: Entry[];
 }
 
-const LOG_PAGE = 50; // entries per answer
-const LOG_FIRST = 10;
-const LOG_STEP = 20;
-/** Actions that can be undone, and what the question calls them. */
-const UNDOABLE: Record<string, string> = {
-  save_shelves: "את המיפוי הזה",
-  import_books: "את הייבוא הזה",
-  save_sections: "את השינוי הזה",
-  add_book: "את הוספת הספר",
-  edit_book: "את עריכת הספר",
-  remove_book: "את הסרת הספר",
-  move_books: "את העברת המספרים",
-  borrow: "את ההשאלה",
-  return: "את ההחזרה",
-  return_all: "את ההחזרה הזאת",
-  shelf_config: "את השינוי במספר המדפים",
-  edit_loan: "את התיקון",
-  remove_loan: "את המחיקה",
-  mark_english: "את הסימון הזה",
-  make_referrals: "את הפיכת הרשומות להפניות",
-  save_referral: "את שמירת ההפניה",
-  remove_referral: "את הסרת ההפניה",
-  send_message: "את שליחת ההודעה",
-  remove_message: "את מחיקת ההודעה",
-  import_people: "את ייבוא האנשים",
-  add_person: "את ההוספה",
-  edit_person: "את העריכה",
-  remove_person: "את ההסרה",
-  add_group: "את הוספת הקבוצה",
-  rename_group: "את שינוי השם",
-  merge_groups: "את איחוד הקבוצות",
-  remove_group: "את הסרת הקבוצה",
-  group_unlimited: "את השינוי בהגבלת הקבוצה",
-  set_about: "את השינוי בדף האודות",
-};
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const login = $<HTMLFormElement>("login");
 const desk = $("desk");
 const when = (iso: string) => e(hebrewDateTime(new Date(iso)));
-const column = (id?: string) => `<bdi dir="ltr">${e((id ?? "").toUpperCase())}</bdi>`;
 
 function show(signedIn: boolean) {
   login.hidden = signedIn;
@@ -154,161 +82,6 @@ async function call<T extends object>(name: string, args: Record<string, unknown
   return null;
 }
 
-const PEOPLE_ACTIONS = new Set([
-  "import_people",
-  "add_person",
-  "edit_person",
-  "remove_person",
-  "add_group",
-  "rename_group",
-  "merge_groups",
-  "remove_group",
-  "group_unlimited",
-]);
-
-const LOAN_ACTIONS = new Set(["borrow", "return", "edit_loan", "remove_loan"]);
-
-/** "החזרת כל הספרים של דן לוי: 3", or of everyone */
-const describeReturnAll = (d: Entry["detail"]) =>
-  `החזרת כל הספרים ${d.name ? `של ${e(d.name)}` : "המושאלים בספרייה"}: ${(d.count ?? 0).toLocaleString("he")}`;
-
-/** "השאלה: דן לוי, 120.05 משנה תורה, כרך 3" */
-function describeLoan(action: string, d: Entry["detail"]): string {
-  const vols = d.vols?.length ? `, ${d.vols.length === 1 ? "כרך" : "כרכים"} ${e(compressNumbers(d.vols))}` : "";
-  const what = `${e(d.name)}, ${d.code ? `<bdi dir="ltr">${e(d.code)}</bdi> ` : ""}${e(d.title)}${vols}`;
-  const from = d.from ? ` (היה אצל ${e(d.from)})` : "";
-  if (action === "borrow") return `השאלה: ${what}${from}`;
-  if (action === "return") return `החזרה: ${what}`;
-  if (action === "edit_loan") return `תיקון השאלה: ${what}${from}`;
-  return `מחיקת השאלה שנרשמה בטעות: ${what}`;
-}
-
-/** What was done to people and groups. */
-function describePeople(action: string, d: Entry["detail"]): string {
-  const person = `${e(d.name)} (${e(groupLabel(d.group ?? null))})`;
-  const group = `"${e(d.group)}"`;
-  switch (action) {
-    case "import_people":
-      return `ייבוא אנשים${d.added === undefined ? "" : `. נוספו: ${d.added.toLocaleString("he")}, עודכנו: ${(d.changed ?? 0).toLocaleString("he")}`}`;
-    case "add_person":
-      return `הוספת אדם: ${person}`;
-    case "edit_person":
-      return `עריכת אדם: ${person}${d.on === undefined ? "" : d.on ? ". סומן ללא הגבלה" : ". בוטל הסימון ללא הגבלה"}`;
-    case "remove_person":
-      return `הסרת אדם: ${person}`;
-    case "add_group":
-      return `קבוצה חדשה: ${group}`;
-    case "rename_group":
-      return `שינוי שם קבוצה: "${e(d.from)}" ל-${group}`;
-    case "merge_groups":
-      return `איחוד הקבוצה "${e(d.from)}" עם ${group}`;
-    case "group_unlimited":
-      return d.on ? `הקבוצה ${group} סומנה ללא הגבלה` : `הקבוצה ${group} חזרה להגבלה`;
-    default:
-      return `הסרת הקבוצה ${group}${d.count ? `, אנשים: ${d.count}` : ""}`;
-  }
-}
-
-/** "העברת 12 ספרים: 380.10-380.30 אל 381.05" */
-const describeMove = (d: Entry["detail"]) =>
-  `העברת ${d.count === 1 ? "ספר אחד" : `${(d.count ?? 0).toLocaleString("he")} ספרים`}: <bdi dir="ltr">${e(d.from)}-${e(d.to)}</bdi> אל <bdi dir="ltr">${e(d.target)}</bdi>`;
-
-const describeMessage = (d: Entry["detail"]) => `הודעה אל ${e(d.to)}: "${e(d.text)}"`;
-
-/** Marking a book as one in English, and what was done to referrals. Null for anything else. */
-function describeCatalog(action: string, d: Entry["detail"]): string | null {
-  const referral = `"${e(d.word)}" ← "${e(d.to)}"`;
-  if (action === "mark_english")
-    return `${d.on ? "סומן כספר באנגלית" : "בוטל הסימון באנגלית"}: ${d.code ? `<bdi dir="ltr">${e(d.code)}</bdi> ` : ""}${e(d.title)}${d.name ? ` (${e(d.name)})` : ""}`;
-  if (action === "make_referrals") return `${(d.count ?? 0).toLocaleString("he")} רשומות "ראה" הפכו להפניות`;
-  if (action === "save_referral") return `הפניה: ${referral}`;
-  if (action === "remove_referral") return `הסרת הפניה: ${referral}`;
-  return null;
-}
-
-function describe(a: Entry): string {
-  const catalog =
-    describeCatalog(a.action, a.detail) ??
-    (a.action === "undo" ? describeCatalog(a.detail.action ?? "", a.detail) : null);
-  if (catalog) return a.action === "undo" ? `ביטול: ${catalog}` : catalog;
-  if (PEOPLE_ACTIONS.has(a.action)) return describePeople(a.action, a.detail);
-  if (LOAN_ACTIONS.has(a.action)) return describeLoan(a.action, a.detail);
-  const label = e(a.detail.label);
-  const book = `${a.detail.code ? `<bdi dir="ltr">${e(a.detail.code)}</bdi> ` : ""}${e(a.detail.title)}`;
-  switch (a.action) {
-    case "save_shelves":
-      return `מיפוי עמודה ${column(a.detail.column)}`;
-    case "import_books":
-      return `ייבוא קטלוג. נוספו: ${(a.detail.added ?? 0).toLocaleString("he")}, עודכנו: ${(a.detail.changed ?? 0).toLocaleString("he")}${a.detail.removed ? `, הוסרו: ${a.detail.removed.toLocaleString("he")}` : ""}${a.detail.kept ? `, נשארו כי הם מושאלים: ${a.detail.kept.toLocaleString("he")}` : ""}`;
-    case "return_all":
-      return describeReturnAll(a.detail);
-    case "shelf_config":
-      return "שינוי מספר המדפים בעמודות";
-    case "set_about":
-      return "שינוי בדף האודות";
-    case "kiosk_flat":
-      return a.detail.on ? "מחשבי הספרייה: מבט על בלבד" : "מחשבי הספרייה: כל התצוגות";
-    case "save_sections":
-      return `מדורים: ${e(a.detail.note)}`;
-    case "add_book":
-      return `הוספת ספר: ${book}`;
-    case "edit_book":
-      return `עריכת ספר: ${book}. השתנו: ${e(fieldNames(a.detail.fields ?? []))}`;
-    case "remove_book":
-      return `הסרת ספר: ${book}${a.detail.bound ? `, עם ${a.detail.bound} כרוכים` : ""}`;
-    case "loan_rules":
-      return `כללי השאלה: ${a.detail.days ? `${a.detail.days} ימים` : "בלי הגבלת ימים"}, ${a.detail.max ? `עד ${a.detail.max} ספרים` : "בלי הגבלת כמות"}`;
-    case "send_message":
-      return describeMessage(a.detail);
-    case "remove_message":
-      return `מחיקת ${describeMessage(a.detail)}`;
-    case "move_books":
-      return describeMove(a.detail);
-    case "undo":
-      if (a.detail.action === "send_message") return `ביטול: ${describeMessage(a.detail)}`;
-      if (a.detail.action === "remove_message") return `ביטול: מחיקת ${describeMessage(a.detail)}`;
-      if (a.detail.action === "move_books") return `ביטול: ${describeMove(a.detail)}`;
-      if (a.detail.action === "return_all") return `ביטול: ${describeReturnAll(a.detail)}`;
-      if (a.detail.action === "set_about") return "ביטול השינוי בדף האודות";
-      if (a.detail.action === "shelf_config") return "ביטול שינוי מספר המדפים";
-      if (LOAN_ACTIONS.has(a.detail.action ?? "")) return `ביטול: ${describeLoan(a.detail.action!, a.detail)}`;
-      if (PEOPLE_ACTIONS.has(a.detail.action ?? "")) return `ביטול: ${describePeople(a.detail.action!, a.detail)}`;
-      if (a.detail.action === "add_book") return `ביטול הוספת ספר: ${book}`;
-      if (a.detail.action === "edit_book") return `ביטול עריכת ספר: ${book}`;
-      if (a.detail.action === "remove_book") return `ביטול הסרת ספר: ${book}`;
-      if (a.detail.action === "save_sections") return `ביטול שינוי במדורים: ${e(a.detail.note)}`;
-      if (a.detail.action === "import_books") return "ביטול ייבוא קטלוג";
-      return `ביטול מיפוי בעמודה ${column(a.detail.column)}`;
-    case "change_code":
-      return a.detail.kind === "librarian"
-        ? "החלפת סיסמת הספרן"
-        : a.detail.kind === "mapping"
-          ? "החלפת קוד המיפוי"
-          : "החלפת קוד הספרייה";
-    case "open_library":
-      return "פתיחת המיפוי: מיפוי בלי קוד";
-    case "lock_library":
-      return "נעילת המיפוי: מיפוי עם קוד המיפוי";
-    case "register_computer":
-      return `הגדרת מחשב ספרייה: ${label}`;
-    case "remove_device":
-      return `ניתוק מכשיר: ${label}`;
-    default:
-      return e(a.action);
-  }
-}
-
-function entryHtml(a: Entry): string {
-  const who = a.role === "librarian" ? "ספרן" : e(a.device || "מכשיר");
-  const undo = a.undone_at
-    ? `<span class="muted">בוטל</span>`
-    : UNDOABLE[a.action]
-      ? `<button type="button" class="btn small" data-undo="${a.id}" data-action="${e(a.action)}">ביטול</button>`
-      : "";
-  const forget = `<button type="button" class="btn small quiet" data-forget="${a.id}" aria-label="מחיקה מהיומן">מחיקה</button>`;
-  return `<li${a.undone_at ? ` class="is-undone"` : ""}><span><b>${describe(a)}</b><small>${who} · ${when(a.at)}</small></span><span class="log-actions">${undo}${forget}</span></li>`;
-}
-
 const deviceHtml = (d: Device) =>
   `<li><span><b>${e(d.label || "מכשיר")}</b><small>פעילות אחרונה: ${when(d.last_seen)}</small></span>
     <button type="button" class="btn small" data-remove="${e(d.id)}" data-name="${e(d.label)}"${d.kiosk ? " data-kiosk" : ""}>${d.kiosk ? "ביטול ההגדרה" : "ניתוק"}</button></li>`;
@@ -338,15 +111,6 @@ $("lockToggle").addEventListener("click", (ev) =>
     void refresh();
   }),
 );
-
-let log: Entry[] = [];
-let logShown = LOG_FIRST;
-let logMore = false; // the database has older entries
-function showLog() {
-  fill($("log"), log.slice(0, logShown).map(entryHtml).join("") || `<li class="muted">עדיין אין פעולות</li>`);
-  $("moreLog").hidden = logShown >= log.length && !logMore;
-  setStatus("log", log[0] ? `אחרון: ${hebrewDateTime(new Date(log[0].at))}` : "עדיין ריק");
-}
 
 /** Whether this is a library computer: asked once, and again after it became one. */
 async function showKiosk() {
@@ -399,12 +163,11 @@ async function refresh() {
   const others = data.devices.filter((d) => !d.kiosk);
   $("kiosks").innerHTML = kiosks.map(deviceHtml).join("") || `<li class="muted">עוד לא הוגדרו מחשבי ספרייה</li>`;
   $("kioskNow").textContent = kiosks.length ? String(kiosks.length) : "";
+  setStatus("site", kiosks.length ? `מחשבי ספרייה: ${kiosks.length}` : "פניות, מחשבים ומדפים");
   $("devices").innerHTML = others.map(deviceHtml).join("") || `<li class="muted">אין מכשירים מחוברים</li>`;
   showFirst($("devices"), 5);
   $("deviceCount").textContent = String(others.length);
-  log = data.log;
-  logMore = data.log.length === LOG_PAGE;
-  showLog();
+  setLog(data.log);
   setStatus("books", data.books ? `${data.books.toLocaleString("he")} כותרים` : "עוד אין כותרים");
   mappingCodeSet = data.mapping_code_set ?? true;
   showLock(data.open);
@@ -445,7 +208,8 @@ initLoans({ call, toast, refresh });
 initMove({ call, toast, refresh }, reloadBooks);
 initShelves({ call, toast, refresh });
 initMessages({ call, toast, refresh }, loadLoans);
-initInquiries({ call, toast, refresh }, loadMessages);
+initInquiries({ call, toast, refresh });
+initLog({ call, toast, refresh });
 // Others borrow and return meanwhile: the list and the log are asked for again when they are opened
 initParts((part, finished) => {
   if (desk.hidden) return;
@@ -456,7 +220,7 @@ initParts((part, finished) => {
     });
   }
   if (part === "loans" || part === "messages") void loadLoans();
-  if (part === "messages" || part === "") void loadInquiries();
+  if (["messages", "site", ""].includes(part)) void loadInquiries();
   if (part === "messages") void loadMessages();
   if (part === "log") void refresh();
 });
@@ -515,21 +279,7 @@ for (const form of document.querySelectorAll<HTMLFormElement>("[data-code]"))
 desk.addEventListener("click", (ev) => {
   const b = (ev.target as HTMLElement).closest<HTMLButtonElement>("[data-undo], [data-remove]");
   if (b) void working(b, () => undoOrRemove(b));
-  const f = (ev.target as HTMLElement).closest<HTMLButtonElement>("[data-forget]");
-  if (f) void working(f, () => forgetEntry(Number(f.dataset.forget)));
 });
-
-/** A line leaves the log for good. What it did stays done, and it can no longer be undone. */
-async function forgetEntry(id: number) {
-  const entry = log.find((a) => a.id === id);
-  if (!entry) return;
-  const body = `"${entry.action === "undo" ? "ביטול" : describe(entry).replace(/<[^>]+>/g, "")}". מה שהפעולה עשתה יישאר. אי אפשר לשחזר את השורה, ואי אפשר יותר לבטל את הפעולה.`;
-  if (!(await ask("למחוק את השורה מהיומן לצמיתות?", { body, yes: "מחיקה לצמיתות", danger: true }))) return;
-  if (!(await call("remove_log_entries", { p_ids: `{${id}}` }))) return;
-  toast("השורה נמחקה מהיומן");
-  log = log.filter((a) => a.id !== id);
-  showLog();
-}
 
 async function undoOrRemove(b: HTMLButtonElement) {
   const { undo, remove, name, action } = b.dataset;
@@ -539,12 +289,14 @@ async function undoOrRemove(b: HTMLButtonElement) {
     closePanels();
     void loadLoans();
     if (action === "send_message" || action === "remove_message") void loadMessages();
+    if (INQUIRY_ACTIONS.has(action!)) void loadInquiries();
     if (action!.endsWith("_referral") || action === "make_referrals") void loadReferrals();
     if (action === "shelf_config") dispatchEvent(new Event("shelves"));
     if (PEOPLE_ACTIONS.has(action!)) void loadPeople();
     else if (
       !["save_shelves", "shelf_config", "return_all", "set_about"].includes(action!) &&
-      !LOAN_ACTIONS.has(action!)
+      !LOAN_ACTIONS.has(action!) &&
+      !INQUIRY_ACTIONS.has(action!)
     ) {
       void reloadBooks();
       void loadSections();
@@ -561,18 +313,6 @@ async function undoOrRemove(b: HTMLButtonElement) {
     await refresh();
   }
 }
-
-async function showMoreLog() {
-  if (logShown + LOG_STEP > log.length && logMore) {
-    const data = await call<Overview>("librarian_overview", { p_before: log.at(-1)!.id });
-    if (!data) return;
-    log.push(...data.log);
-    logMore = data.log.length === LOG_PAGE;
-  }
-  logShown += LOG_STEP;
-  showLog();
-}
-$("moreLog").addEventListener("click", (ev) => void working(ev.currentTarget as Element, showMoreLog));
 
 let toastTimer = 0;
 function toast(text: string) {

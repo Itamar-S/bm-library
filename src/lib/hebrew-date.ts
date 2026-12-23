@@ -161,10 +161,10 @@ export function monthAround(d: number): { first: number; last: number; name: str
   return { first, last, name: `${h.month} ${gematria(h.year)}` };
 }
 
-/** The first day of the Hebrew year a day is in (1 Tishrei) */
-export function yearStart(d: number): number {
+/** The first day of the school year a day is in: the last 1 Elul until that day, itself included */
+export function schoolYearStart(d: number): number {
   let first = monthAround(d).first;
-  while (hebrewOf(first).month !== "תשרי") first = monthAround(first - 1).first;
+  while (hebrewOf(first).month !== "אלול") first = monthAround(first - 1).first;
   return first;
 }
 

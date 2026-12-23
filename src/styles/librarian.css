@@ -1222,13 +1222,9 @@ main:has(> .login:not([hidden])) {
   border-top: 0;
 }
 
-/* The first button is the widest: seven parts fill the rows */
+/* Eight buttons: with three in a row the first one is wide, so that they fill it */
 
-.home a:first-child {
-  grid-column: 1 / -1;
-}
-
-@media (min-width: 1100px) {
+@media (min-width: 561px) and (max-width: 1099px) {
   .home a:first-child {
     grid-column: span 2;
   }
@@ -1825,4 +1821,103 @@ label.short {
   padding: 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
+}
+
+/* An inquiry: its answers, and what can be done with it */
+.inquiries small {
+  display: block;
+}
+
+.inquiries summary small {
+  display: inline;
+}
+
+.inquiries .device {
+  overflow-wrap: anywhere;
+}
+
+.inquiries .actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.replies {
+  display: grid;
+  gap: 12px;
+  margin: 10px 0 0;
+  padding: 0;
+  padding-inline-start: 12px;
+  list-style: none;
+  border-inline-start: 2px solid var(--gold);
+}
+
+.sent .replies li {
+  padding: 0;
+  border: 0;
+}
+
+/* Searching the log */
+.log-filter {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.log-dates {
+  display: grid;
+  gap: 10px;
+  max-width: 440px;
+}
+
+.log-dates .modes {
+  padding: 0;
+}
+
+.log-dates .hcal-grid button {
+  min-height: 38px;
+}
+
+.log-found {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.log-found p {
+  margin: 0;
+}
+
+.log-found:not(:has(:not([hidden], :empty))) {
+  display: none;
+}
+
+/* What changed in a book */
+.rows.history li > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rows.history li > div small {
+  overflow-wrap: anywhere;
+}
+
+.rows.history li > div small {
+  grid-column: 1;
+}
+
+.inquiries .sent > li:not(.waiting, .muted) {
+  display: block;
+}
+
+.inquiries .sent > li {
+  padding-block: 12px;
+}
+
+.inquiries + h2 {
+  margin-top: 28px;
 }

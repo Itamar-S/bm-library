@@ -2,6 +2,7 @@
 // the messages a person got. Folded in the forms, and asked for only when opened.
 
 import { ask } from "../lib/ask";
+import { BOOK_LABELS, type LibraryBook } from "../lib/books";
 import { hebrewDate, hebrewDateTime } from "../lib/hebrew-date";
 import { escapeHtml as e } from "../lib/text";
 import type { Desk } from "./catalog";
@@ -13,13 +14,24 @@ interface Loan {
   due_at: string | null;
   returned_at: string | null;
 }
+export interface Change {
+  id: number;
+  at: string;
+  action: string;
+  detail: { action?: string; on?: boolean };
+  undone_at: string | null;
+  /** the book came in with this action */
+  added: boolean;
+  /** what changed, before and after */
+  fields: Record<string, [unknown, unknown]>;
+}
 interface BookHistory {
   loans: (Loan & { person_id: number; name: string })[];
-  changes: { id: number; at: string; action: string; undone_at: string | null }[];
+  changes: Change[];
 }
 interface PersonHistory {
   loans: (Loan & { book_id: number; code: string | null; title: string | null })[];
-  messages: { body: string; sent_at: string; read_at: string | null }[];
+  messages: { body: string; sent_at: string; read_at: string | null; deleted_at?: string | null }[];
 }
 
 const n = (x: number) => x.toLocaleString("he");
@@ -36,6 +48,37 @@ const CHANGES: Record<string, string> = {
   mark_english: "סימון אנגלית",
   make_referrals: "הפיכה להפניה",
 };
+
+/** Follow from other fields, or are kept only for the Excel file */
+const QUIET = new Set(["section", "subsection", "in_book", "in_book_code", "alias"]);
+const LONG = 80;
+/** Clearer here than the headings of the Excel file */
+const NAMES: Record<string, string> = { title: "שם הספר", rare: "ספר נדיר", parent_id: "כריכה" };
+
+function value(field: string, v: unknown): string {
+  if (field === "parent_id") return v ? "כרוך בספר אחר" : "ספר נפרד";
+  if (typeof v === "boolean" || (field === "rare" && v === null)) return v ? "כן" : "לא";
+  const text = String(v ?? "").trim();
+  if (!text) return "ריק";
+  const short = text.length > LONG ? `${text.slice(0, LONG)}…` : text;
+  return field === "code" ? `<bdi dir="ltr">${e(short)}</bdi>` : `"${e(short)}"`;
+}
+
+/** One change of a book, with what it was before and after. Null when nothing that is shown here changed. */
+export function changeHtml(c: Change): string | null {
+  const undo = c.action === "undo";
+  const action = undo ? (c.detail.action ?? "") : c.action;
+  const fields = Object.entries(c.fields).filter(([f]) => f !== "deleted_at" && !QUIET.has(f));
+  const removal = "deleted_at" in c.fields;
+  if (!fields.length && !c.added && !removal && ["edit_book", "import_books", "move_books"].includes(action))
+    return null;
+  const name = c.added && action === "import_books" ? "נוסף בייבוא קטלוג" : (CHANGES[action] ?? action);
+  const lines = fields.map(
+    ([f, [from, to]]) =>
+      `<small>${e(NAMES[f] ?? BOOK_LABELS.get(f as keyof LibraryBook) ?? f)}: ${value(f, from)} ← ${value(f, to)}</small>`,
+  );
+  return `<li${c.undone_at ? ` class="is-undone"` : ""}><div><span>${undo ? "ביטול: " : ""}${e(name)}${c.undone_at ? " (בוטל)" : ""}</span>${lines.join("")}</div><small>${e(hebrewDateTime(new Date(c.at)))}</small></li>`;
+}
 
 const when = (l: Loan) =>
   l.returned_at
@@ -66,10 +109,7 @@ export async function bookHistory(desk: Desk, id: number): Promise<string | null
   const loans = res.loans.map(
     (l) => `<li><span>${e(l.name)}${l.vol ? `, כרך ${l.vol}` : ""}</span><small>${when(l)}</small></li>`,
   );
-  const changes = res.changes.map(
-    (c) =>
-      `<li${c.undone_at ? ` class="is-undone"` : ""}><span>${e(CHANGES[c.action] ?? c.action)}${c.undone_at ? " (בוטל)" : ""}</span><small>${e(hebrewDateTime(new Date(c.at)))}</small></li>`,
-  );
+  const changes = res.changes.map(changeHtml).filter((row) => row !== null);
   return `<h3>השאלות<small>${n(loans.length)}</small></h3>${list(loans, "הספר לא הושאל.")}
     <h3>שינויים<small>${n(changes.length)}</small></h3>${list(changes, "אין שינויים רשומים.")}`;
 }
@@ -84,7 +124,7 @@ export async function personHistory(desk: Desk, id: number): Promise<string | nu
   );
   const messages = res.messages.map(
     (m) =>
-      `<li><span class="message-body">${e(m.body)}</span><small>${e(hebrewDateTime(new Date(m.sent_at)))} · ${m.read_at ? "נקראה" : "לא נקראה"}</small></li>`,
+      `<li><span class="message-body">${e(m.body)}</span><small>${e(hebrewDateTime(new Date(m.sent_at)))} · ${m.deleted_at ? (m.read_at ? "נקראה, ונמחקה אצל הנמען" : "נמחקה אצל הנמען בלי שנקראה") : m.read_at ? "נקראה" : "לא נקראה"}</small></li>`,
   );
   const back = open
     ? `<button type="button" class="btn small" data-return-person="${id}" data-count="${open}">החזרת ${open === 1 ? "הספר" : `כל ${n(open)} הספרים`}</button>`

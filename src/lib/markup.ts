@@ -10,6 +10,7 @@ export const PLACES = {
   "הספרים שלי": "loans",
   הודעות: "messages",
   פנייה: "inquiry",
+  "הפניות שלי": "inquiries",
 } as const;
 export type PlaceName = (typeof PLACES)[keyof typeof PLACES];
 
