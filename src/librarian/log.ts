@@ -15,6 +15,8 @@ export interface Entry {
   id: number;
   at: string;
   role: string;
+  /** done by whoever runs the site, not by the librarian */
+  operator?: boolean;
   device: string;
   action: string;
   detail: {
@@ -174,6 +176,13 @@ function describeCatalog(action: string, d: Entry["detail"]): string | null {
   return null;
 }
 
+const CODES: Record<string, string> = {
+  library: "קוד הספרייה",
+  mapping: "קוד המיפוי",
+  librarian: "סיסמת הספרן",
+  operator: "סיסמת המפעיל",
+};
+
 export function describe(a: Entry): string {
   const catalog =
     describeCatalog(a.action, a.detail) ??
@@ -230,11 +239,7 @@ export function describe(a: Entry): string {
       if (a.detail.action === "import_books") return "ביטול ייבוא קטלוג";
       return `ביטול מיפוי בעמודה ${column(a.detail.column)}`;
     case "change_code":
-      return a.detail.kind === "librarian"
-        ? "החלפת סיסמת הספרן"
-        : a.detail.kind === "mapping"
-          ? "החלפת קוד המיפוי"
-          : "החלפת קוד הספרייה";
+      return `החלפת ${CODES[a.detail.kind ?? ""] ?? CODES.library}`;
     case "open_library":
       return "פתיחת המיפוי: מיפוי בלי קוד";
     case "lock_library":
@@ -249,7 +254,7 @@ export function describe(a: Entry): string {
 }
 
 function entryHtml(a: Entry): string {
-  const who = a.role === "librarian" ? "ספרן" : e(a.device || "מכשיר");
+  const who = a.role === "librarian" ? (a.operator ? "מפעיל האתר" : "ספרן") : e(a.device || "מכשיר");
   const undo = a.undone_at
     ? `<span class="muted">בוטל</span>`
     : UNDOABLE[a.action]

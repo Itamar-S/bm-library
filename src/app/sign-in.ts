@@ -269,7 +269,7 @@ function askCode(role: Role) {
     own ? "כניסת ספרן" : "התחברות",
     `${MARK}<form class="code-form">
       ${own ? "" : `<p class="muted">מזינים את הקוד פעם אחת בכל מכשיר.</p>`}
-      <label><span class="sr-only">${own ? "סיסמת הספרן" : "קוד הספרייה"}</span><input type="password" autocomplete="current-password" dir="ltr" placeholder="${own ? "סיסמה" : "קוד הספרייה"}" required /></label>
+      <label><span class="sr-only">${own ? "סיסמה" : "קוד הספרייה"}</span><input type="password" autocomplete="current-password" dir="ltr" placeholder="${own ? "סיסמה" : "קוד הספרייה"}" required /></label>
       <p class="access-error" role="alert"></p>
       <button type="submit" class="btn primary">כניסה</button>
     </form>`,

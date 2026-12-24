@@ -31,7 +31,7 @@
         </span>
         <h2>כניסת ספרן</h2>
         <label>
-          <span class="sr-only">סיסמת הספרן</span>
+          <span class="sr-only">סיסמה</span>
           <input type="password" autocomplete="current-password" dir="ltr" placeholder="סיסמה" required />
         </label>
         <p class="access-error" role="alert"></p>
@@ -84,13 +84,6 @@
             </svg>
             <span><b>יומן</b><small></small></span>
           </a>
-          <a href="#site">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <rect x="3" y="4.5" width="18" height="12" rx="1.5" />
-              <path d="M9 20h6M12 16.5V20M9.8 8.5 7.6 10.6l2.2 2.1M14.2 8.5l2.2 2.1-2.2 2.1" />
-            </svg>
-            <span><b>מפעיל האתר</b><small></small></span>
-          </a>
           <a href="#settings">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
@@ -113,7 +106,7 @@
           </div>
           <div id="loanPeople" hidden>
             <p id="borrowerNote" class="muted" role="status"></p>
-            <button type="button" id="writeAll" class="btn primary">הודעה לכולם ברשימה</button>
+            <button type="button" id="writeAll" data-librarian class="btn primary">הודעה לכולם ברשימה</button>
             <ul id="borrowers" class="borrowers"></ul>
           </div>
           <div id="loanAll">
@@ -152,8 +145,8 @@
         </section>
 
         <section class="card two" data-part="messages" aria-label="הודעות" hidden>
-          <div class="inquiries" data-desk="library"></div>
-          <form id="messageForm" novalidate>
+          <div class="inquiries" id="inquiries"></div>
+          <form id="messageForm" data-librarian novalidate>
             <fieldset class="to">
               <legend>למי לשלוח</legend>
               <label class="check"><input type="radio" name="to" value="all" checked /><span>לכולם</span></label>
@@ -176,7 +169,7 @@
               <span id="messageTo" class="muted" role="status"></span>
             </div>
           </form>
-          <div>
+          <div data-librarian>
             <h2>הודעות שנשלחו</h2>
             <ul id="sentList" class="sent"></ul>
           </div>
@@ -322,55 +315,6 @@
           <button type="button" id="moreLog" class="show-more" hidden>הצג עוד</button>
         </section>
 
-        <section class="card" data-part="site" aria-label="מפעיל האתר" hidden>
-          <div class="inquiries" data-desk="site"></div>
-          <h2>הגדרות טכניות</h2>
-          <div class="folds">
-            <details class="fold">
-              <summary>מחשבי הספרייה<small id="kioskNow"></small></summary>
-              <p id="kioskState" class="muted"></p>
-              <label class="check"
-                ><input type="checkbox" id="kioskFlat" /><span
-                  >מבט על בלבד במחשבי הספרייה<small>הדגם מוצג מלמעלה, בלי סיור ובלי תלת-ממד</small></span
-                ></label
-              >
-              <form id="kioskForm" class="row">
-                <label>שם המחשב<input id="kioskName" maxlength="40" value="מחשב הספרייה" required /></label>
-                <button type="submit" class="btn">הגדרת המחשב הזה כמחשב ספרייה</button>
-              </form>
-              <button type="button" id="kioskOff" class="btn" hidden>ביטול ההגדרה במחשב הזה</button>
-              <h3>כל מחשבי הספרייה</h3>
-              <ul id="kiosks" class="list"></ul>
-              <p class="muted">כדי להוסיף עוד מחשב, נכנסים בו למסך הספרן ומגדירים אותו כאן.</p>
-            </details>
-            <details class="fold" id="shelfFold">
-              <summary>מדפים בעמודות<small id="shelvesNow"></small></summary>
-              <form id="shelfForm" novalidate>
-                <p class="muted">
-                  כמה מדפים יש בכל עמודה. זה קובע את המפה התלת-ממדית ואת טופס המיפוי. אות ריקה מקבלת את ברירת המחדל,
-                  ועמודה חריגה גוברת על האות שלה.
-                </p>
-                <label class="short"
-                  >ברירת מחדל<input name="default" inputmode="numeric" dir="ltr" maxlength="2"
-                /></label>
-                <h3>לפי אות</h3>
-                <div id="shelfLetters" class="shelf-grid"></div>
-                <h3>עמודות חריגות</h3>
-                <ul id="shelfColumns" class="rows"></ul>
-                <div class="row">
-                  <label>עמודה<select name="column"></select></label>
-                  <label class="short">מדפים<input name="count" inputmode="numeric" dir="ltr" maxlength="2" /></label>
-                  <button type="button" id="addShelfColumn" class="btn">הוספה</button>
-                </div>
-                <div class="actions">
-                  <p id="shelfError" class="form-error" role="alert"></p>
-                  <button type="submit" class="btn primary">שמירה</button>
-                </div>
-              </form>
-            </details>
-          </div>
-        </section>
-
         <section class="card" data-part="settings" aria-label="הגדרות" hidden>
           <div id="lockCard" hidden>
             <h2>מיפוי מדפים</h2>
@@ -425,6 +369,48 @@
               </form>
             </details>
             <details class="fold">
+              <summary>מחשבי הספרייה<small id="kioskNow"></small></summary>
+              <p id="kioskState" class="muted"></p>
+              <label class="check"
+                ><input type="checkbox" id="kioskFlat" /><span
+                  >מבט על בלבד במחשבי הספרייה<small>הדגם מוצג מלמעלה, בלי סיור ובלי תלת-ממד</small></span
+                ></label
+              >
+              <form id="kioskForm" class="row">
+                <label>שם המחשב<input id="kioskName" maxlength="40" value="מחשב הספרייה" required /></label>
+                <button type="submit" class="btn">הגדרת המחשב הזה כמחשב ספרייה</button>
+              </form>
+              <button type="button" id="kioskOff" class="btn" hidden>ביטול ההגדרה במחשב הזה</button>
+              <h3>כל מחשבי הספרייה</h3>
+              <ul id="kiosks" class="list"></ul>
+              <p class="muted">כדי להוסיף עוד מחשב, נכנסים בו למסך הספרן ומגדירים אותו כאן.</p>
+            </details>
+            <details class="fold" id="shelfFold">
+              <summary>מדפים בעמודות<small id="shelvesNow"></small></summary>
+              <form id="shelfForm" novalidate>
+                <p class="muted">
+                  כמה מדפים יש בכל עמודה. זה קובע את המפה התלת-ממדית ואת טופס המיפוי. אות ריקה מקבלת את ברירת המחדל,
+                  ועמודה חריגה גוברת על האות שלה.
+                </p>
+                <label class="short"
+                  >ברירת מחדל<input name="default" inputmode="numeric" dir="ltr" maxlength="2"
+                /></label>
+                <h3>לפי אות</h3>
+                <div id="shelfLetters" class="shelf-grid"></div>
+                <h3>עמודות חריגות</h3>
+                <ul id="shelfColumns" class="rows"></ul>
+                <div class="row">
+                  <label>עמודה<select name="column"></select></label>
+                  <label class="short">מדפים<input name="count" inputmode="numeric" dir="ltr" maxlength="2" /></label>
+                  <button type="button" id="addShelfColumn" class="btn">הוספה</button>
+                </div>
+                <div class="actions">
+                  <p id="shelfError" class="form-error" role="alert"></p>
+                  <button type="submit" class="btn primary">שמירה</button>
+                </div>
+              </form>
+            </details>
+            <details class="fold">
               <summary>החלפת קודים</summary>
               <p class="muted">
                 אחרי החלפת קוד הספרייה צריך להזין את הקוד החדש בכל טלפון. מחשבי הספרייה יישארו מחוברים. אחרי החלפת קוד
@@ -444,13 +430,21 @@
                 </label>
                 <button type="submit" class="btn">החלפה</button>
               </form>
-              <form class="row" data-code="librarian">
+              <form class="row" data-code="librarian" data-librarian>
                 <label>
                   סיסמת ספרן חדשה
                   <input type="password" autocomplete="new-password" minlength="6" maxlength="36" dir="ltr" required />
                 </label>
                 <button type="submit" class="btn">החלפה</button>
               </form>
+              <form class="row" data-code="operator">
+                <label>
+                  סיסמת מפעיל חדשה
+                  <input type="password" autocomplete="new-password" minlength="6" maxlength="36" dir="ltr" required />
+                </label>
+                <button type="submit" class="btn">החלפה</button>
+              </form>
+              <p class="muted">סיסמת המפעיל היא למי שמתחזק את האתר. נכנסים איתה דרך "כניסת ספרן".</p>
             </details>
             <details class="fold">
               <summary>מכשירים מחוברים<small id="deviceCount"></small></summary>

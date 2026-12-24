@@ -7,6 +7,7 @@ delete from app.loans; delete from app.referrals; delete from app.book_history; 
 delete from app.people; delete from app.groups; delete from app.audit;
 select app.set_code('library', 'lib-code-1');
 select app.set_code('librarian', 'librarian-pass-1');
+select app.set_code('operator', 'operator-pass-1');
 insert into public.books (id, code, title, vols, copies) values (1, '100.01', 'אבג', 1, 1), (2, '100.02', 'דהו', 1, 5), (3, '100.03', 'זחט', 1, 1);
 insert into app.people (family, first_name) values ('לוי', 'דן'), ('קריצ''בסקי', 'עידו');
 create function pg_temp.who(p text) returns int language sql security definer as $$ select id from app.people where first_name = p $$;
@@ -15,11 +16,12 @@ create function pg_temp.newest() returns bigint language sql security definer as
 create function pg_temp.back(p interval, p_action text) returns void language sql security definer as $$ update app.audit set at = at - p where action = p_action $$;
 create function pg_temp.gone(p int) returns void language sql security definer as $$ update app.people set deleted_at = now() where id = p $$;
 do $$
-declare lib text; boss text; dan int; ido int; eli int; jj json; r jsonb; m int; i int; j int; a int; bad text; x bigint; st timestamptz;
+declare lib text; boss text; dan int; ido int; eli int; jj json; op text; r jsonb; m int; i int; j int; a int; bad text; x bigint; st timestamptz;
 begin
   set local role anon;
   lib := public.sign_in('library', 'lib-code-1') ->> 'token'; boss := public.sign_in('librarian', 'librarian-pass-1') ->> 'token';
   dan := pg_temp.who('דן'); ido := pg_temp.who('עידו');
+  op := public.sign_in('librarian', 'operator-pass-1') ->> 'token';
   foreach bad in array array[null, 'x'] loop
     assert public.delete_my_message(bad, dan, 1) ->> 'error' = 'unauthorized' and public.my_inquiries(bad, dan) ->> 'error' = 'unauthorized'
       and public.read_inquiries(bad, dan, '{}', '{}') ->> 'error' = 'unauthorized' and public.delete_my_inquiry(bad, dan, 1, true) ->> 'error' = 'unauthorized', 'a code is needed';
@@ -46,48 +48,48 @@ begin
   -- an inquiry about the site carries the device; one for the librarian does not
   perform public.send_inquiry(lib, dan, 'fault', 'המפה לא נטענת', true, 'טלפון');
   perform public.send_inquiry(lib, ido, 'book', 'איפה הספר "אבג"?', false, 'טלפון');
-  r := public.librarian_inquiries(boss)::jsonb -> 'rows';
+  r := (public.librarian_inquiries(boss)::jsonb -> 'rows') || (public.librarian_inquiries(op)::jsonb -> 'rows');
   assert r #>> '{0,site}' = 'false' and r #>> '{0,info}' = '' and r #>> '{1,site}' = 'true' and r #>> '{1,info}' = 'טלפון', 'two kinds ' || r::text;
   i := (r #>> '{1,id}')::int; j := (r #>> '{0,id}')::int;
   assert public.my_inquiries(lib, dan)::jsonb #>> '{rows,0,state}' = 'waiting' and public.my_status(lib, dan) ->> 'replies' = '0', 'waiting';
   assert json_array_length(public.my_inquiries(lib, dan) -> 'rows') = 1, 'only ones own';
 
   -- passed on, answered twice, edited
-  assert public.move_inquiry(boss, i, false) ->> 'ok' = 'true' and public.move_inquiry(boss, i, false) ->> 'unchanged' = 'true', 'moved';
+  assert public.move_inquiry(op, i, false) ->> 'ok' = 'true' and public.move_inquiry(boss, i, false) ->> 'unchanged' = 'true', 'moved';
   perform public.move_inquiry(boss, i, true);
-  perform public.answer_inquiry(boss, i, 'רעננו');
+  perform public.answer_inquiry(op, i, 'רעננו');
   r := public.my_inquiries(lib, dan)::jsonb -> 'rows';
   assert r #>> '{0,state}' = 'answered' and r #>> '{0,answers,0,site}' = 'true' and public.my_status(lib, dan) ->> 'replies' = '1', 'answered';
   a := (r #>> '{0,answers,0,id}')::int;
   assert public.read_inquiries(lib, ido, array[a], '{}') ->> 'ok' = 'true' and public.my_status(lib, dan) ->> 'replies' = '1', 'not by another';
   perform public.read_inquiries(lib, dan, array[a], '{}'); assert public.my_status(lib, dan) ->> 'replies' = '0', 'read';
-  perform public.set_inquiry_done(boss, i, false);
+  perform public.set_inquiry_done(op, i, false);
   assert public.my_status(lib, dan) ->> 'replies' = '0' and public.my_inquiries(lib, dan)::jsonb #>> '{rows,0,state}' = 'waiting', 'opened again without a word';
-  perform public.answer_inquiry(boss, i, 'תוקן');
+  perform public.answer_inquiry(op, i, 'תוקן');
   assert json_array_length(public.my_inquiries(lib, dan) -> 'rows') = 1 and jsonb_array_length(public.my_inquiries(lib, dan)::jsonb #> '{rows,0,answers}') = 2, 'one inquiry, two answers';
-  assert public.edit_answer(boss, a, 'רעננו') ->> 'unchanged' = 'true' and public.edit_answer(boss, a, '') ->> 'error' = 'bad_request' and public.edit_answer(boss, 0, 'x') ->> 'error' = 'not_found', 'nothing to edit';
-  assert public.edit_answer(boss, a, 'רעננו את הדף') ->> 'ok' = 'true' and public.my_status(lib, dan) ->> 'replies' = '2'
+  assert public.edit_answer(op, a, 'רעננו') ->> 'unchanged' = 'true' and public.edit_answer(op, a, '') ->> 'error' = 'bad_request' and public.edit_answer(op, 0, 'x') ->> 'error' = 'not_found', 'nothing to edit';
+  assert public.edit_answer(op, a, 'רעננו את הדף') ->> 'ok' = 'true' and public.my_status(lib, dan) ->> 'replies' = '2'
     and public.my_inquiries(lib, dan)::jsonb #>> '{rows,0,answers,0,edited_at}' is not null, 'edited, new again';
-  assert public.undo_action(boss, pg_temp.newest()) ->> 'ok' = 'true' and public.my_inquiries(lib, dan)::jsonb #>> '{rows,0,answers,0,body}' = 'רעננו'
+  assert public.undo_action(op, pg_temp.newest()) ->> 'ok' = 'true' and public.my_inquiries(lib, dan)::jsonb #>> '{rows,0,answers,0,body}' = 'רעננו'
     and public.my_inquiries(lib, dan)::jsonb #>> '{rows,0,answers,0,edited_at}' is null and public.my_status(lib, dan) ->> 'replies' = '1', 'editing undone';
 
   -- deleting on the person's side
   assert public.delete_my_inquiry(lib, dan, i, true) ->> 'error' = 'inquiry_changed' and public.delete_my_inquiry(lib, ido, i, false) ->> 'error' = 'not_found', 'not like that';
   assert public.delete_my_inquiry(lib, dan, i, false) ->> 'ok' = 'true' and json_array_length(public.my_inquiries(lib, dan) -> 'rows') = 0, 'off the list';
-  assert exists (select 1 from json_array_elements(public.librarian_inquiries(boss) -> 'rows') y where (y ->> 'id')::int = i and y ->> 'hidden' = 'true'), 'still with the librarian';
-  perform public.answer_inquiry(boss, i, 'עוד משהו');
+  assert exists (select 1 from json_array_elements(public.librarian_inquiries(op) -> 'rows') y where (y ->> 'id')::int = i and y ->> 'hidden' = 'true'), 'still with the librarian';
+  perform public.answer_inquiry(op, i, 'עוד משהו');
   assert json_array_length(public.my_inquiries(lib, dan) -> 'rows') = 1, 'one more answer brings it back';
   assert public.delete_my_inquiry(lib, ido, j, true) ->> 'ok' = 'true' and public.answer_inquiry(boss, j, 'x') ->> 'error' = 'inquiry_cancelled'
-    and public.remove_inquiry(boss, j) ->> 'error' = 'inquiry_cancelled' and json_array_length(public.librarian_inquiries(boss) -> 'rows') = 1, 'cancelled everywhere';
+    and public.remove_inquiry(boss, j) ->> 'error' = 'inquiry_cancelled' and json_array_length(public.librarian_inquiries(op) -> 'rows') = 1, 'cancelled everywhere';
 
   -- deleting on the librarian's side, and back
-  assert public.remove_inquiry(boss, i, ' כפול ') ->> 'ok' = 'true' and public.remove_inquiry(boss, i) ->> 'error' = 'not_found', 'removed';
+  assert public.remove_inquiry(op, i, ' כפול ') ->> 'ok' = 'true' and public.remove_inquiry(op, i) ->> 'error' = 'not_found', 'removed';
   x := pg_temp.newest();
   r := public.my_inquiries(lib, dan)::jsonb -> 'rows';
   assert r #>> '{0,state}' = 'removed' and r #>> '{0,note}' = 'כפול' and r #>> '{0,news}' = 'true' and public.my_status(lib, dan) ->> 'replies' = '1', 'told ' || r::text;
   perform public.read_inquiries(lib, dan, '{}', array[i]); assert public.my_status(lib, dan) ->> 'replies' = '0', 'seen';
-  assert public.undo_action(boss, x) ->> 'ok' = 'true' and public.my_inquiries(lib, dan)::jsonb #>> '{rows,0,state}' = 'answered' and json_array_length(public.librarian_inquiries(boss) -> 'rows') = 1, 'back';
-  perform public.remove_inquiry(boss, i, '  '); assert public.my_inquiries(lib, dan)::jsonb #>> '{rows,0,note}' is null, 'no reason given';
+  assert public.undo_action(op, x) ->> 'ok' = 'true' and public.my_inquiries(lib, dan)::jsonb #>> '{rows,0,state}' = 'answered' and json_array_length(public.librarian_inquiries(op) -> 'rows') = 1, 'back';
+  perform public.remove_inquiry(op, i, '  '); assert public.my_inquiries(lib, dan)::jsonb #>> '{rows,0,note}' is null, 'no reason given';
 
   -- the only answer undone: it waits again
   perform public.send_inquiry(lib, dan, 'other', 'שאלה', false); i := (public.my_inquiries(lib, dan)::jsonb #>> '{rows,0,id}')::int;
@@ -106,7 +108,7 @@ begin
   -- the log
   assert json_array_length(public.librarian_log(boss, null, null, null, array['edit_book']) -> 'rows') = 3, 'kind, with undoing it';
   assert json_array_length(public.librarian_log(boss, null, null, null, null, 'קריצבסקי') -> 'rows') = 0
-    and json_array_length(public.librarian_log(boss, null, null, null, null, 'לוי כפול') -> 'rows') = 2, 'words';
+    and json_array_length(public.librarian_log(op, null, null, null, null, 'לוי כפול') -> 'rows') = 2, 'words';
   perform public.borrow(lib, ido, 2);
   assert json_array_length(public.librarian_log(boss, null, null, null, null, 'קריצ''בסקי') -> 'rows') = 1 and json_array_length(public.librarian_log(boss, null, null, null, null, '%') -> 'rows') = 0, 'quotes';
   perform pg_temp.back(interval '10 days', 'borrow');

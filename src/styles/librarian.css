@@ -1222,12 +1222,23 @@ main:has(> .login:not([hidden])) {
   border-top: 0;
 }
 
-/* Eight buttons: with three in a row the first one is wide, so that they fill it */
+/* The first button is the widest: seven parts fill the rows */
 
-@media (min-width: 561px) and (max-width: 1099px) {
+.home a:first-child {
+  grid-column: 1 / -1;
+}
+
+@media (min-width: 1100px) {
   .home a:first-child {
     grid-column: span 2;
   }
+}
+
+/* What is only the librarian's, on the page of whoever runs the site */
+
+.is-operator [data-librarian],
+.is-operator [data-write] {
+  display: none !important;
 }
 
 /* What a loan is, at a glance */

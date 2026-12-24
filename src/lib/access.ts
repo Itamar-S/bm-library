@@ -11,6 +11,26 @@ export type Role = "library" | "librarian" | "mapping";
 const KEY = `${STORE}.access`;
 const memory = new Map<Role, string>(); // when storage is blocked
 const area = (role: Role) => (role === "librarian" ? sessionStorage : localStorage);
+/** Beside the librarian's token: whoever signed in runs the site, see supabase/migrations/*_operator.sql */
+const OPERATOR = `${KEY}.operator`;
+let operator = false; // when storage is blocked
+export function isOperator(): boolean {
+  try {
+    return sessionStorage.getItem(OPERATOR) === "1" || operator;
+  } catch {
+    return operator;
+  }
+}
+function keepOperator(on: boolean) {
+  operator = on;
+  try {
+    if (on) sessionStorage.setItem(OPERATOR, "1");
+    else sessionStorage.removeItem(OPERATOR);
+  } catch {
+    // stays in memory until the page closes
+  }
+}
+
 /** The library's key stays as it was, so devices that entered the code before stay in */
 const keyOf = (role: Role) => (role === "mapping" ? `${KEY}.mapping` : KEY);
 
@@ -25,6 +45,7 @@ function read(role: Role): string | null {
 export function keepToken(role: Role, value: string | null) {
   if (value) memory.set(role, value);
   else memory.delete(role);
+  if (role === "librarian") keepOperator(false); // until signIn says otherwise
   try {
     if (value) area(role).setItem(keyOf(role), value);
     else area(role).removeItem(keyOf(role));
@@ -40,7 +61,9 @@ const ERRORS: Record<string, string> = {
   wrong_code: "הקוד שגוי. נסו שוב.",
   too_many: "יותר מדי ניסיונות. נסו שוב בעוד רבע שעה.",
   not_set: "הקוד עדיין לא הוגדר. פנו לספרן.",
-  bad_code: "הקוד קצר מדי: לפחות 4 תווים לקוד הספרייה ולקוד המיפוי, ו-6 לסיסמת הספרן.",
+  bad_code: "הקוד קצר מדי: לפחות 4 תווים לקוד הספרייה ולקוד המיפוי, ו-6 לסיסמת הספרן ולסיסמת המפעיל.",
+  other_code: "אי אפשר לבחור את הסיסמה הזאת. בחרו סיסמה אחרת.",
+  librarian_only: "רק הספרן יכול לעשות את זה.",
   bad_request: "הפרטים אינם תקינים. בדקו אותם ונסו שוב.",
   incomplete: "הקובץ לא נשלח במלואו. נסו שוב.",
   stale: "המדורים השתנו בינתיים ממקום אחר. הרשימה נטענה מחדש, בצעו את השינוי שוב.",
@@ -103,13 +126,14 @@ const deviceLabel = () => (/Mobi|Android|iPhone|iPad/i.test(navigator.userAgent)
 /** Signs in and keeps the token. Returns the code of what went wrong, or null. */
 export async function signIn(role: Role, code: string): Promise<string | null> {
   try {
-    const res = await rpc<{ error?: string; token?: string }>("sign_in", {
+    const res = await rpc<{ error?: string; token?: string; operator?: boolean }>("sign_in", {
       p_kind: role,
       p_code: code,
       p_label: deviceLabel(),
     });
     if (!res.token) return res.error ?? "failed";
     keepToken(role, res.token);
+    if (role === "librarian") keepOperator(!!res.operator);
     return null;
   } catch {
     return "offline";

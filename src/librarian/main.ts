@@ -1,15 +1,15 @@
 // The librarian's desk: codes, library computers, connected devices and the action log.
 
 import { ask, waitingRows, working } from "../lib/ask";
-import { codeForm, errorText, keepToken, token, whoIs } from "../lib/access";
+import { codeForm, errorText, isOperator, keepToken, token, whoIs } from "../lib/access";
 import { initBooks, loadOnce, reloadBooks } from "./books";
 import { closePanels, initCatalog, showCatalogState } from "./catalog";
 import { initLog, INQUIRY_ACTIONS, LOAN_ACTIONS, PEOPLE_ACTIONS, setLog, UNDOABLE, type Entry } from "./log";
-import { initInquiries, loadInquiries } from "./inquiries";
+import { initInquiries, loadInquiries, showOperatorCode } from "./inquiries";
 import { initLoans, loadLoans } from "./loans";
 import { initMessages, loadMessages } from "./messages";
 import { initMove } from "./move";
-import { currentPart, initParts, setStatus, showFirst } from "./parts";
+import { currentPart, initParts, setStatus, showDesk, showFirst } from "./parts";
 import { initPeople, loadPeople } from "./people";
 import { initReferrals, loadReferrals } from "./referrals";
 import { initSections, loadSections } from "./sections";
@@ -31,6 +31,7 @@ interface Device {
 interface Overview {
   library_code_set: boolean;
   mapping_code_set?: boolean;
+  operator_code_set?: boolean;
   kiosk_flat?: boolean;
   about?: string | null;
   /** absent until the database is upgraded */
@@ -163,13 +164,13 @@ async function refresh() {
   const others = data.devices.filter((d) => !d.kiosk);
   $("kiosks").innerHTML = kiosks.map(deviceHtml).join("") || `<li class="muted">עוד לא הוגדרו מחשבי ספרייה</li>`;
   $("kioskNow").textContent = kiosks.length ? String(kiosks.length) : "";
-  setStatus("site", kiosks.length ? `מחשבי ספרייה: ${kiosks.length}` : "פניות, מחשבים ומדפים");
   $("devices").innerHTML = others.map(deviceHtml).join("") || `<li class="muted">אין מכשירים מחוברים</li>`;
   showFirst($("devices"), 5);
   $("deviceCount").textContent = String(others.length);
   setLog(data.log);
   setStatus("books", data.books ? `${data.books.toLocaleString("he")} כותרים` : "עוד אין כותרים");
   mappingCodeSet = data.mapping_code_set ?? true;
+  showOperatorCode(!!data.operator_code_set);
   showLock(data.open);
   showCatalogState(data.books);
   $<HTMLInputElement>("kioskFlat").checked = data.kiosk_flat ?? true;
@@ -177,8 +178,15 @@ async function refresh() {
   if (!data.library_code_set) toast("עוד אין קוד לספרייה. קובעים אותו בהגדרות.");
 }
 
+/** Whether whoever runs the site opened this page; null before anyone signed in */
+let startedAs: boolean | null = null;
+
 /** The screen opens at once, and everything on it is asked for together. */
 async function start() {
+  // Someone else signed in on the same page: nothing of the last one stays on it
+  if (startedAs !== null && startedAs !== isOperator()) return location.reload();
+  startedAs = isOperator();
+  showDesk();
   show(true);
   const lists = ["loanList", "sentList", "subList", "log"].map($).filter((list) => !list.childElementCount);
   for (const list of lists) list.innerHTML = waitingRows(5);
@@ -188,7 +196,7 @@ async function start() {
     loadSections(),
     loadPeople(),
     loadLoans(),
-    loadMessages(),
+    messagesToo(),
     loadInquiries(),
   ]);
   // What did not arrive says so, instead of looking as if it is still on its way
@@ -197,6 +205,9 @@ async function start() {
   for (const line of document.querySelectorAll("#home small:empty")) line.textContent = "לא נטען";
   if (currentPart() === "books") void loadOnce();
 }
+
+/** Messages are between the librarian and people */
+const messagesToo = async () => void (isOperator() || (await loadMessages()));
 
 codeForm(login, "librarian", () => void start());
 initCatalog({ call, toast, refresh });
@@ -220,8 +231,8 @@ initParts((part, finished) => {
     });
   }
   if (part === "loans" || part === "messages") void loadLoans();
-  if (["messages", "site", ""].includes(part)) void loadInquiries();
-  if (part === "messages") void loadMessages();
+  if (part === "messages" || part === "") void loadInquiries();
+  if (part === "messages") void messagesToo();
   if (part === "log") void refresh();
 });
 
@@ -288,7 +299,7 @@ async function undoOrRemove(b: HTMLButtonElement) {
     if (await call("undo_action", { p_id: Number(undo) })) toast("הפעולה בוטלה");
     closePanels();
     void loadLoans();
-    if (action === "send_message" || action === "remove_message") void loadMessages();
+    if (action === "send_message" || action === "remove_message") void messagesToo();
     if (INQUIRY_ACTIONS.has(action!)) void loadInquiries();
     if (action!.endsWith("_referral") || action === "make_referrals") void loadReferrals();
     if (action === "shelf_config") dispatchEvent(new Event("shelves"));

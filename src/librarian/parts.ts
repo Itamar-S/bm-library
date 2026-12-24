@@ -1,11 +1,14 @@
 // The librarian's page is a home screen with large buttons and one part at a time behind them. The
 // part is in the address (#loans), so the browser's back button returns to the home screen.
 
+import { isOperator } from "../lib/access";
 import { calm, EASE } from "../lib/ask";
+import { whoIn } from "../lib/inquiries";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const parts = [...document.querySelectorAll<HTMLElement>("[data-part]")];
-const TITLE = document.title;
+/** Who is at the desk: "ספרן", or "מפעיל האתר" */
+const who = () => (isOperator() ? whoIn(true) : "ספרן");
 
 /** The open part, or "" at home. */
 export const currentPart = () => {
@@ -46,11 +49,18 @@ function showPart(now: string) {
   for (const p of parts) p.hidden = p.dataset.part !== now;
   $("home").hidden = !!now;
   const name = now && document.querySelector(`#home [href="#${now}"] b`)!.textContent!;
-  $("pageTitle").textContent = name || "ספרן";
-  document.title = name ? `${name} · ${TITLE}` : TITLE;
+  $("pageTitle").textContent = name || who();
+  document.title = `${name ? `${name} · ` : ""}${who()} · קטלוג הספרייה`;
   const back = $<HTMLAnchorElement>("back");
   back.href = now ? "#" : "./";
-  back.setAttribute("aria-label", now ? "חזרה למסך הספרן" : "חזרה לקטלוג");
+  back.setAttribute("aria-label", now ? "חזרה למסך הראשי" : "חזרה לקטלוג");
+}
+
+/** The desk of whoever signed in: what is only the librarian's leaves the page of whoever runs the site. */
+export function showDesk() {
+  document.body.classList.toggle("is-operator", isOperator());
+  tile("messages")!.querySelector("b")!.textContent = isOperator() ? "פניות" : "הודעות";
+  showPart(currentPart());
 }
 
 /** `opened` runs when the librarian moves to a part, or back home. */

@@ -1,13 +1,14 @@
-// What people wrote: to the librarian, in the messages part, and to whoever runs the site, in its own part.
-// The two lists work the same way, and an inquiry can be passed from one to the other.
+// What people wrote: the librarian sees what was written to them, and whoever runs the site what is about it.
+// The two work the same way, and each can pass an inquiry on to the other.
 
+import { isOperator } from "../lib/access";
 import { ask, askText, foldAway, working } from "../lib/ask";
 import { hebrewDateTime } from "../lib/hebrew-date";
-import { TOPICS, whoIn, type Answer, type DeskName, type Topic } from "../lib/inquiries";
+import { TOPICS, whoIn, type Answer, type Topic } from "../lib/inquiries";
 import { groupLabel } from "../lib/people";
 import { escapeHtml as e } from "../lib/text";
 import type { Desk } from "./catalog";
-import { setBadge, showFirst } from "./parts";
+import { setBadge, setStatus, showFirst } from "./parts";
 
 interface Inquiry {
   id: number;
@@ -26,19 +27,34 @@ interface Inquiry {
   answers: Answer[];
 }
 
-const PART: Record<DeskName, string> = { library: "messages", site: "site" };
-const boxes = [...document.querySelectorAll<HTMLElement>("[data-desk]")];
+const box = document.getElementById("inquiries")!;
 const when = (iso: string) => e(hebrewDateTime(new Date(iso)));
 
 let desk: Desk;
 let answer = "";
 let loaded = false;
 
-for (const box of boxes)
-  box.innerHTML = `<h2>${box.dataset.desk === "site" ? "פניות אל מפעיל האתר" : "פניות אל הספרן"}</h2>
+let elsewhere = 0;
+let operatorCode = true;
+
+box.innerHTML = `<h2>פניות</h2>
+    <p id="elsewhere" class="muted" hidden></p>
     <ul class="sent" data-list="open"></ul>
     <details class="fold" data-done-fold hidden><summary>פניות שטופלו<small></small></summary>
       <ul class="sent" data-list="done"></ul></details>`;
+
+/** For the librarian: how many wait for whoever runs the site, who may not come in often. */
+function showElsewhere() {
+  const line = document.getElementById("elsewhere")!;
+  line.hidden = !elsewhere;
+  line.textContent = `${elsewhere === 1 ? "פנייה אחת על האתר מחכה" : `${elsewhere.toLocaleString("he")} פניות על האתר מחכות`} למפעיל.${
+    operatorCode ? "" : " עוד לא נקבעה סיסמה למפעיל: קובעים אותה בהגדרות, תחת החלפת קודים."
+  }`;
+}
+export function showOperatorCode(set: boolean) {
+  operatorCode = set;
+  showElsewhere();
+}
 
 /** A place to write in, folded until its button is pressed. `key` tells it apart while the list is drawn again. */
 const formHtml = (key: string, label: string, yes: string, note: string, text = "") =>
@@ -50,12 +66,15 @@ const formHtml = (key: string, label: string, yes: string, note: string, text = 
 
 const answerHtml = (q: Inquiry, a: Answer) => `<li><p>${e(a.body)}</p>
     <small><b>${whoIn(a.site)}</b> · ${when(a.at)}${a.edited_at ? ` · נערכה ${when(a.edited_at)}` : ""} · ${a.read_at ? "נקראה" : "עוד לא נקראה"}</small>
-    <button type="button" class="btn small quiet" data-open="edit:${a.id}">עריכת התשובה</button>
-    ${formHtml(`edit:${a.id}`, "התשובה", "שמירת התשובה", `תסומן "נערכה" ותופיע אצל ${e(q.name)} כחדשה.`, a.body)}</li>`;
+    ${
+      a.site === isOperator() // the other side's answer is theirs to change
+        ? `<button type="button" class="btn small quiet" data-open="edit:${a.id}">עריכת התשובה</button>
+    ${formHtml(`edit:${a.id}`, "התשובה", "שמירת התשובה", `תסומן "נערכה" ותופיע אצל ${e(q.name)} כחדשה.`, a.body)}`
+        : ""
+    }</li>`;
 
 function rowHtml(q: Inquiry): string {
   const more = q.answers.length > 0;
-  const other: DeskName = q.site ? "library" : "site";
   const button = (what: string, label: string, quiet = false) =>
     `<button type="button" class="btn small${quiet ? " quiet" : ""}" ${what}>${label}</button>`;
   return `<li data-inquiry="${q.id}"><p>${e(q.body)}</p>
@@ -66,12 +85,12 @@ function rowHtml(q: Inquiry): string {
     ${q.hidden ? `<p class="answered">נמחקה מהרשימה של ${e(q.name)}. תשובה נוספת תחזיר אותה לשם.</p>` : ""}
     <div class="actions">${button('data-open="answer"', more ? "הוספת תשובה" : "מענה")}
       ${q.done_at ? button("data-reopen", "החזרה לפניות הפתוחות") : button("data-done", more ? "טופל" : "טופל, בלי מענה")}
-      ${button(`data-move="${other}"`, `העברה אל ${whoIn(!q.site)}`)}
+      ${button("data-move", `העברה אל ${whoIn(!q.site)}`)}
       ${button("data-delete", "מחיקה", true)}</div>
     ${formHtml("answer", more ? "תשובה נוספת" : "המענה", "שליחת המענה", `יופיע אצל ${e(q.name)} ב"הפניות שלי".`)}</li>`;
 }
 
-function draw(box: HTMLElement, rows: Inquiry[]) {
+function draw(rows: Inquiry[]) {
   const [open, done] = ["open", "done"].map((l) => box.querySelector<HTMLElement>(`[data-list="${l}"]`)!) as [
     HTMLElement,
     HTMLElement,
@@ -97,27 +116,25 @@ function draw(box: HTMLElement, rows: Inquiry[]) {
   fold.querySelector("small")!.textContent = closed.length.toLocaleString("he");
   showFirst(open, 5);
   showFirst(done, 5);
-  setBadge(PART[box.dataset.desk as DeskName], waiting.length, "new");
+  setBadge("messages", waiting.length, "new");
+  if (isOperator()) setStatus("messages", waiting.length ? "על האתר" : "אין פניות שמחכות");
 }
 
 export async function loadInquiries() {
-  const res = await desk.call<{ rows: Inquiry[] }>("librarian_inquiries");
+  const res = await desk.call<{ rows: Inquiry[]; elsewhere?: number | null }>("librarian_inquiries");
   if (!res) {
     if (!loaded)
-      for (const box of boxes)
-        box.querySelector('[data-list="open"]')!.innerHTML =
-          `<li class="muted">לא נטען. רעננו את הדף כדי לנסות שוב.</li>`;
+      box.querySelector('[data-list="open"]')!.innerHTML =
+        `<li class="muted">לא נטען. רעננו את הדף כדי לנסות שוב.</li>`;
     return;
   }
   loaded = true;
+  elsewhere = res.elsewhere ?? 0;
+  showElsewhere();
   const now = JSON.stringify(res.rows);
   if (now === answer) return;
   answer = now;
-  for (const box of boxes)
-    draw(
-      box,
-      res.rows.filter((q) => q.site === (box.dataset.desk === "site")),
-    );
+  draw(res.rows);
 }
 
 const rowOf = (el: Element) => el.closest<HTMLElement>("[data-inquiry]")!;
@@ -146,11 +163,11 @@ async function onButton(button: HTMLElement) {
   } else if (button.matches("[data-reopen]")) {
     await run(row, "set_inquiry_done", { p_id, p_done: false }, "הפנייה חזרה לפניות הפתוחות");
   } else if (button.matches("[data-move]")) {
-    const site = button.dataset.move === "site";
+    const site = !isOperator();
     await run(row, "move_inquiry", { p_id, p_site: site }, `הפנייה הועברה אל ${whoIn(site)}`);
   } else {
     const note = await askText("למחוק את הפנייה?", {
-      body: `אצל מי שפנה יופיע "נמחקה על ידי ${whoIn(button.closest<HTMLElement>("[data-desk]")!.dataset.desk === "site")}". אפשר לבטל ביומן הפעולות.`,
+      body: `אצל מי שפנה יופיע "נמחקה על ידי ${whoIn(isOperator())}". אפשר לבטל ביומן הפעולות.`,
       label: "סיבה (רשות)",
       max: 300,
       yes: "מחיקה",
@@ -179,23 +196,21 @@ async function send(form: HTMLFormElement) {
 
 export function initInquiries(host: Desk) {
   desk = host;
-  for (const box of boxes) {
-    box.addEventListener("click", (ev) => {
-      const button = (ev.target as HTMLElement).closest<HTMLElement>(
-        "[data-open], [data-done], [data-reopen], [data-move], [data-delete]",
-      );
-      if (!button) return;
-      if (!button.dataset.open) return void working(button, () => onButton(button));
-      const form = rowOf(button).querySelector<HTMLElement>(`[data-form="${button.dataset.open}"]`)!;
-      form.hidden = !form.hidden;
-      if (!form.hidden) form.querySelector("textarea")!.focus();
-    });
-    box.addEventListener("submit", (ev) => {
-      ev.preventDefault();
-      void working(ev.submitter, () => send(ev.target as HTMLFormElement));
-    });
-    box.addEventListener("input", (ev) => {
-      (ev.target as Element).closest("form")!.querySelector(".form-error")!.textContent = "";
-    });
-  }
+  box.addEventListener("click", (ev) => {
+    const button = (ev.target as HTMLElement).closest<HTMLElement>(
+      "[data-open], [data-done], [data-reopen], [data-move], [data-delete]",
+    );
+    if (!button) return;
+    if (!button.dataset.open) return void working(button, () => onButton(button));
+    const form = rowOf(button).querySelector<HTMLElement>(`[data-form="${button.dataset.open}"]`)!;
+    form.hidden = !form.hidden;
+    if (!form.hidden) form.querySelector("textarea")!.focus();
+  });
+  box.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    void working(ev.submitter, () => send(ev.target as HTMLFormElement));
+  });
+  box.addEventListener("input", (ev) => {
+    (ev.target as Element).closest("form")!.querySelector(".form-error")!.textContent = "";
+  });
 }
