@@ -1,7 +1,10 @@
 // Writing to people: everyone, or any groups and people together; and what was sent, with who read it.
 
+import { STORE } from "../config";
+import { isOperator } from "../lib/access";
 import { ask, foldAway, working } from "../lib/ask";
 import { hebrewDateTime } from "../lib/hebrew-date";
+import { sentBy } from "../lib/inquiries";
 import {
   byGroup,
   findPeople,
@@ -22,6 +25,7 @@ interface Sent {
   id: number;
   body: string;
   label: string;
+  signature?: string | null;
   everyone: boolean;
   sent_at: string;
   total: number;
@@ -44,9 +48,22 @@ let answer = "";
 
 const form = () => $<HTMLFormElement>("messageForm");
 const mode = () => (form().elements.namedItem("to") as RadioNodeList).value as "all" | "some";
+const sign = () => $<HTMLInputElement>("messageSign");
+/** The last signature is kept on this device, apart for the librarian and for whoever runs the site */
+const signKey = () => `${STORE}.signature${isOperator() ? ".operator" : ""}`;
+const showFrom = () => ($("messageFrom").textContent = `בהודעה יופיע: ${sentBy(isOperator(), sign().value)}`);
+function fillSignature() {
+  try {
+    sign().value ||= localStorage.getItem(signKey()) ?? "";
+  } catch {
+    // not kept
+  }
+  showFrom();
+}
 const body = () => $<HTMLTextAreaElement>("messageBody");
 
 export async function loadMessages() {
+  if (!answer) fillSignature();
   const res = await desk.call<{ rows: Sent[] }>("librarian_messages");
   if (!res) return;
   const now = JSON.stringify(res.rows);
@@ -59,7 +76,7 @@ export async function loadMessages() {
     sent
       .map(
         (m) => `<li><p>${e(m.body)}</p>
-        <small>אל ${e(m.label)} · ${e(hebrewDateTime(new Date(m.sent_at)))}</small>
+        <small>אל ${e(m.label)}${m.signature ? ` · בחתימת ${e(m.signature)}` : ""} · ${e(hebrewDateTime(new Date(m.sent_at)))}</small>
         <details data-message="${m.id}"><summary>קראו ${n(m.read)} מתוך ${n(m.total)}</summary><p class="muted">טוען…</p></details>
         <button type="button" class="btn small" data-remove-message="${m.id}">מחיקה</button></li>`,
       )
@@ -197,11 +214,17 @@ async function send() {
     p_people: to.everyone ? null : `{${to.ids.join(",")}}`,
     p_label: to.label.slice(0, 200),
     p_via: to.via,
+    p_signature: sign().value.trim() || null,
   });
   busy = false;
   if (!res) return;
   desk.toast(`ההודעה נשלחה אל ${count(res.count)}`);
   body().value = "";
+  try {
+    localStorage.setItem(signKey(), sign().value.trim());
+  } catch {
+    // not kept
+  }
   groups.clear();
   chosen.clear();
   $<HTMLInputElement>("messageSearch").value = "";
@@ -265,6 +288,7 @@ export function initMessages(host: Desk, loans: () => Promise<void>) {
     showPicker();
     $("messageFound").querySelector<HTMLInputElement>(which)?.focus({ preventScroll: true });
   });
+  sign().addEventListener("input", showFrom);
   form().addEventListener("input", () => ($("messageError").textContent = ""));
   $("messageSearch").addEventListener("input", showPicker);
   // Enter in the search picks the first one found instead of sending

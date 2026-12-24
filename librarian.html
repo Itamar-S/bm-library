@@ -106,7 +106,7 @@
           </div>
           <div id="loanPeople" hidden>
             <p id="borrowerNote" class="muted" role="status"></p>
-            <button type="button" id="writeAll" data-librarian class="btn primary">הודעה לכולם ברשימה</button>
+            <button type="button" id="writeAll" class="btn primary">הודעה לכולם ברשימה</button>
             <ul id="borrowers" class="borrowers"></ul>
           </div>
           <div id="loanAll">
@@ -146,7 +146,7 @@
 
         <section class="card two" data-part="messages" aria-label="הודעות" hidden>
           <div class="inquiries" id="inquiries"></div>
-          <form id="messageForm" data-librarian novalidate>
+          <form id="messageForm" novalidate>
             <fieldset class="to">
               <legend>למי לשלוח</legend>
               <label class="check"><input type="radio" name="to" value="all" checked /><span>לכולם</span></label>
@@ -160,6 +160,10 @@
               <div id="messageFound" class="pick"></div>
             </div>
             <label>ההודעה<textarea id="messageBody" rows="4" maxlength="2000"></textarea></label>
+            <label
+              >חתימה (רשות)<input id="messageSign" maxlength="40" autocomplete="off" aria-describedby="messageFrom"
+            /></label>
+            <p id="messageFrom" class="muted"></p>
             <p class="muted">
               ההודעה תופיע באתר, בלי התראה לטלפון. גם אחרים יכולים לראות אותה, אז אל תכתבו דברים פרטיים.
             </p>
@@ -169,7 +173,7 @@
               <span id="messageTo" class="muted" role="status"></span>
             </div>
           </form>
-          <div data-librarian>
+          <div>
             <h2>הודעות שנשלחו</h2>
             <ul id="sentList" class="sent"></ul>
           </div>

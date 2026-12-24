@@ -196,7 +196,7 @@ async function start() {
     loadSections(),
     loadPeople(),
     loadLoans(),
-    messagesToo(),
+    loadMessages(),
     loadInquiries(),
   ]);
   // What did not arrive says so, instead of looking as if it is still on its way
@@ -205,9 +205,6 @@ async function start() {
   for (const line of document.querySelectorAll("#home small:empty")) line.textContent = "לא נטען";
   if (currentPart() === "books") void loadOnce();
 }
-
-/** Messages are between the librarian and people */
-const messagesToo = async () => void (isOperator() || (await loadMessages()));
 
 codeForm(login, "librarian", () => void start());
 initCatalog({ call, toast, refresh });
@@ -232,7 +229,7 @@ initParts((part, finished) => {
   }
   if (part === "loans" || part === "messages") void loadLoans();
   if (part === "messages" || part === "") void loadInquiries();
-  if (part === "messages") void messagesToo();
+  if (part === "messages") void loadMessages();
   if (part === "log") void refresh();
 });
 
@@ -299,7 +296,7 @@ async function undoOrRemove(b: HTMLButtonElement) {
     if (await call("undo_action", { p_id: Number(undo) })) toast("הפעולה בוטלה");
     closePanels();
     void loadLoans();
-    if (action === "send_message" || action === "remove_message") void messagesToo();
+    if (action === "send_message" || action === "remove_message") void loadMessages();
     if (INQUIRY_ACTIONS.has(action!)) void loadInquiries();
     if (action!.endsWith("_referral") || action === "make_referrals") void loadReferrals();
     if (action === "shelf_config") dispatchEvent(new Event("shelves"));

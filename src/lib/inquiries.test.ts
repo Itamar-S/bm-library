@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { describeDevice, inquiryRow, stateText, type MyInquiry } from "./inquiries";
+import { describeDevice, inquiryRow, sentBy, stateText, type MyInquiry } from "./inquiries";
 
 const q: MyInquiry = {
   id: 5,
@@ -41,6 +41,12 @@ describe("a person's own inquiry", () => {
     expect(inquiryRow({ ...q, state: "removed", note: "כפולה" })).toContain("כפולה");
     expect(inquiryRow({ ...q, state: "removed" })).not.toContain("הסיבה");
   });
+});
+
+test("whom a message is from", () => {
+  expect(sentBy(false)).toBe("מאת הספרן");
+  expect(sentBy(true, " נועם ")).toBe("מאת נועם, מפעיל האתר");
+  expect(sentBy(true, " ")).toBe("מאת מפעיל האתר");
 });
 
 test("the device, in words", () => {

@@ -31,8 +31,8 @@ interface BookHistory {
 }
 interface PersonHistory {
   loans: (Loan & { book_id: number; code: string | null; title: string | null })[];
-  /** null for whoever runs the site */
-  messages: { body: string; sent_at: string; read_at: string | null; deleted_at?: string | null }[] | null;
+
+  messages: { body: string; sent_at: string; read_at: string | null; deleted_at?: string | null }[];
 }
 
 const n = (x: number) => x.toLocaleString("he");
@@ -123,7 +123,7 @@ export async function personHistory(desk: Desk, id: number): Promise<string | nu
     (l) =>
       `<li><span>${l.code ? `<bdi dir="ltr">${e(l.code)}</bdi> ` : ""}${e(l.title ?? "ללא שם")}${l.vol ? `, כרך ${l.vol}` : ""}</span><small>${when(l)}</small></li>`,
   );
-  const messages = res.messages?.map(
+  const messages = res.messages.map(
     (m) =>
       `<li><span class="message-body">${e(m.body)}</span><small>${e(hebrewDateTime(new Date(m.sent_at)))} · ${m.deleted_at ? (m.read_at ? "נקראה, ונמחקה אצל הנמען" : "נמחקה אצל הנמען בלי שנקראה") : m.read_at ? "נקראה" : "לא נקראה"}</small></li>`,
   );
@@ -131,7 +131,7 @@ export async function personHistory(desk: Desk, id: number): Promise<string | nu
     ? `<button type="button" class="btn small" data-return-person="${id}" data-count="${open}">החזרת ${open === 1 ? "הספר" : `כל ${n(open)} הספרים`}</button>`
     : "";
   return `<h3>השאלות<small>${n(loans.length)}${open ? `, ${n(open)} מושאלים עכשיו` : ""}</small></h3>${back}${list(loans, "לא שאל ספרים.")}
-    ${messages ? `<h3>הודעות<small>${n(messages.length)}</small></h3>${list(messages, "לא נשלחו הודעות.")}` : ""}`;
+    <h3>הודעות<small>${n(messages.length)}</small></h3>${list(messages, "לא נשלחו הודעות.")}`;
 }
 
 /**

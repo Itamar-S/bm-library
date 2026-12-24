@@ -59,7 +59,6 @@ function showPart(now: string) {
 /** The desk of whoever signed in: what is only the librarian's leaves the page of whoever runs the site. */
 export function showDesk() {
   document.body.classList.toggle("is-operator", isOperator());
-  tile("messages")!.querySelector("b")!.textContent = isOperator() ? "פניות" : "הודעות";
   showPart(currentPart());
 }
 

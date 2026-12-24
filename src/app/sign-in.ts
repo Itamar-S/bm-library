@@ -12,6 +12,7 @@ import {
   DESKS,
   describeDevice,
   inquiryRow,
+  sentBy,
   TOPICS,
   whoIn,
   type DeskName,
@@ -652,6 +653,9 @@ interface MyMessage {
   via: string | null;
   sent_at: string;
   read_at: string | null;
+  /** from whoever runs the site, not from the librarian */
+  operator?: boolean;
+  signature?: string | null;
 }
 interface MyMessages {
   error?: string;
@@ -663,7 +667,7 @@ interface MyMessages {
 const messageRow = (
   m: MyMessage,
 ) => `<li${m.read_at ? "" : ` class="is-new"`}>${m.read_at ? "" : `<i class="badge new">חדשה</i>`}
-                <p>${e(m.body)}</p><small><b>${e(sentTo(m.everyone, m.via))}</b> · ${e(hebrewDateTime(new Date(m.sent_at)))}</small>
+                <p>${e(m.body)}</p><small><b>${e(sentBy(!!m.operator, m.signature))}</b> · ${e(sentTo(m.everyone, m.via))} · ${e(hebrewDateTime(new Date(m.sent_at)))}</small>
                 <span class="message-do"><button type="button" class="tidy" data-hide="message:${m.id}" aria-label="הסתרת ההודעה">הסתרה</button>
                 <button type="button" class="tidy" data-drop-message="${m.id}" aria-label="מחיקת ההודעה">מחיקה</button></span></li>`;
 
@@ -677,7 +681,7 @@ function drawMessages(res: MyMessages, redraw: boolean) {
   );
 }
 
-/** Messages from the librarian. Seeing them here is reading them. */
+/** Messages from the librarian and from whoever runs the site. Seeing them here is reading them. */
 async function showMessages() {
   const who = visitor!;
   const res = await showMine("הודעות", myMessages, askMessages, drawMessages);

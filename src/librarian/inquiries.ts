@@ -8,7 +8,7 @@ import { TOPICS, whoIn, type Answer, type Topic } from "../lib/inquiries";
 import { groupLabel } from "../lib/people";
 import { escapeHtml as e } from "../lib/text";
 import type { Desk } from "./catalog";
-import { setBadge, setStatus, showFirst } from "./parts";
+import { setBadge, showFirst } from "./parts";
 
 interface Inquiry {
   id: number;
@@ -117,7 +117,6 @@ function draw(rows: Inquiry[]) {
   showFirst(open, 5);
   showFirst(done, 5);
   setBadge("messages", waiting.length, "new");
-  if (isOperator()) setStatus("messages", waiting.length ? "על האתר" : "אין פניות שמחכות");
 }
 
 export async function loadInquiries() {

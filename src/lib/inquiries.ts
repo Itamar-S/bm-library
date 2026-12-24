@@ -22,6 +22,10 @@ export const DESKS: Record<DeskName, { about: string; who: string; topics: Topic
 /** Who answers: "הספרן", "מפעיל האתר" */
 export const whoIn = (site: boolean) => DESKS[site ? "site" : "library"].who;
 
+/** Whom a message is from, for whoever gets it: "מאת הספרן", "מאת נועם, מפעיל האתר" */
+export const sentBy = (site: boolean, signature?: string | null) =>
+  `מאת ${signature?.trim() ? `${signature.trim()}, ` : ""}${whoIn(site)}`;
+
 export interface Answer {
   id: number;
   body: string;

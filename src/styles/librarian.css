@@ -1236,8 +1236,7 @@ main:has(> .login:not([hidden])) {
 
 /* What is only the librarian's, on the page of whoever runs the site */
 
-.is-operator [data-librarian],
-.is-operator [data-write] {
+.is-operator [data-librarian] {
   display: none !important;
 }
 

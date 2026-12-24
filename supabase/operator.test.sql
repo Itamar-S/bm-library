@@ -12,7 +12,7 @@ insert into app.people (family, first_name) values ('לוי', 'דן');
 create function pg_temp.who(p text) returns int language sql security definer as $$ select id from app.people where first_name = p $$;
 create function pg_temp.line(p_action text) returns bigint language sql security definer as $$ select max(id) from app.audit where action = p_action $$;
 do $$
-declare lib text; boss text; op text; dan int; i int; j int; r jsonb; a int;
+declare lib text; boss text; op text; dan int; i int; j int; r jsonb; a int; x bigint;
 begin
   set local role anon;
   lib := public.sign_in('library', 'lib-code-1') ->> 'token'; dan := pg_temp.who('דן');
@@ -35,15 +35,25 @@ begin
   r := public.librarian_log(boss)::jsonb #> '{rows,0}'; assert r ->> 'action' = 'add_group' and r ->> 'operator' = 'true' and r ->> 'role' = 'librarian', 'says who ' || r::text;
   assert public.undo_action(boss, pg_temp.line('add_group')) ->> 'ok' = 'true', 'the librarian undoes it';
 
-  -- messages
+  -- messages: each side its own, and people see whom they are from
   perform public.send_message(boss, 'שלום', null, 'כולם');
-  assert public.send_message(op, 'x', null, 'כולם') ->> 'error' = 'librarian_only' and public.librarian_messages(op) ->> 'error' = 'librarian_only'
-    and public.message_readers(op, 1) ->> 'error' = 'librarian_only' and public.remove_message(op, 1) ->> 'error' = 'librarian_only', 'not the operator''s';
-  assert public.person_history(op, dan)::jsonb -> 'messages' = 'null' and json_array_length(public.person_history(op, dan) -> 'loans') = 1
-    and json_array_length(public.person_history(boss, dan) -> 'messages') = 1, 'history without messages';
-  assert position('send_message' in public.librarian_log(op)::text) = 0 and position('send_message' in public.librarian_overview(op) ->> 'log') = 0
-    and position('send_message' in public.librarian_log(boss)::text) > 0, 'nor in the log';
-  assert public.undo_action(op, pg_temp.line('send_message')) ->> 'error' = 'not_found' and public.remove_log_entries(op, array[pg_temp.line('send_message')]) ->> 'count' = '0', 'nor by its number';
+  assert public.send_message(op, 'x', null, 'כולם', '{}', repeat('א', 41)) ->> 'error' = 'bad_request', 'a long signature';
+  assert public.send_message(op, 'האתר חזר', array[dan], 'דן לוי', '{}', ' נועם ') ->> 'count' = '1', 'the operator writes';
+  r := public.my_messages(lib, dan)::jsonb -> 'rows';
+  assert jsonb_array_length(r) = 2 and r @> '[{"body":"שלום","operator":false,"signature":null},{"body":"האתר חזר","operator":true,"signature":"נועם"}]', 'who from ' || r::text;
+  r := public.librarian_messages(op)::jsonb -> 'rows'; i := (r #>> '{0,id}')::int;
+  assert jsonb_array_length(r) = 1 and r #>> '{0,signature}' = 'נועם' and public.librarian_messages(boss)::jsonb #>> '{rows,0,body}' = 'שלום'
+    and json_array_length(public.librarian_messages(boss) -> 'rows') = 1, 'each its own ' || r::text;
+  assert public.remove_message(boss, i) ->> 'error' = 'not_found' and json_array_length(public.message_readers(boss, i) -> 'rows') = 0
+    and json_array_length(public.message_readers(op, i) -> 'rows') = 1, 'not the other''s';
+  assert public.person_history(op, dan)::jsonb #>> '{messages,0,body}' = 'האתר חזר' and json_array_length(public.person_history(op, dan) -> 'loans') = 1
+    and json_array_length(public.person_history(boss, dan) -> 'messages') = 1, 'history';
+  assert position('שלום' in public.librarian_log(op)::text) = 0 and position('שלום' in public.librarian_overview(op) ->> 'log') = 0
+    and position('האתר חזר' in public.librarian_log(boss)::text) = 0 and position('שלום' in public.librarian_log(boss)::text) > 0, 'the log';
+  x := pg_temp.line('send_message');
+  assert public.undo_action(boss, x) ->> 'error' = 'not_found' and public.remove_log_entries(boss, array[x]) ->> 'count' = '0', 'nor by its number';
+  assert public.remove_message(op, i) ->> 'ok' = 'true' and json_array_length(public.my_messages(lib, dan) -> 'rows') = 1
+    and public.undo_action(op, pg_temp.line('remove_message')) ->> 'ok' = 'true' and json_array_length(public.my_messages(lib, dan) -> 'rows') = 2, 'deleted, and back';
 
   -- inquiries
   perform public.send_inquiry(lib, dan, 'fault', 'תקלה', true, 'מחשב'); perform public.send_inquiry(lib, dan, 'book', 'ספר', false);
